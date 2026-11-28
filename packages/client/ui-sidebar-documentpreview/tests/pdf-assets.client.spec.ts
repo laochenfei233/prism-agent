@@ -1,10 +1,14 @@
 /** PDF binary resources are exact-name, local data with independent transferable buffers. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createPdfBinaryDataFactory, type PdfAssetMap } from '../src/client/pdf/assets.ts'
+import { createPdfBinaryDataFactory, workerSource, type PdfAssetMap } from '../src/client/pdf/assets.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('PDF binary assets', () => {
+  it('embeds the polyfilled legacy Worker for older embedded webviews', () => {
+    expect(workerSource).toContain('getOrInsertComputed:function')
+  })
+
   const assets: PdfAssetMap = {
     cMapUrl: { 'sample.bcmap': 'AQID' },
     standardFontDataUrl: { 'font.pfb': 'BAU=' },

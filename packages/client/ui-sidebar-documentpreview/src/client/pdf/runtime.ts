@@ -1,5 +1,6 @@
 /** One real module Worker and PDF.js loading task per mounted binary document. */
-import { getDocument, PDFWorker } from 'pdfjs-dist'
+// The legacy build polyfills Map.prototype.getOrInsertComputed, absent from older WebView2 runtimes.
+import { getDocument, PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { createPdfBinaryDataFactory, workerSource } from './assets.ts'
 import type { PdfSession } from './document.ts'
 import { PdfWorkerFailure } from './errors.ts'
