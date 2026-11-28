@@ -1,3 +1,4 @@
+/* PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A19. */
 /* Block, not inline-flex: consumers wrap full-width list rows and an
  * inline wrapper would shrink them; the card still measures this rect. */
 .root {
@@ -25,7 +26,9 @@
    the anchor's start edge, or above it, so the card does not cover its anchor.
    A card too tall for that holds the viewport's bottom and end margins.
    Chromium tries five fallbacks, so there the browser's own overflow shift
-   keeps such a card inside the viewport instead, against its edges. */
+   keeps such a card inside the viewport instead, against its edges. An engine
+   that ignores this block leaves the card at the insets alone — the component
+   detects that box and supplies script coordinates instead. */
 .compact {
   position-area: inline-end span-block-end;
   inset: 0 8px 8px;

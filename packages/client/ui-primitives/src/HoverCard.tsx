@@ -1,3 +1,4 @@
+// PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A19.
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject, SyntheticEvent } from 'react'
 import clsx from 'clsx'
@@ -30,6 +31,16 @@ interface CardPosition {
 const ANCHORED: CardPosition = {}
 
 /**
+ * Whether a compact card's box is the engine's unanchored fallback: pinned to the
+ * viewport's top inset at full height, which the class's insets alone produce.
+ * @param card - the placed card's box.
+ * @returns true when the engine ignored the stylesheet's anchor placement.
+ */
+function isUnanchored(card: DOMRect): boolean {
+  return card.top <= VIEWPORT_MARGIN && card.height >= window.innerHeight - VIEWPORT_MARGIN * 2
+}
+
+/**
  * Render an anchor with a hover-triggered preview card independently of nested tooltips.
  * Touch entry does not open a preview or intercept the anchor's action.
  * @param props.anchor - the hover target (rendered in place inside a wrapper span).
@@ -38,9 +49,10 @@ const ANCHORED: CardPosition = {}
  * @param props.openDelayMs - hover dwell before the card shows (default 500).
  * @param props.variant - compact card beside the anchor's end edge, or its start edge when only that side fits, or
  * below the anchor, else above it, when neither side fits, or in the viewport's bottom end corner when it is too
- * tall for those, which the stylesheet decides by CSS anchor positioning; or a preview above/below it with 24px
- * side insets, a 420px height cap, the frame-top clearance (capped below an anchor inside the top strip), and 100ms
- * opacity transitions.
+ * tall for those, which the stylesheet decides by CSS anchor positioning; an engine that ignores that placement
+ * gets script coordinates beside the anchor, or on its start edge when the end edge overflows, clamped to the
+ * viewport; or a preview above/below it with 24px side insets, a 420px height cap, the frame-top clearance
+ * (capped below an anchor inside the top strip), and 100ms opacity transitions.
  * @param props.widthAnchorRef - optional element whose width and horizontal position size the preview.
  * @param props.inline - keep the anchor in prose; show a contained preview on hover or keyboard focus.
  * Its hover region connects the anchor and preview across the visual gap.
@@ -89,6 +101,9 @@ export function HoverCard({
   const closing = phase === 'closing'
   const [pos, setPos] = useState<CardPosition | null>(null)
   const positioned = pos !== null
+  // Set once the engine ignores the stylesheet's anchor placement; script coordinates take over for this card.
+  const [anchorFailed, setAnchorFailed] = useState(false)
+  const anchored = compact && !anchorFailed
   const [copied, setCopied] = useState(false)
   const parentGroup = useContext(HoverCardGroupContext)
   const group = grouped ? parentGroup : null
@@ -176,8 +191,8 @@ export function HoverCard({
 
   // Fixed-position from the anchor rect before paint; track the anchor while
   // open (capture-phase scroll catches nested panes), as in Menu portal mode.
-  // The stylesheet anchors a compact card, so it needs neither the rect nor
-  // the tracking.
+  // The stylesheet anchors a compact card; only an engine that ignores that
+  // placement falls back to the rect.
   useLayoutEffect(() => {
     if (!open) { setPos(null); return }
     const place = () => {
@@ -188,12 +203,35 @@ export function HoverCard({
         dismissImmediately()
         return
       }
-      if (compact) {
+      const h = cardRef.current?.offsetHeight ?? 0
+      if (anchored) {
+        const card = cardRef.current
+        // Verify the first stylesheet placement before paint: an engine that ignores the
+        // position area pins the card to the viewport insets instead of beside the row.
+        if (positioned && card !== null && isUnanchored(card.getBoundingClientRect())) {
+          setAnchorFailed(true)
+          return
+        }
         setPos(ANCHORED)
         return
       }
       const r = wrapper.getBoundingClientRect()
-      const h = cardRef.current?.offsetHeight ?? 0
+      if (compact) {
+        // Beside the anchor, or on its start edge when the end edge overflows, or below it when neither fits.
+        const width = cardRef.current?.offsetWidth ?? 0
+        const beside = r.right + ANCHOR_GAP
+        const flipped = r.left - ANCHOR_GAP - width
+        const [left, top] = beside + width <= window.innerWidth - VIEWPORT_MARGIN
+          ? [beside, r.top]
+          : flipped >= VIEWPORT_MARGIN
+            ? [flipped, r.top]
+            : [Math.min(r.left, window.innerWidth - width - VIEWPORT_MARGIN), r.bottom + ANCHOR_GAP]
+        setPos({
+          left: Math.max(VIEWPORT_MARGIN, left),
+          top: Math.max(VIEWPORT_MARGIN, Math.min(top, window.innerHeight - h - VIEWPORT_MARGIN)),
+        })
+        return
+      }
       if (variant === 'preview') {
         const bounds = widthAnchorRef?.current?.getBoundingClientRect() ?? r
         const width = Math.max(0, Math.min(bounds.width - PREVIEW_INSET * 2, window.innerWidth - VIEWPORT_MARGIN * 2))
@@ -238,11 +276,11 @@ export function HoverCard({
     for (let ancestor = rootRef.current?.parentElement; ancestor != null; ancestor = ancestor.parentElement) {
       visibility.observe(ancestor, { attributes: true, attributeFilter: ['inert', 'hidden'] })
     }
-    const observer = !compact && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
+    const observer = !anchored && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
     for (const element of [cardRef.current, rootRef.current, widthAnchorRef?.current]) {
       if (element !== null && element !== undefined) observer?.observe(element)
     }
-    if (!compact) {
+    if (!anchored) {
       window.addEventListener('scroll', place, true)
       window.addEventListener('resize', place)
     }
@@ -252,7 +290,7 @@ export function HoverCard({
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open, compact, variant, widthAnchorRef, positioned, fitContent, dismissImmediately])
+  }, [open, anchored, compact, variant, widthAnchorRef, positioned, fitContent, dismissImmediately])
 
   const copy = async (text: string): Promise<void> => {
     if (copied || copyingRef.current) return
@@ -280,12 +318,12 @@ export function HoverCard({
     <div
       ref={cardRef}
       className={clsx(
-        css.card, compact && css.compact, variant === 'preview' && css.preview, inline && css.media, inline && fitContent && css.fitContent,
+        css.card, anchored && css.compact, variant === 'preview' && css.preview, inline && css.media, inline && fitContent && css.fitContent,
         copyable && css.copyable, copied && css.feedback,
       )}
       data-closing={closing || undefined}
       style={{
-        positionAnchor: compact ? anchorName : undefined,
+        positionAnchor: anchored ? anchorName : undefined,
         left: pos.left, top: pos.top, width: pos.width, maxWidth: pos.maxWidth, maxHeight: pos.maxHeight,
         minHeight: copied && copyHeightRef.current !== null ? copyHeightRef.current : undefined,
         '--dsh-hover-preview-fade': `${PREVIEW_FADE_MS}ms`,
@@ -320,7 +358,7 @@ export function HoverCard({
     <span
       ref={rootRef}
       className={clsx(css.root, inline && css.inline)}
-      style={compact && open ? { anchorName } : undefined}
+      style={anchored && open ? { anchorName } : undefined}
       onFocus={inline ? (event) => {
         if (!disabled && event.target.matches(':focus-visible')) { cancelClose(); setPhase('open') }
       } : undefined}

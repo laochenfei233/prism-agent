@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A19.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HoverCard, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -54,6 +55,15 @@ function installClipboard(writeText: (text: string) => Promise<void>): () => voi
     if (prior === undefined) Reflect.deleteProperty(navigator, 'clipboard')
     else Object.defineProperty(navigator, 'clipboard', prior)
   }
+}
+
+/** Report the engine's unanchored box for a compact card: pinned to the viewport's top inset at full height. */
+function stubUnanchoredCard(): void {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.textContent === 'card body'
+      ? DOMRect.fromRect({ x: 8, y: 0, width: 244, height: window.innerHeight - 8 })
+      : DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+  })
 }
 
 describe('HoverCard', () => {
@@ -170,6 +180,54 @@ describe('HoverCard', () => {
     const names = wrappers.map(wrapper => wrapper.style.anchorName)
     expect(new Set(names).size).toBe(2)
     expect(['first body', 'second body'].map(text => (screen.getByText(text).parentElement as HTMLElement).style.positionAnchor)).toEqual(names)
+  })
+
+  it('places a compact card with script coordinates when the engine ignores the anchor placement', () => {
+    const { wrapper } = mount()
+    stubUnanchoredCard()
+    fireEvent.pointerEnter(wrapper)
+    act(() => { vi.advanceTimersByTime(500) })
+    const card = screen.getByText('card body').parentElement as HTMLElement
+    expect([card.style.left, card.style.top]).toEqual(['208px', '40px'])
+    expect(card.style.positionAnchor).toBe('')
+    expect(wrapper.style.anchorName).toBe('')
+  })
+
+  it('keeps the script placement when a failed compact card reopens', () => {
+    const { wrapper } = mount()
+    stubUnanchoredCard()
+    fireEvent.pointerEnter(wrapper)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect((screen.getByText('card body').parentElement as HTMLElement).style.left).toBe('208px')
+    fireEvent.pointerLeave(wrapper)
+    act(() => { vi.advanceTimersByTime(POINTER_GRACE_MS) })
+    expect(screen.queryByText('card body')).toBeNull()
+    fireEvent.pointerEnter(wrapper)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect((screen.getByText('card body').parentElement as HTMLElement).style.left).toBe('208px')
+  })
+
+  it('places a failed compact card on the anchor start edge when the end edge overflows', () => {
+    const { wrapper } = mount()
+    stubUnanchoredCard()
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(244)
+    wrapper.getBoundingClientRect = () => DOMRect.fromRect({ x: 700, y: 40, width: 80, height: 32 })
+    fireEvent.pointerEnter(wrapper)
+    act(() => { vi.advanceTimersByTime(500) })
+    const card = screen.getByText('card body').parentElement as HTMLElement
+    expect([card.style.left, card.style.top]).toEqual(['448px', '40px'])
+  })
+
+  it('places a failed compact card below its anchor when neither side fits', () => {
+    const { wrapper } = mount()
+    stubUnanchoredCard()
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(244)
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(460)
+    wrapper.getBoundingClientRect = () => DOMRect.fromRect({ x: 8, y: 472, width: 264, height: 32 })
+    fireEvent.pointerEnter(wrapper)
+    act(() => { vi.advanceTimersByTime(500) })
+    const card = screen.getByText('card body').parentElement as HTMLElement
+    expect([card.style.left, card.style.top]).toEqual(['8px', '512px'])
   })
 
   it('insets a preview by 24px on each side and follows anchor resizing', () => {
