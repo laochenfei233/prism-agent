@@ -2364,6 +2364,16 @@
           "breaking": false,
           "audience": "user",
           "text": "Switch the update source from the About page: China mirror or GitHub as the primary with the other as fallback, plus custom mirror URLs; the choice persists and signature checks are unchanged."
+        },
+        {
+          "type": "fixed",
+          "text": "The sidebar's session preview stays a small card beside the row: on a webview that ignores the preview's CSS anchor positioning, it no longer stretches into a full-height dark panel over the window.",
+          "breaking": false,
+          "audience": "user",
+          "highlight": false,
+          "commits": [
+            "31128773af"
+          ]
         }
       ]
     },

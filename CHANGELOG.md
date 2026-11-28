@@ -312,6 +312,7 @@ The first stable release: phone access now needs explicit approval with single-u
 - In-app updates now finish installing on Windows: the download no longer stalls at 100% because the shell stops its local runtime the same way the quit path does before handing over to the installer.
 - The app window no longer gets stuck on a 'forbidden' page at first launch: the trust fence now lets the shell's own tauri:// navigation through.
 - Fixes carried over from another checkout: the guardrails runtime mount, the team bundle in the web composition, and the release gates they need; a stale package export without a build output is dropped.
+- The sidebar's session preview stays a small card beside the row: on a webview that ignores the preview's CSS anchor positioning, it no longer stretches into a full-height dark panel over the window.
 
 ### For contributors
 
