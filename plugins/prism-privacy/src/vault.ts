@@ -23,7 +23,7 @@ export const KNOWN_SCAN_LIMIT = 2_000
 const PLACEHOLDER_PATTERN = /__PV_([A-Z0-9]{2,8})_([0-9A-F]{8,12})__/g
 
 /** Longest placeholder this vault can mint, bounding the streaming hold-back. */
-export const MAX_PLACEHOLDER_LENGTH = '__PV_USERNAME_FFFFFFFFFFFFFFFF____'.length
+export const MAX_PLACEHOLDER_LENGTH = '__PV_USERNAME_FFFFFFFFFFFF__'.length
 
 /** One reverse-map entry: what a placeholder restores to. */
 interface Entry {

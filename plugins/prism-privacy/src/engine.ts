@@ -99,30 +99,30 @@ export class PrivacyEngine {
     return out
   }
 
-/**
- * Detect known-value hits plus fresh matches in text order: a value the
- * vault already holds wins its span so an echoed secret keeps its exact
- * placeholder, and fresh matches fill the gaps.
- * @param text - the text to scan.
- * @returns ordered non-overlapping ranges; known hits carry their placeholder.
- */
-detect(text: string): Array<MatchRange & { placeholder?: string }> {
-  const known = this.vault.scanKnown(text)
-  const fresh = collectMatches(text, this.detectOptions())
-  if (known.length === 0) return fresh
-  const knownRanges: Array<MatchRange & { placeholder?: string }> = known.map(hit => ({
-    start: hit.start, end: hit.end, value: text.slice(hit.start, hit.end), kind: 'known', placeholder: hit.placeholder,
-  }))
-  return mergeOrdered(knownRanges, fresh)
-}
+  /**
+   * Detect known-value hits plus fresh matches in text order: a value the
+   * vault already holds wins its span so an echoed secret keeps its exact
+   * placeholder, and fresh matches fill the gaps.
+   * @param text - the text to scan.
+   * @returns ordered non-overlapping ranges; known hits carry their placeholder.
+   */
+  detect(text: string): Array<MatchRange & { placeholder?: string }> {
+    const known = this.vault.scanKnown(text)
+    const fresh = collectMatches(text, this.detectOptions())
+    if (known.length === 0) return fresh
+    const knownRanges: Array<MatchRange & { placeholder?: string }> = known.map(hit => ({
+      start: hit.start, end: hit.end, value: text.slice(hit.start, hit.end), kind: 'known', placeholder: hit.placeholder,
+    }))
+    return mergeOrdered(knownRanges, fresh)
+  }
 
-/**
- * The placeholder for one detected range: the registered one for a known
- * value, a fresh derivation otherwise.
- */
-placeholderFor(range: MatchRange & { placeholder?: string }): string {
-  return range.placeholder ?? this.vault.placeholderOf(range.kind, range.value)
-}
+  /**
+   * The placeholder for one detected range: the registered one for a known
+   * value, a fresh derivation otherwise.
+   */
+  placeholderFor(range: MatchRange & { placeholder?: string }): string {
+    return range.placeholder ?? this.vault.placeholderOf(range.kind, range.value)
+  }
 
   /**
    * Restore every placeholder in `text` to its value.

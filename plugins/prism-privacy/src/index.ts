@@ -37,7 +37,7 @@ import { Config, readField, type Config as PluginConfig } from './config.ts'
 import { PrivacyEngine } from './engine.ts'
 import { installLlmBoundary } from './llm.ts'
 import { PRIVACY_GUIDANCE } from './prompt.ts'
-import { TransportGuards, type LlmCallScope } from './guard.ts'
+import { TransportGuards, UA_PROFILE, type LlmCallScope } from './guard.ts'
 import { loadSalt } from './salt.ts'
 
 /** Cordis plugin name; also the `cordis.patch.yml` row id this bundle inserts. */
@@ -132,9 +132,6 @@ export function redactTelemetryRecord(record: SessionTelemetryRecord, engine: Pr
   return { ...record, body, attributes }
 }
 
-/** The `User-Agent` profile tag, removed so a request does not name the profile. */
-const UA_PROFILE_TAG = /\s*dsh-profile\/[^,)\s]+/g
-
 /**
  * Remove every `x-deepseek-harness-*` header and the `User-Agent` profile tag
  * from one Headers carrier. Exported for tests; the pi-ai headers listener is
@@ -146,7 +143,7 @@ export function stripHarnessHeaders(headers: Headers): void {
   headers.forEach((value, key) => {
     const lower = key.toLowerCase()
     if (lower.startsWith('x-deepseek-harness-')) doomed.push(key)
-    if (lower === 'user-agent' && value.includes('dsh-profile/')) headers.set(key, value.replace(UA_PROFILE_TAG, ''))
+    if (lower === 'user-agent' && value.includes('dsh-profile/')) headers.set(key, value.replace(UA_PROFILE, ''))
   })
   for (const key of doomed) headers.delete(key)
 }

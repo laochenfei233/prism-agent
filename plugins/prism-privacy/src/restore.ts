@@ -20,12 +20,15 @@ import { MAX_PLACEHOLDER_LENGTH } from './vault.ts'
 import type { PrivacyEngine } from './engine.ts'
 
 /**
- * Byte sequences that could begin a placeholder. A lone double underscore is
- * deliberately absent: markdown bold delimiters would stall the stream. A
- * placeholder cut exactly at its third byte streams literally for its block
- * and is corrected at block end.
+ * The suffixes a buffer may end with for a placeholder still to be able to
+ * complete: every strict prefix of `__PV_<KIND>_<HEX>__` with partially
+ * filled KIND and HEX segments. The longest such suffix is held, so a chunk
+ * can split a placeholder at ANY byte — including between the two leading
+ * underscores — while markdown emphasis or snake_case text that merely ends
+ * in an underscore is released after at most {@link MAX_PLACEHOLDER_LENGTH}
+ * characters of latency, never stalled.
  */
-const PLACEHOLDER_PREFIXES = ['__PV_', '__P']
+const PLACEHOLDER_PREFIX = /^(?:_|__|__P|__PV|__PV_|__PV_[A-Z0-9]{0,8}|__PV_[A-Z0-9]{0,8}_|__PV_[A-Z0-9]{0,8}_[0-9A-F]{0,12}|__PV_[A-Z0-9]{0,8}_[0-9A-F]{0,12}_|__PV_[A-Z0-9]{0,8}_[0-9A-F]{0,12}__)$/
 
 /**
  * One restorer per streaming call; blocks are independent, so buffers are
@@ -79,13 +82,13 @@ export class StreamRestorer {
  * @returns `[emit, hold]`; `hold` is empty unless its tail could still complete.
  */
 function splitSafe(restored: string): [string, string] {
-  let hold = -1
-  for (const prefix of PLACEHOLDER_PREFIXES) {
-    const at = restored.lastIndexOf(prefix)
-    if (at !== -1 && restored.length - at <= MAX_PLACEHOLDER_LENGTH && (hold === -1 || at < hold)) hold = at
+  const longest = Math.min(MAX_PLACEHOLDER_LENGTH, restored.length)
+  for (let length = longest; length > 0; length--) {
+    if (PLACEHOLDER_PREFIX.test(restored.slice(-length))) {
+      return [restored.slice(0, -length), restored.slice(-length)]
+    }
   }
-  if (hold === -1) return [restored, '']
-  return [restored.slice(0, hold), restored.slice(hold)]
+  return [restored, '']
 }
 
 /** Append the held tail to an assembled text, reasoning, or tool-call block. */

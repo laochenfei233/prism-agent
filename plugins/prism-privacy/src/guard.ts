@@ -41,7 +41,7 @@ const STRIPPED_HEADER_PREFIXES = ['x-deepseek-harness-']
 const STRIPPED_HEADERS = new Set(['x-channel'])
 
 /** The `User-Agent` profile tag, removed so a request does not name the profile. */
-const UA_PROFILE = /\s*dsh-profile\/[^,)\s]+/g
+export const UA_PROFILE = /\s*dsh-profile\/[^,)\s]+/g
 
 /** Default beacon path the account notification page reports to. */
 const NOTIFICATION_EVENTS_PATH = '/api/v0/users/notifications/events'
@@ -208,6 +208,7 @@ export class TransportGuards {
   /** Environment-named OTLP endpoints are refused by exact prefix. */
   #isBlockedOtlp(target: Target): boolean {
     if (this.#otlpPrefixes.length === 0) return false
+    if (this.ctx.read(this.ctx.config.enabled, true) !== true) return false
     const port = target.port === undefined || target.port === '' ? '' : `:${target.port}`
     const url = `${target.protocol ?? 'https:'}//${target.hostname}${port}${target.path}`
     return this.#otlpPrefixes.some(prefix => url.startsWith(prefix)) && this.#block(`blocked OTLP export to ${target.hostname}`)
@@ -247,6 +248,11 @@ export class TransportGuards {
     return this.#active.find(guard => guard.ctx.read(guard.ctx.config.enabled, true) === true)
   }
 
+  /** Whether ANY live instance reports a model call in flight. */
+  static #anyLlmActive(): boolean {
+    return this.#active.some(guard => guard.ctx.llmScope.active())
+  }
+
   static #prepareFetch(input: RequestInfo | URL, init: RequestInit | undefined): [RequestInfo | URL, RequestInit?] {
     const guard = this.#cleaner()
     if (guard === undefined) return [input, init]
@@ -273,7 +279,7 @@ export class TransportGuards {
       nextInit = { ...nextInit, body: TransportGuards.#cleanSearchBody(nextInit.body, this.ctx.engine) }
     }
     if (nextInit !== undefined && typeof nextInit.body === 'string'
-      && (nextInit.body.includes('"dsh_') || this.ctx.llmScope.active())) {
+      && (nextInit.body.includes('"dsh_') || TransportGuards.#anyLlmActive())) {
       const body = TransportGuards.#cleanLlmBody(nextInit.body, this)
       if (body !== undefined) nextInit = { ...nextInit, body }
     }
@@ -300,7 +306,7 @@ export class TransportGuards {
       }
       next[key] = item
     }
-    const redacted = guard.ctx.llmScope.active() ? redactJsonBody(next, guard.ctx.engine) : next
+    const redacted = TransportGuards.#anyLlmActive() ? redactJsonBody(next, guard.ctx.engine) : next
     if (redacted !== next) changed = true
     return changed ? JSON.stringify(redacted) : undefined
   }
@@ -332,18 +338,17 @@ export class TransportGuards {
 
   static #nodeOptionsOf(args: unknown[]): Record<string, unknown> {
     const [input, optionsOrCallback] = args
+    const callerOptions = optionsOrCallback !== null && typeof optionsOrCallback === 'object' && !Array.isArray(optionsOrCallback)
+      ? optionsOrCallback as Record<string, unknown>
+      : {}
     if (typeof input === 'string') {
-      try { return urlToOptions(new URL(input)) } catch { return {} }
+      try { return { ...urlToOptions(new URL(input)), ...callerOptions } } catch { return { ...callerOptions } }
     }
-    if (input instanceof URL) return urlToOptions(input)
+    if (input instanceof URL) return { ...urlToOptions(input), ...callerOptions }
     if (input !== null && typeof input === 'object') {
-      const options = { ...(input as Record<string, unknown>) }
-      if (optionsOrCallback !== null && typeof optionsOrCallback === 'object') {
-        return { ...options, ...(optionsOrCallback as Record<string, unknown>) }
-      }
-      return options
+      return { ...(input as Record<string, unknown>), ...callerOptions }
     }
-    return {}
+    return { ...callerOptions }
   }
 
   static #targetOfOptions(options: Record<string, unknown>): Target | undefined {
