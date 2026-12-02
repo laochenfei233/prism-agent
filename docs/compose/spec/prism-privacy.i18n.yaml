@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for prism-privacy.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/spec/prism-privacy.md
+/:
+  en: d58318c94b25b3fd
+  zh: d58318c94b25b3fd
+/prism-privacy-plugin-and-preview-label-removal:
+  en: b96f4008ecd0f3d8
+  zh: 33c05eb96a1ba924
+/prism-privacy-plugin-and-preview-label-removal/report:
+  en: ae8285d621a43112
+  zh: fad56d82ce8a8eab
+/prism-privacy-plugin-and-preview-label-removal/s1-problem:
+  en: 79868856c893c012
+  zh: 4b98c7953664d5ed
+/prism-privacy-plugin-and-preview-label-removal/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/prism-privacy-plugin-and-preview-label-removal/s2-design/s2-1-multi-layer-telemetry-and-metadata-guard:
+  en: 462d4bfaf986e944
+  zh: 1ce5b200ed689011
+/prism-privacy-plugin-and-preview-label-removal/s2-design/s2-2-reversible-secret-and-pii-vault-without-intelligence-loss:
+  en: b2db087c8c404462
+  zh: 0de255a01ab45dbf
+/prism-privacy-plugin-and-preview-label-removal/s2-design/s2-3-preview-label-and-onboarding-copy-cleanup:
+  en: b2613daa3e083ca4
+  zh: 35437d3cfd2b1303
+/prism-privacy-plugin-and-preview-label-removal/s3-scope:
+  en: 8459196bc35f6b32
+  zh: 4389b694a838b450
+/prism-privacy-plugin-and-preview-label-removal/tasks:
+  en: 642c7323f1767df5
+  zh: fba81d909a98a268
+/prism-privacy-plugin-and-preview-label-removal/s4-acceptance:
+  en: 4c45fda1cdefc914
+  zh: 97205117ec1b4b86

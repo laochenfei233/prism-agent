@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-一个独立安装的 DeepSeek Harness 插件包：关闭全部遥测与元数据上传路径，在所有传输通道上剥离身份请求头与请求字段，并把外发模型请求中的密钥与个人信息替换为本机可逆占位符——回复与工具调用参数中自动还原为真实值，明文密钥永远不会到达模型服务商。
+一个独立安装的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件包：关闭全部遥测与元数据上传路径，在所有传输通道上剥离身份请求头与请求字段，并把外发模型请求中的密钥与个人信息替换为本机可逆占位符——回复与工具调用参数中自动还原为真实值，明文密钥永远不会到达模型服务商。
 
 ## 原版 DSH 会上传什么
 
@@ -31,9 +31,9 @@
 ## 安装
 
 ```sh
-prism plugin --profile <名称> add file:/path/to/plugins/prism-privacy
-# 或从 git 远端安装：
-prism plugin --profile <名称> add <仓库地址>
+prism plugin --profile <name> add file:/path/to/plugins/prism-privacy
+# or, from a git remote:
+prism plugin --profile <name> add <repository URL>
 ```
 
 安装后完全退出并重启。所有保护字段均为动态配置：设置 → 插件表单即时生效，无需重启。
