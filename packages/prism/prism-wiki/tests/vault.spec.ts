@@ -12,10 +12,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { MALFORMED_PAGES, writeWikiFile } from './fixtures/vault-fixtures.ts'
 import {
-  VaultFiles, WikiVaultError, extractWikiLinks, lintVault, parsePageText, revisionOf,
-  serializePageText,
+  VaultFiles, WikiVaultError, extractWikiLinks, lintVault, parsePageText, parseRoutesYaml,
+  revisionOf, rewriteWikiLinks, serializePageText, serializeRoutesYaml,
 } from '../src/vault.ts'
-import type { WikiFrontmatter, WikiPage, WikiPagePath, WikiSourcePath } from '../src/types.ts'
+import type { WikiFrontmatter, WikiPage, WikiPagePath, WikiRouteRule, WikiSourcePath } from '../src/types.ts'
 
 const page = (value: string): WikiPagePath => brandString<WikiPagePath>(value)
 const source = (value: string): WikiSourcePath => brandString<WikiSourcePath>(value)
@@ -931,5 +931,321 @@ describe('frontmatter reader edges', () => {
 
     const noTags = '---\ntitle: No tags\ntype: concept\nupdated: 2026-10-07\nstatus: current\n---\n\nBody.\n'
     expect(() => parsePageText(noTags, page('concepts/no-tags.md'))).toThrow(/"tags"/u)
+  })
+})
+
+describe('routes.yml parsing and serialization', () => {
+  it('parses a complete rules file into validated rules', () => {
+    const text = [
+      '# comment',
+      'rules:',
+      '  - id: go-frontend',
+      '    description: Front pages for the Go workspace',
+      '    enabled: false',
+      '    workspace: ["*/go", "C:/work/go"]',
+      '    keywords: [gopher, 逃逸]',
+      '    tags: [runtime]',
+      '    pages: [concepts/go-runtime.md, entities/]',
+      '    mode: full',
+      '    priority: 3',
+      '  - id: fallback',
+      '    pages: [overview.md]',
+      '',
+    ].join('\n')
+
+    const rules = parseRoutesYaml(text)
+
+    expect(rules).toEqual([
+      {
+        id: 'go-frontend',
+        description: 'Front pages for the Go workspace',
+        enabled: false,
+        workspace: ['*/go', 'C:/work/go'],
+        keywords: ['gopher', '逃逸'],
+        tags: ['runtime'],
+        pages: ['concepts/go-runtime.md', 'entities/'],
+        mode: 'full',
+        priority: 3,
+      },
+      {
+        id: 'fallback',
+        description: '',
+        enabled: true,
+        workspace: [],
+        keywords: [],
+        tags: [],
+        pages: ['overview.md'],
+        mode: 'summary',
+        priority: 0,
+      },
+    ])
+  })
+
+  it('round-trips serialize -> parse exactly, including quoted scalars', () => {
+    const rules: readonly WikiRouteRule[] = [{
+      id: 'quoted',
+      description: 'C: paths & "quotes"',
+      enabled: true,
+      workspace: ['C:/work x'],
+      keywords: ['a, b'],
+      tags: ['one'],
+      pages: ['concepts/x.md'],
+      mode: 'summary',
+      priority: -2,
+    }]
+
+    const parsed = parseRoutesYaml(serializeRoutesYaml(rules))
+
+    expect(parsed).toEqual(rules)
+  })
+
+  it('returns an empty list for an empty rules document and serializes one canonically', () => {
+    expect(parseRoutesYaml('')).toEqual([])
+    expect(parseRoutesYaml('rules: []\n')).toEqual([])
+    expect(serializeRoutesYaml([])).toBe('# Declarative wiki routing rules.\nrules: []\n')
+    expect(parseRoutesYaml(serializeRoutesYaml([]))).toEqual([])
+  })
+
+  it('rejects a document without the rules key or with trailing content after an empty list', () => {
+    expect(() => parseRoutesYaml('other: x\n')).toThrow(/expected top-level/u)
+    expect(() => parseRoutesYaml('rules: []\nstray: 1\n')).toThrow(/unexpected lines/u)
+  })
+
+  it('rejects a rule missing id or pages, a duplicate id, and malformed field values', () => {
+    expect(() => parseRoutesYaml('rules:\n  - description: no id\n    pages: [overview.md]\n')).toThrow(/"id"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: []\n')).toThrow(/"pages"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n  - id: a\n    pages: [overview.md]\n'))
+      .toThrow(/duplicate rule id/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    enabled: maybe\n')).toThrow(/"enabled"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    mode: deep\n')).toThrow(/"mode"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    priority: 1.5\n')).toThrow(/"priority"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    workspace: not-a-list\n    pages: [overview.md]\n')).toThrow(/"workspace"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    description:\n      - multi\n    pages: [overview.md]\n')).toThrow(/"description"/u)
+  })
+
+  it('rejects a field line outside a rule block and validates serializer inputs', () => {
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\nfoo: 1\n')).toThrow(/unexpected line/u)
+
+    const badRule: WikiRouteRule = {
+      id: 'x',
+      description: 'd',
+      enabled: true,
+      workspace: [''],
+      keywords: [],
+      tags: [],
+      pages: ['overview.md'],
+      mode: 'full',
+      priority: 0,
+    }
+    expect(() => serializeRoutesYaml([badRule])).toThrow(/single-line non-empty strings/u)
+    expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], pages: [] }])).toThrow(/"x"/u)
+    expect(() => serializeRoutesYaml([
+      { ...badRule, workspace: [], id: 'dup' },
+      { ...badRule, workspace: [], id: 'dup' },
+    ])).toThrow(/duplicate rule id/u)
+    expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], mode: 'nonsense' as WikiRouteRule['mode'] }]))
+      .toThrow(/mode must be full or summary/u)
+    expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], priority: 0.5 }])).toThrow(/priority must be an integer/u)
+    expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], id: 'bad\nid' }])).toThrow(/single-line non-empty id/u)
+  })
+})
+
+describe('wikilink rewriting', () => {
+  it('rewrites path and stem links while preserving headings, display text, and case-insensitive targets', () => {
+    const body = 'See [[concepts/old]] and [[old|the old page]] and [[old#Section]] but not [[unrelated]].'
+    const from = page('concepts/old.md')
+    const to = page('concepts/new-name.md')
+
+    const rewritten = rewriteWikiLinks(body, from, to)
+
+    expect(rewritten.changed).toBe(true)
+    expect(rewritten.body)
+      .toBe('See [[concepts/new-name]] and [[concepts/new-name|the old page]] and [[concepts/new-name#Section]] but not [[unrelated]].')
+  })
+
+  it('reports no change when no link targets the old page', () => {
+    const rewritten = rewriteWikiLinks('Only [[other]] here.', page('concepts/a.md'), page('concepts/b.md'))
+
+    expect(rewritten.changed).toBe(false)
+    expect(rewritten.body).toBe('Only [[other]] here.')
+  })
+})
+
+describe('schema and routes revision editing', () => {
+  let root: string
+  let files: VaultFiles
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'prism-wiki-revision-'))
+    files = new VaultFiles(root)
+    await files.ensureLayout()
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('reports whether a vault already exists without creating anything', async () => {
+    expect(await files.hasVault()).toBe(true)
+
+    const fresh = new VaultFiles(join(root, 'does-not-exist'))
+    expect(await fresh.hasVault()).toBe(false)
+    expect(await new VaultFiles(join(root, 'wiki')).hasVault()).toBe(false)
+  })
+
+  it('returns schema text with its revision and refuses a stale write', async () => {
+    const document = await files.readSchemaWithRevision()
+    expect(document.text).toContain('Wiki schema')
+
+    const updated = await files.writeSchema('# Custom schema\r\n\r\n', document.revision)
+    expect(updated.text).toBe('# Custom schema\n')
+    expect(updated.revision).toBe(revisionOf('# Custom schema\n'))
+    expect(await readFile(join(root, 'AGENTS.md'), 'utf8')).toBe('# Custom schema\n')
+    expect(await files.logTail(1)).toEqual([expect.stringContaining('schema | AGENTS.md updated')])
+
+    await expect(files.writeSchema('# Again\n', document.revision)).rejects.toThrow(/AGENTS\.md changed/u)
+  })
+
+  it('refuses to read or write a schema when AGENTS.md is absent', async () => {
+    await rm(join(root, 'AGENTS.md'))
+    await expect(files.writeSchema('x')).rejects.toThrow(/holds no AGENTS\.md/u)
+    await expect(files.readSchemaWithRevision()).rejects.toThrow(/holds no AGENTS\.md/u)
+  })
+
+  it('reads an absent routes.yml as empty and writes rules with optimistic revision checks', async () => {
+    const initial = await files.readRoutes()
+    expect(initial).toEqual({ rules: [], revision: null })
+
+    const rules: readonly WikiRouteRule[] = [{
+      id: 'go', description: '', enabled: true, workspace: [], keywords: [], tags: [],
+      pages: ['overview.md'], mode: 'full', priority: 0,
+    }]
+    const written = await files.writeRoutes(rules, null)
+    expect(written.revision).not.toBeNull()
+    expect(await readFile(join(root, 'routes.yml'), 'utf8')).toContain('id: go')
+    expect(await files.logTail(1)).toEqual([expect.stringContaining('routes | routes.yml (1 rule(s))')])
+
+    await expect(files.writeRoutes([], 'stale-rev')).rejects.toThrow(/routes\.yml changed/u)
+    await expect(files.writeRoutes([], null)).rejects.toThrow(/routes\.yml changed/u)
+    const again = await files.writeRoutes([], written.revision)
+    expect(again.rules).toEqual([])
+  })
+
+  it('propagates invalid rules as WIKI_ROUTES_INVALID from writeRoutes', async () => {
+    const bad: WikiRouteRule = {
+      id: 'broken', description: '', enabled: true, workspace: [], keywords: [], tags: [],
+      pages: [], mode: 'summary', priority: 0,
+    }
+    await expect(files.writeRoutes([bad])).rejects.toThrow(/must list at least one page/u)
+  })
+})
+
+describe('page deletion', () => {
+  let root: string
+  let files: VaultFiles
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'prism-wiki-delete-'))
+    files = new VaultFiles(root)
+    await files.ensureLayout()
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('deletes a page, refreshes the catalog, and logs the deletion', async () => {
+    const stored = await files.writePage({
+      path: page('concepts/temp.md'), frontmatter: frontmatter({ title: 'Temp' }), body: 'Temporary.\n',
+    }, 'write')
+    expect(await files.hasPage(page('concepts/temp.md'))).toBe(true)
+
+    await files.deletePage(page('concepts/temp.md'), stored.revision)
+
+    expect(await files.hasPage(page('concepts/temp.md'))).toBe(false)
+    const catalog = await readFile(join(root, 'index.md'), 'utf8')
+    expect(catalog).not.toContain('Temp')
+    expect(await files.logTail(1)).toEqual([expect.stringContaining('delete | concepts/temp.md')])
+  })
+
+  it('refuses a missing page, an invalid path, and a stale revision without deleting', async () => {
+    await expect(files.deletePage(page('concepts/ghost.md'))).rejects.toThrow(/does not exist/u)
+    await expect(files.deletePage(page('../escape.md'))).rejects.toThrow(/not a vault page path/u)
+
+    const stored = await files.writePage({
+      path: page('concepts/keep.md'), frontmatter: frontmatter({ title: 'Keep' }), body: 'Kept.\n',
+    }, 'write')
+    await expect(files.deletePage(page('concepts/keep.md'), 'stale-rev')).rejects.toThrow(/expected revision/u)
+    expect(await files.hasPage(page('concepts/keep.md'))).toBe(true)
+  })
+})
+
+describe('page rename with reference rewriting', () => {
+  let root: string
+  let files: VaultFiles
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'prism-wiki-rename-'))
+    files = new VaultFiles(root)
+    await files.ensureLayout()
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('renames a page, preserves the old stem as an alias, and rewrites links and contradicts in referrers', async () => {
+    await files.writePage({
+      path: page('concepts/old.md'), frontmatter: frontmatter({ title: 'Old' }), body: 'Original.\n',
+    }, 'write')
+    await files.writePage({
+      path: page('syntheses/refs.md'),
+      frontmatter: frontmatter({ title: 'Refs', type: 'synthesis', contradicts: ['concepts/old.md'] }),
+      body: 'See [[old]], [[concepts/old|display]], and [[old#Bits]].\n',
+    }, 'write')
+    await files.writePage({
+      path: page('entities/quiet.md'),
+      frontmatter: frontmatter({ title: 'Quiet', type: 'entity' }),
+      body: 'Unrelated [[entities/quiet]] self link.\n',
+    }, 'write')
+
+    const result = await files.renamePage(page('concepts/old.md'), page('concepts/renamed.md'))
+
+    expect(result.page.path).toBe('concepts/renamed.md')
+    expect(result.page.frontmatter.aliases).toContain('old')
+    expect(await files.hasPage(page('concepts/old.md'))).toBe(false)
+    expect(result.updatedReferrers).toEqual(['syntheses/refs.md'])
+    const referrer = await files.readPage(page('syntheses/refs.md'))
+    expect(referrer.body).toBe('See [[concepts/renamed]], [[concepts/renamed|display]], and [[concepts/renamed#Bits]].')
+    expect(referrer.frontmatter.contradicts).toEqual(['concepts/renamed.md'])
+    const catalog = await readFile(join(root, 'index.md'), 'utf8')
+    expect(catalog).toContain('concepts/renamed')
+    expect(await files.logTail(1)).toEqual([expect.stringContaining('rename | concepts/old.md -> concepts/renamed.md')])
+  })
+
+  it('aligns the type with the destination directory when moving across kinds and moving to overview.md', async () => {
+    await files.writePage({
+      path: page('concepts/mover.md'), frontmatter: frontmatter({ title: 'Mover' }), body: 'Travels.\n',
+    }, 'write')
+
+    const moved = await files.renamePage(page('concepts/mover.md'), page('entities/mover.md'))
+    expect(moved.page.frontmatter.type).toBe('entity')
+    expect(moved.page.frontmatter.aliases).toEqual([])
+
+    const overview = await files.renamePage(page('entities/mover.md'), page('overview.md'), moved.page.revision)
+    expect(overview.page.frontmatter.type).toBe('overview')
+    expect(overview.page.frontmatter.aliases).toContain('mover')
+  })
+
+  it('refuses invalid destinations, identical paths, unknown directories, occupied targets, and stale revisions', async () => {
+    const stored = await files.writePage({
+      path: page('concepts/one.md'), frontmatter: frontmatter({ title: 'One' }), body: 'One.\n',
+    }, 'write')
+
+    await expect(files.renamePage(page('../bad.md'), page('concepts/two.md'))).rejects.toThrow(/not a vault page path/u)
+    await expect(files.renamePage(page('concepts/one.md'), page('concepts/one.md'))).rejects.toThrow(/identical/u)
+    await expect(files.renamePage(page('concepts/one.md'), page('../escape.md'))).rejects.toThrow(/vault page path/u)
+    await expect(files.renamePage(page('concepts/one.md'), page('loose/one.md'))).rejects.toThrow(/does not match any wiki page type/u)
+    await expect(files.renamePage(page('concepts/ghost.md'), page('concepts/two.md'))).rejects.toThrow(/does not exist/u)
+    await expect(files.renamePage(page('concepts/one.md'), page('concepts/two.md'), 'stale')).rejects.toThrow(/expected revision/u)
+
+    await files.writePage({
+      path: page('concepts/two.md'), frontmatter: frontmatter({ title: 'Two' }), body: 'Two.\n',
+    }, 'write')
+    await expect(files.renamePage(page('concepts/one.md'), page('concepts/two.md'), stored.revision)).rejects.toThrow(/already exists/u)
   })
 })

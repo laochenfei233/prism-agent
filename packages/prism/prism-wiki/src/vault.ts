@@ -26,6 +26,11 @@ import type {
   WikiPagePath,
   WikiPageStatus,
   WikiPageType,
+  WikiRenameResult,
+  WikiRouteMode,
+  WikiRouteRule,
+  WikiRoutesDocument,
+  WikiSchemaDocument,
   WikiSourcePath,
 } from './types.ts'
 
@@ -43,6 +48,18 @@ const PAGE_TYPE_DIRECTORIES: Readonly<Record<Exclude<WikiPageType, 'overview'>, 
   comparison: 'comparisons',
   synthesis: 'syntheses',
 }
+
+/** Reverse map from a `wiki/` subdirectory name to its page kind. */
+const DIRECTORY_PAGE_TYPES: Readonly<Record<string, Exclude<WikiPageType, 'overview'>>> = {
+  entities: 'entity',
+  concepts: 'concept',
+  sources: 'source',
+  comparisons: 'comparison',
+  syntheses: 'synthesis',
+}
+
+/** Every route packing mode admitted in `routes.yml`. */
+const ROUTE_MODES: readonly WikiRouteMode[] = ['full', 'summary']
 
 /** The catalog heading for each page kind. */
 const PAGE_TYPE_HEADINGS: Readonly<Record<WikiPageType, string>> = {
@@ -87,6 +104,7 @@ export type WikiVaultErrorCode =
   | 'WIKI_SOURCE_NOT_FOUND'
   | 'WIKI_FRONTMATTER_INVALID'
   | 'WIKI_REVISION_CONFLICT'
+  | 'WIKI_ROUTES_INVALID'
 
 /** One vault failure, carrying the class of failure callers branch on. */
 export class WikiVaultError extends Error {
@@ -205,6 +223,107 @@ export function extractWikiLinks(body: string): readonly string[] {
     links.push(target)
   }
   return links
+}
+
+/**
+ * Rewrite every `[[wikilink]]` targeting `oldPath` (by path or stem) so it
+ * targets `newPath`, preserving `#heading` and `|display` suffixes.
+ * @param body - markdown body with the frontmatter block removed.
+ * @param oldPath - previous vault-relative page path.
+ * @param newPath - replacement vault-relative page path.
+ * @returns the updated body and whether at least one link changed.
+ */
+export function rewriteWikiLinks(
+  body: string,
+  oldPath: WikiPagePath,
+  newPath: WikiPagePath,
+): { readonly body: string; readonly changed: boolean } {
+  const oldKeys = new Set([
+    pagePathWithoutExtension(oldPath).toLowerCase(),
+    pageStem(oldPath).toLowerCase(),
+  ])
+  const replacement = pagePathWithoutExtension(newPath)
+  let changed = false
+  const updated = body.replace(/\[\[([^\[\]]+)\]\]/g, (full, payload: string) => {
+    const split = splitWikiLinkPayload(payload)
+    if (split.target === '' || !oldKeys.has(normalizePageTarget(split.target))) return full
+    changed = true
+    return `[[${replacement}${split.suffix}]]`
+  })
+  return { body: updated, changed }
+}
+
+/**
+ * Parse and validate `<vaultRoot>/routes.yml`.
+ * @param text - complete YAML text of `routes.yml`.
+ * @returns validated routing rules in file order.
+ * @throws WikiVaultError with code `WIKI_ROUTES_INVALID` when the document or any rule is malformed.
+ */
+export function parseRoutesYaml(text: string): readonly WikiRouteRule[] {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const nonEmpty: { readonly raw: string; readonly index: number }[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    /* v8 ignore next -- the loop bound keeps every indexed line defined. */
+    const raw = lines[index] ?? ''
+    const trimmed = raw.trim()
+    if (trimmed === '' || trimmed.startsWith('#')) continue
+    nonEmpty.push({ raw, index })
+  }
+  if (nonEmpty.length === 0) return []
+  /* v8 ignore next -- nonEmpty.length > 0 guarantees nonEmpty[0] is defined. */
+  const head = nonEmpty[0]!.raw.trim()
+  if (head === 'rules: []') {
+    if (nonEmpty.length > 1) throw invalidRoutes('unexpected lines after empty rules list')
+    return []
+  }
+  if (head !== 'rules:') throw invalidRoutes('expected top-level "rules:" key')
+
+  const blocks: string[][] = []
+  let current: string[] | null = null
+  for (let i = 1; i < nonEmpty.length; i += 1) {
+    /* v8 ignore next -- the loop bound keeps every indexed entry defined. */
+    const raw = nonEmpty[i]!.raw
+    const ruleStart = /^\s{2}-\s*(.*)$/.exec(raw)
+    if (ruleStart !== null) {
+      current = []
+      blocks.push(current)
+      /* v8 ignore next -- the capture group always participates in a match of this pattern. */
+      const firstField = (ruleStart[1] ?? '').trim()
+      if (firstField !== '') current.push(firstField)
+      continue
+    }
+    if (current === null || !/^\s{4,}/.test(raw)) {
+      throw invalidRoutes(`unexpected line "${raw.trim()}" inside rules list`)
+    }
+    current.push(raw.slice(4))
+  }
+
+  const seenIds = new Set<string>()
+  return blocks.map((block, index) => parseRouteRuleBlock(block, index, seenIds))
+}
+
+/**
+ * Serialize validated routing rules to canonical `routes.yml` text.
+ * @param rules - rules to serialize.
+ * @returns canonical YAML ending with one trailing newline.
+ * @throws WikiVaultError with code `WIKI_ROUTES_INVALID` when any rule is invalid.
+ */
+export function serializeRoutesYaml(rules: readonly WikiRouteRule[]): string {
+  assertRouteRules(rules)
+  if (rules.length === 0) return '# Declarative wiki routing rules.\nrules: []\n'
+  const lines = ['# Declarative wiki routing rules.', 'rules:']
+  for (const rule of rules) {
+    lines.push(`  - id: ${renderScalar(rule.id)}`)
+    if (rule.description !== '') lines.push(`    description: ${renderScalar(rule.description)}`)
+    lines.push(`    enabled: ${String(rule.enabled)}`)
+    if (rule.workspace.length > 0) lines.push(`    workspace: ${renderList(rule.workspace)}`)
+    if (rule.keywords.length > 0) lines.push(`    keywords: ${renderList(rule.keywords)}`)
+    if (rule.tags.length > 0) lines.push(`    tags: ${renderList(rule.tags)}`)
+    lines.push(`    pages: ${renderList(rule.pages)}`)
+    lines.push(`    mode: ${rule.mode}`)
+    lines.push(`    priority: ${String(rule.priority)}`)
+  }
+  return `${lines.join('\n')}\n`
 }
 
 /**
@@ -525,6 +644,16 @@ export class VaultFiles {
   }
 
   /**
+   * Whether the vault already exists on disk (`AGENTS.md` plus `wiki/`).
+   * Unlike `ensureLayout`, this never creates directories or files.
+   * @returns true when the vault layout is already initialized.
+   */
+  async hasVault(): Promise<boolean> {
+    if (!(await fileExists(join(this.root, 'AGENTS.md')))) return false
+    return (await readDirectoryNames(join(this.root, 'wiki'))) !== null
+  }
+
+  /**
    * The vault schema text.
    * @returns the current contents of `<vaultRoot>/AGENTS.md`.
    * @throws WikiVaultError with code `WIKI_ROOT_NOT_VAULT` when that file is absent.
@@ -536,6 +665,85 @@ export class VaultFiles {
       throw new WikiVaultError(`"${this.root}" holds no AGENTS.md, so it is not a wiki vault`, 'WIKI_ROOT_NOT_VAULT')
     }
     return text
+  }
+
+  /**
+   * The vault schema text paired with its SHA-256 optimistic concurrency revision.
+   * @returns the schema text and its revision.
+   * @throws WikiVaultError with code `WIKI_ROOT_NOT_VAULT` when `AGENTS.md` is absent.
+   */
+  async readSchemaWithRevision(): Promise<WikiSchemaDocument> {
+    const text = await this.readSchema()
+    return { text, revision: revisionOf(text) }
+  }
+
+  /**
+   * Replace `<vaultRoot>/AGENTS.md` atomically, checking `expectedRevision` when given.
+   * @param text - replacement schema markdown.
+   * @param expectedRevision - optional revision the caller loaded.
+   * @returns the stored schema document with its new revision.
+   * @throws WikiVaultError with code `WIKI_ROOT_NOT_VAULT` when `AGENTS.md` is absent.
+   * @throws WikiVaultError with code `WIKI_REVISION_CONFLICT` when `expectedRevision` is stale.
+   */
+  async writeSchema(text: string, expectedRevision?: string): Promise<WikiSchemaDocument> {
+    return await this.serialize(async () => {
+      const schemaPath = join(this.root, 'AGENTS.md')
+      const existing = await readFileOrNull(schemaPath)
+      if (existing === null) {
+        throw new WikiVaultError(`"${this.root}" holds no AGENTS.md, so it is not a wiki vault`, 'WIKI_ROOT_NOT_VAULT')
+      }
+      if (expectedRevision !== undefined) {
+        const current = revisionOf(existing)
+        if (current !== expectedRevision) {
+          throw new WikiVaultError(
+            `AGENTS.md changed: expected revision "${expectedRevision}" but found "${current}"`,
+            'WIKI_REVISION_CONFLICT',
+          )
+        }
+      }
+      const normalized = `${text.replace(/\r\n/g, '\n').replace(/\s+$/, '')}\n`
+      await writeAtomically(schemaPath, normalized)
+      await this.appendLogLocked('schema', 'AGENTS.md updated')
+      return { text: normalized, revision: revisionOf(normalized) }
+    })
+  }
+
+  /**
+   * Read `<vaultRoot>/routes.yml`, returning an empty list and null revision when absent.
+   * @returns parsed rules and file revision.
+   * @throws WikiVaultError with code `WIKI_ROUTES_INVALID` when `routes.yml` is malformed.
+   */
+  async readRoutes(): Promise<WikiRoutesDocument> {
+    const text = await readFileOrNull(join(this.root, 'routes.yml'))
+    if (text === null) return { rules: [], revision: null }
+    return { rules: parseRoutesYaml(text), revision: revisionOf(text) }
+  }
+
+  /**
+   * Validate and atomically write `<vaultRoot>/routes.yml`.
+   * @param rules - complete rule list to store.
+   * @param expectedRevision - optional expected revision (`null` asserts the file is absent).
+   * @returns stored rules and new revision.
+   * @throws WikiVaultError with code `WIKI_ROUTES_INVALID` when any rule is invalid.
+   * @throws WikiVaultError with code `WIKI_REVISION_CONFLICT` when `expectedRevision` is stale.
+   */
+  async writeRoutes(rules: readonly WikiRouteRule[], expectedRevision?: string | null): Promise<WikiRoutesDocument> {
+    return await this.serialize(async () => {
+      const target = join(this.root, 'routes.yml')
+      const existing = await readFileOrNull(target)
+      const current = existing === null ? null : revisionOf(existing)
+      if (expectedRevision !== undefined && current !== expectedRevision) {
+        throw new WikiVaultError(
+          `routes.yml changed: expected revision "${expectedRevision ?? 'none'}" but found "${current ?? 'none'}"`,
+          'WIKI_REVISION_CONFLICT',
+        )
+      }
+      const serialized = serializeRoutesYaml(rules)
+      const parsed = parseRoutesYaml(serialized)
+      await writeAtomically(target, serialized)
+      await this.appendLogLocked('routes', `routes.yml (${String(parsed.length)} rule(s))`)
+      return { rules: parsed, revision: revisionOf(serialized) }
+    })
   }
 
   /**
@@ -605,6 +813,123 @@ export class VaultFiles {
     return await this.serialize(async () => await this.writePageLocked(draft, logKind))
   }
 
+  /**
+   * Delete one wiki page atomically, checking `expectedRevision` when provided,
+   * then refresh `index.md` and append a `delete` entry to `log.md`.
+   * @param path - vault-relative page path to remove.
+   * @param expectedRevision - optional revision the caller loaded.
+   * @returns nothing.
+   * @throws WikiVaultError with code `WIKI_PAGE_NOT_FOUND` when the page does not exist.
+   * @throws WikiVaultError with code `WIKI_REVISION_CONFLICT` when `expectedRevision` is stale.
+   */
+  async deletePage(path: WikiPagePath, expectedRevision?: string): Promise<void> {
+    await this.serialize(async () => {
+      const normalized = normalizePagePath(path)
+      if (normalized === null) throw new WikiVaultError(`"${path}" is not a vault page path`, 'WIKI_PAGE_NOT_FOUND')
+      const target = join(this.root, 'wiki', normalized)
+      const existing = await readFileOrNull(target)
+      if (existing === null) throw new WikiVaultError(`page "${path}" does not exist`, 'WIKI_PAGE_NOT_FOUND')
+      if (expectedRevision !== undefined) assertExistingRevision(path, existing, expectedRevision)
+      await rm(target)
+      await this.rebuildIndex()
+      await this.appendLogLocked('delete', path)
+    })
+  }
+
+  /**
+   * Rename or move one wiki page, align its `type` with the destination
+   * directory, preserve the old stem as an alias, rewrite incoming `[[wikilinks]]`
+   * and `contradicts` references across all other pages, and refresh `index.md`
+   * and `log.md`.
+   * @param fromPath - existing vault-relative page path.
+   * @param toPath - destination vault-relative page path.
+   * @param expectedRevision - optional revision of `fromPath` the caller loaded.
+   * @returns the stored renamed page and the paths of referring pages that were updated.
+   * @throws WikiVaultError with code `WIKI_PAGE_NOT_FOUND` when `fromPath` is invalid or absent.
+   * @throws WikiVaultError with code `WIKI_FRONTMATTER_INVALID` when `toPath` is invalid, identical, or in an unknown directory.
+   * @throws WikiVaultError with code `WIKI_REVISION_CONFLICT` when `expectedRevision` is stale or `toPath` already exists.
+   */
+  async renamePage(fromPath: WikiPagePath, toPath: WikiPagePath, expectedRevision?: string): Promise<WikiRenameResult> {
+    return await this.serialize(async () => {
+      const fromNormalized = normalizePagePath(fromPath)
+      if (fromNormalized === null) throw new WikiVaultError(`"${fromPath}" is not a vault page path`, 'WIKI_PAGE_NOT_FOUND')
+      const toNormalized = normalizePagePath(toPath)
+      if (toNormalized === null) {
+        throw new WikiVaultError(`${toPath}: destination path is not a vault page path`, 'WIKI_FRONTMATTER_INVALID')
+      }
+      if (fromNormalized === toNormalized) {
+        throw new WikiVaultError(`${toPath}: destination path is identical to source path`, 'WIKI_FRONTMATTER_INVALID')
+      }
+      const targetType = typeForPagePath(toPath)
+      if (targetType === null) {
+        throw new WikiVaultError(`${toPath}: destination directory does not match any wiki page type`, 'WIKI_FRONTMATTER_INVALID')
+      }
+      const fromTarget = join(this.root, 'wiki', fromNormalized)
+      const existing = await readFileOrNull(fromTarget)
+      if (existing === null) throw new WikiVaultError(`page "${fromPath}" does not exist`, 'WIKI_PAGE_NOT_FOUND')
+      if (expectedRevision !== undefined) assertExistingRevision(fromPath, existing, expectedRevision)
+      const toTarget = join(this.root, 'wiki', toNormalized)
+      if (await fileExists(toTarget)) {
+        throw new WikiVaultError(`page "${toPath}" already exists`, 'WIKI_REVISION_CONFLICT')
+      }
+
+      const parsed = parsePageText(existing, fromPath)
+      const oldStem = pageStem(fromPath)
+      const newStem = pageStem(toPath)
+      const aliases = [...parsed.frontmatter.aliases]
+      if (
+        oldStem.toLowerCase() !== newStem.toLowerCase()
+        && !aliases.some(alias => alias.trim().toLowerCase() === oldStem.toLowerCase())
+      ) {
+        aliases.push(oldStem)
+      }
+      const nextFrontmatter: WikiFrontmatter = {
+        ...parsed.frontmatter,
+        type: targetType,
+        updated: today(),
+        aliases,
+      }
+      const nextText = serializePageText(nextFrontmatter, parsed.body)
+      const roundTripped = parsePageText(nextText, toPath)
+      const renamedPage: WikiPage = {
+        path: toPath,
+        frontmatter: roundTripped.frontmatter,
+        body: roundTripped.body,
+        revision: revisionOf(nextText),
+      }
+      await writeAtomically(toTarget, nextText)
+      await rm(fromTarget)
+
+      const updatedReferrers: WikiPagePath[] = []
+      const oldKeys = new Set([
+        pagePathWithoutExtension(fromPath).toLowerCase(),
+        oldStem.toLowerCase(),
+      ])
+      const allEntries = await this.listPageEntries()
+      for (const entry of allEntries) {
+        if (entry.page.path === toPath) continue
+        const linkRewrite = rewriteWikiLinks(entry.page.body, fromPath, toPath)
+        let contradictsChanged = false
+        const nextContradicts = entry.page.frontmatter.contradicts.map((item) => {
+          if (!oldKeys.has(normalizePageTarget(item))) return item
+          contradictsChanged = true
+          return toPath.toString()
+        })
+        if (!linkRewrite.changed && !contradictsChanged) continue
+        const updatedText = serializePageText(
+          { ...entry.page.frontmatter, contradicts: nextContradicts },
+          linkRewrite.body,
+        )
+        await writeAtomically(join(this.root, 'wiki', entry.page.path), updatedText)
+        updatedReferrers.push(entry.page.path)
+      }
+
+      await this.rebuildIndex()
+      await this.appendLogLocked('rename', `${fromPath} -> ${toPath}`)
+      return { page: renamedPage, updatedReferrers }
+    })
+  }
+
   /** Tail of the in-process mutation chain. */
   private chain: Promise<unknown> = Promise.resolve()
 
@@ -640,24 +965,7 @@ export class VaultFiles {
       if (existing === null) {
         throw new WikiVaultError(`page "${draft.path}" does not exist, so the expected revision cannot match`, 'WIKI_REVISION_CONFLICT')
       }
-      const current = revisionOf(existing)
-      if (current !== draft.expectedRevision) {
-        let stored: WikiPage | undefined
-        try {
-          const parsedStored = parsePageText(existing, draft.path)
-          stored = { path: draft.path, frontmatter: parsedStored.frontmatter, body: parsedStored.body, revision: current }
-        } catch (error) {
-          // The stored page is itself unparsable. The stale revision is still the
-          // actionable failure, so it is reported without a page to compare.
-          /* v8 ignore next 2 -- parsePageText raises only vault errors, which this guard keeps. */
-          if (!(error instanceof WikiVaultError)) throw error
-        }
-        throw new WikiVaultError(
-          `page "${draft.path}" changed: expected revision "${draft.expectedRevision}" but found "${current}"`,
-          'WIKI_REVISION_CONFLICT',
-          stored,
-        )
-      }
+      assertExistingRevision(draft.path, existing, draft.expectedRevision)
     }
     const text = serializePageText(draft.frontmatter, draft.body)
     // Round-trip the serialization before anything lands: a draft the vault
@@ -1455,4 +1763,130 @@ function compareFindings(left: WikiLintFinding, right: WikiLintFinding): number 
   const page = compareStrings(left.page ?? '', right.page ?? '')
   if (page !== 0) return page
   return compareStrings(left.detail, right.detail)
+}
+
+/** Assert an existing page's file text hashes to `expectedRevision`, attaching the parsed page on conflict. */
+function assertExistingRevision(path: WikiPagePath, existing: string, expectedRevision: string): void {
+  const current = revisionOf(existing)
+  if (current === expectedRevision) return
+  let stored: WikiPage | undefined
+  try {
+    const parsedStored = parsePageText(existing, path)
+    stored = { path, frontmatter: parsedStored.frontmatter, body: parsedStored.body, revision: current }
+  } catch (error) {
+    /* v8 ignore next 2 -- parsePageText raises only vault errors, which this guard keeps. */
+    if (!(error instanceof WikiVaultError)) throw error
+  }
+  throw new WikiVaultError(
+    `page "${path}" changed: expected revision "${expectedRevision}" but found "${current}"`,
+    'WIKI_REVISION_CONFLICT',
+    stored,
+  )
+}
+
+/** Infer a page's kind from its vault-relative path, or null when the directory is unrecognized. */
+function typeForPagePath(path: WikiPagePath): WikiPageType | null {
+  if (path === 'overview.md') return 'overview'
+  const directory = pageDirectoryOf(path)
+  return DIRECTORY_PAGE_TYPES[directory] ?? null
+}
+
+/** Split one `[[target#heading|display]]` payload into its target and verbatim suffix. */
+function splitWikiLinkPayload(payload: string): { readonly target: string; readonly suffix: string } {
+  const pipe = payload.indexOf('|')
+  const hash = payload.indexOf('#')
+  const cut = pipe === -1 ? hash : hash === -1 ? pipe : Math.min(pipe, hash)
+  if (cut === -1) return { target: payload.trim(), suffix: '' }
+  return { target: payload.slice(0, cut).trim(), suffix: payload.slice(cut) }
+}
+
+/** Build a `WIKI_ROUTES_INVALID` error. */
+function invalidRoutes(detail: string): WikiVaultError {
+  return new WikiVaultError(`routes.yml: ${detail}`, 'WIKI_ROUTES_INVALID')
+}
+
+/** Parse one rule block inside `routes.yml`. */
+function parseRouteRuleBlock(lines: readonly string[], index: number, seenIds: Set<string>): WikiRouteRule {
+  const fields = readFrontmatterFields(lines)
+  const idField = fields.get('id')
+  if (idField === undefined || idField.kind !== 'scalar' || idField.value.trim() === '') {
+    throw invalidRoutes(`rule #${String(index + 1)} field "id" is missing or empty`)
+  }
+  const id = idField.value.trim()
+  if (seenIds.has(id)) throw invalidRoutes(`duplicate rule id "${id}"`)
+  seenIds.add(id)
+
+  const descField = fields.get('description')
+  if (descField !== undefined && descField.kind !== 'scalar') {
+    throw invalidRoutes(`rule "${id}" field "description" must be a single string`)
+  }
+  const description = descField === undefined ? '' : descField.value.trim()
+
+  const enabledField = fields.get('enabled')
+  let enabled = true
+  if (enabledField !== undefined) {
+    if (enabledField.kind !== 'scalar' || (enabledField.value !== 'true' && enabledField.value !== 'false')) {
+      throw invalidRoutes(`rule "${id}" field "enabled" must be true or false`)
+    }
+    enabled = enabledField.value === 'true'
+  }
+
+  const workspace = readRouteList(fields, 'workspace', id)
+  const keywords = readRouteList(fields, 'keywords', id)
+  const tags = readRouteList(fields, 'tags', id).map(tag => tag.toLowerCase())
+  const pages = readRouteList(fields, 'pages', id)
+  if (pages.length === 0) throw invalidRoutes(`rule "${id}" field "pages" must list at least one page or directory`)
+
+  const modeField = fields.get('mode')
+  let mode: WikiRouteMode = 'summary'
+  if (modeField !== undefined) {
+    if (modeField.kind !== 'scalar') throw invalidRoutes(`rule "${id}" field "mode" must be full or summary`)
+    const parsedMode = enumValue(ROUTE_MODES, modeField.value.trim())
+    if (parsedMode === null) throw invalidRoutes(`rule "${id}" field "mode" must be full or summary`)
+    mode = parsedMode
+  }
+
+  const priorityField = fields.get('priority')
+  let priority = 0
+  if (priorityField !== undefined) {
+    if (priorityField.kind !== 'scalar') throw invalidRoutes(`rule "${id}" field "priority" must be an integer`)
+    const parsedPriority = Number(priorityField.value.trim())
+    if (priorityField.value.trim() === '' || !Number.isInteger(parsedPriority)) {
+      throw invalidRoutes(`rule "${id}" field "priority" must be an integer`)
+    }
+    priority = parsedPriority
+  }
+
+  return { id, description, enabled, workspace, keywords, tags, pages, mode, priority }
+}
+
+/** Read one optional string list field from a `routes.yml` rule block. */
+function readRouteList(fields: ReadonlyMap<string, RawField>, key: string, ruleId: string): readonly string[] {
+  const field = fields.get(key)
+  if (field === undefined) return []
+  if (field.kind === 'list') return field.values
+  if (field.value.trim() === '') return []
+  throw invalidRoutes(`rule "${ruleId}" field "${key}" must be a list`)
+}
+
+/** Validate in-memory route rules before serializing `routes.yml`. */
+function assertRouteRules(rules: readonly WikiRouteRule[]): void {
+  const seenIds = new Set<string>()
+  for (const rule of rules) {
+    const id = rule.id.trim()
+    if (id === '' || /[\r\n]/u.test(id)) throw invalidRoutes('every rule must have a single-line non-empty id')
+    if (seenIds.has(id)) throw invalidRoutes(`duplicate rule id "${id}"`)
+    seenIds.add(id)
+    if (/[\r\n]/u.test(rule.description)) throw invalidRoutes(`rule "${id}" description must not contain a newline`)
+    if (enumValue(ROUTE_MODES, rule.mode) === null) throw invalidRoutes(`rule "${id}" mode must be full or summary`)
+    if (!Number.isInteger(rule.priority)) throw invalidRoutes(`rule "${id}" priority must be an integer`)
+    if (rule.pages.length === 0) throw invalidRoutes(`rule "${id}" must list at least one page or directory`)
+    for (const list of [rule.workspace, rule.keywords, rule.tags, rule.pages]) {
+      for (const item of list) {
+        if (item.trim() === '' || /[\r\n]/u.test(item)) {
+          throw invalidRoutes(`rule "${id}" list entries must be single-line non-empty strings`)
+        }
+      }
+    }
+  }
 }
