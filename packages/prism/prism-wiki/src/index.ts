@@ -18,4 +18,6 @@ export {
   extractInjectedWikiPaths, extractQueryTokens, fallbackMetadataSearch,
   hasShortQueryToken, matchesWorkspacePattern, routePages,
 } from './router.ts'
+export { WikiCandidateError, WikiCandidateStore } from './candidates.ts'
+export type { AddCandidateInput } from './candidates.ts'
 export type * from './types.ts'

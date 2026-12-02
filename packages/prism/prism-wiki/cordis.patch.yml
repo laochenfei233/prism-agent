@@ -15,6 +15,13 @@
         maxSearchResults: 6
         maxSourceChars: 40000
         maxPageChars: 200000
+        autoRouteEnabled: true
+        autoRouteMaxPages: 5
+        autoRouteMaxChars: 6000
+        captureCandidatesOnTurnEnd: true
+        candidateMinChars: 400
+        maxPendingCandidates: 50
+        maxCandidateChars: 8000
 
     - id: tool-prism-wiki
       name: '@prism/prism-wiki/tools'
