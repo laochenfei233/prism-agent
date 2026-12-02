@@ -283,5 +283,12 @@ describe('prism-wiki real Loader composition', () => {
     const lint = await post('lint', {})
     expect(lint.status).toBe(200)
     expect(JSON.stringify(lint.body)).toContain('"pages":1')
+
+    // New routing, sources, candidates, and schema routes also respond over the composed Connection.
+    expect((await post('routes-get', {})).status).toBe(200)
+    expect(JSON.stringify((await post('route', { query: 'route' })).body)).toContain('concepts/route.md')
+    expect(JSON.stringify((await post('sources', {})).body)).toContain('notes/router.md')
+    expect((await post('candidates', {})).status).toBe(200)
+    expect(JSON.stringify((await post('schema-get', {})).body)).toContain('Wiki schema')
   })
 })

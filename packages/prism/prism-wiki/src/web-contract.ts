@@ -7,7 +7,8 @@
  */
 
 import type {
-  WikiFrontmatter, WikiLintReport, WikiPageType, WikiPageStatus, WikiSearchHit,
+  WikiCandidateSourceKind, WikiCandidateStatus, WikiFrontmatter, WikiLintReport,
+  WikiPageStatus, WikiPageType, WikiRouteMode, WikiRouteReasonKind, WikiSearchHit,
 } from './types.ts'
 
 /** One failed wiki request, named by a stable code. */
@@ -137,4 +138,253 @@ export interface WikiSourceValue {
 export interface WikiLintValue {
   /** The vault health report. */
   readonly report: WikiLintReport
+}
+
+/** One declarative routing rule on the wire. */
+export interface WikiRouteRulePayload {
+  /** Stable rule identifier. */
+  readonly id: string
+  /** Human-facing description. */
+  readonly description: string
+  /** Whether this rule is active. */
+  readonly enabled: boolean
+  /** Workspace path patterns. */
+  readonly workspace: readonly string[]
+  /** Query keyword substrings. */
+  readonly keywords: readonly string[]
+  /** Lowercase recall tags. */
+  readonly tags: readonly string[]
+  /** Target page paths or directory prefixes. */
+  readonly pages: readonly string[]
+  /** Packing mode for matched pages. */
+  readonly mode: WikiRouteMode
+  /** Additive priority weight. */
+  readonly priority: number
+}
+
+/** One explainable routing reason on the wire. */
+export interface WikiRouteReasonPayload {
+  /** Signal family. */
+  readonly kind: WikiRouteReasonKind
+  /** Human-readable match detail. */
+  readonly detail: string
+  /** Rule id when `kind` is `rule`. */
+  readonly ruleId?: string
+  /** Source page path when `kind` is `link`. */
+  readonly from?: string
+}
+
+/** One ranked routed hit on the wire. */
+export interface WikiRouteHitPayload {
+  /** Vault-relative page path. */
+  readonly path: string
+  /** Page title. */
+  readonly title: string
+  /** Page kind. */
+  readonly type: WikiPageType
+  /** Page status. */
+  readonly status: WikiPageStatus
+  /** ISO date of the last write. */
+  readonly updated: string
+  /** Recall tags. */
+  readonly tags: readonly string[]
+  /** Composite deterministic score. */
+  readonly score: number
+  /** Progressive-disclosure packing mode. */
+  readonly mode: WikiRouteMode
+  /** Short excerpt. */
+  readonly excerpt: string
+  /** Ordered signals that matched this page. */
+  readonly reasons: readonly WikiRouteReasonPayload[]
+  /** Whether the page is disputed or carries `contradicts`. */
+  readonly disputed: boolean
+  /** Contradicted page names. */
+  readonly contradicts: readonly string[]
+}
+
+/** Body of a knowledge-routing test or lookup request. */
+export interface WikiRouteApiRequest {
+  /** Query text to route. */
+  readonly query: string
+  /** Optional workspace directory path. */
+  readonly workspace?: string
+  /** Optional page cap. */
+  readonly maxPages?: number
+  /** Optional character budget. */
+  readonly maxChars?: number
+}
+
+/** Answer to a knowledge-routing request. */
+export interface WikiRouteApiValue {
+  /** Ranked routed hits. */
+  readonly hits: readonly WikiRouteHitPayload[]
+  /** Packed `<prism-wiki-context>` preview text. */
+  readonly previewText: string
+  /** Whether the character budget truncated output. */
+  readonly truncated: boolean
+}
+
+/** Answer to reading or saving `routes.yml`. */
+export interface WikiRoutesValue {
+  /** Validated rules in file order. */
+  readonly rules: readonly WikiRouteRulePayload[]
+  /** SHA-256 revision, or null when `routes.yml` does not exist yet. */
+  readonly revision: string | null
+}
+
+/** Body of a `routes.yml` save request. */
+export interface WikiRoutesSaveRequest {
+  /** Complete rule list to persist. */
+  readonly rules: readonly WikiRouteRulePayload[]
+  /** Expected revision (`null` asserts file absence). */
+  readonly expectedRevision?: string | null
+}
+
+/** One raw source summary on the wire. */
+export interface WikiSourceSummaryPayload {
+  /** Source path relative to `raw/`. */
+  readonly path: string
+  /** Whether at least one wiki page cites this source. */
+  readonly integrated: boolean
+  /** Wiki page paths citing this source. */
+  readonly pages: readonly string[]
+}
+
+/** Answer to listing raw sources. */
+export interface WikiSourcesValue {
+  /** Every raw source, ordered by path. */
+  readonly sources: readonly WikiSourceSummaryPayload[]
+}
+
+/** Body of adding a new immutable raw source. */
+export interface WikiSourceAddRequest {
+  /** Target path relative to `raw/`. */
+  readonly path: string
+  /** Raw source text. */
+  readonly text: string
+}
+
+/** Answer to adding a new raw source. */
+export interface WikiSourceAddValue {
+  /** Registered source summary. */
+  readonly source: WikiSourceSummaryPayload
+}
+
+/** One review candidate on the wire. */
+export interface WikiCandidatePayload {
+  /** Candidate identifier. */
+  readonly id: string
+  /** Short display title. */
+  readonly title: string
+  /** Origin category. */
+  readonly sourceKind: WikiCandidateSourceKind
+  /** Originating session id or raw path, or null. */
+  readonly sourceRef: string | null
+  /** Associated workspace path, or null. */
+  readonly workspace: string | null
+  /** Bounded candidate text. */
+  readonly summary: string
+  /** ISO-8601 creation timestamp. */
+  readonly createdAt: string
+  /** Lifecycle status. */
+  readonly status: WikiCandidateStatus
+  /** Launched review session id, or null. */
+  readonly reviewSessionId: string | null
+  /** Optional operator note. */
+  readonly note: string | null
+}
+
+/** Answer to listing review candidates. */
+export interface WikiCandidatesValue {
+  /** Candidates newest first. */
+  readonly candidates: readonly WikiCandidatePayload[]
+}
+
+/** Body of manually queuing a note for operator-approved review. */
+export interface WikiCandidateAddRequest {
+  /** Short display title. */
+  readonly title: string
+  /** Candidate text to review. */
+  readonly summary: string
+  /** Optional associated workspace path. */
+  readonly workspace?: string
+}
+
+/** Answer to queuing or dismissing one candidate. */
+export interface WikiCandidateMutationValue {
+  /** Stored candidate record. */
+  readonly candidate: WikiCandidatePayload
+}
+
+/** Body of dismissing a pending review candidate. */
+export interface WikiCandidateDismissRequest {
+  /** Candidate identifier. */
+  readonly id: string
+  /** Optional dismissal note. */
+  readonly note?: string
+}
+
+/** Body of dispatching an operator-approved Review-Compiler Agent session. */
+export type WikiReviewDispatchApiRequest =
+  | { readonly kind: 'candidate'; readonly candidateId: string }
+  | { readonly kind: 'source'; readonly path: string }
+  | { readonly kind: 'lint' }
+  | { readonly kind: 'query'; readonly query: string; readonly pages?: readonly string[] }
+
+/** Answer to dispatching a Review-Compiler Agent session. */
+export interface WikiReviewDispatchApiValue {
+  /** Created session id. */
+  readonly sessionId: string
+  /** Dispatched candidate id when `kind` was `candidate`. */
+  readonly candidateId?: string
+}
+
+/** Body of deleting one wiki page. */
+export interface WikiDeleteRequest {
+  /** Vault-relative page path. */
+  readonly path: string
+  /** Optional expected revision. */
+  readonly expectedRevision?: string
+}
+
+/** Answer to deleting one wiki page. */
+export interface WikiDeleteValue {
+  /** Deletion marker. */
+  readonly deleted: true
+  /** Deleted page path. */
+  readonly path: string
+}
+
+/** Body of renaming or moving one wiki page. */
+export interface WikiRenameRequest {
+  /** Existing vault-relative page path. */
+  readonly fromPath: string
+  /** Destination vault-relative page path. */
+  readonly toPath: string
+  /** Optional expected revision of `fromPath`. */
+  readonly expectedRevision?: string
+}
+
+/** Answer to renaming or moving one wiki page. */
+export interface WikiRenameValue {
+  /** Stored renamed page. */
+  readonly page: WikiPagePayload
+  /** Referrer pages whose wikilinks or contradicts entries were updated. */
+  readonly updatedReferrers: readonly string[]
+}
+
+/** Answer to reading or saving `<vaultRoot>/AGENTS.md`. */
+export interface WikiSchemaValue {
+  /** Current contents of `AGENTS.md`. */
+  readonly text: string
+  /** SHA-256 revision of `text`. */
+  readonly revision: string
+}
+
+/** Body of saving `<vaultRoot>/AGENTS.md`. */
+export interface WikiSchemaSaveRequest {
+  /** Replacement schema markdown. */
+  readonly text: string
+  /** Optional expected revision. */
+  readonly expectedRevision?: string
 }

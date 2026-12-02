@@ -12,15 +12,25 @@ import { join } from 'node:path'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WikiVaultService from '../src/index.ts'
 import * as web from '../src/web.ts'
 import type { WikiFrontmatter, WikiPagePath, WikiSourcePath } from '../src/types.ts'
+import { createAgent } from './fixtures/harness.ts'
 
 /** Every route this plugin owns, named as its endpoint below `/api/prism-wiki`. */
-const ROUTES = ['list', 'read', 'search', 'save', 'source', 'lint'] as const
+const ROUTES = [
+  'list', 'read', 'search', 'save', 'source', 'lint',
+  'route', 'routes-get', 'routes-save',
+  'sources', 'source-add',
+  'candidates', 'candidate-add', 'candidate-dismiss', 'review-dispatch',
+  'delete', 'rename',
+  'schema-get', 'schema-save',
+] as const
 
 /** One route answer as the Knowledge page receives it. */
 interface Answer {
@@ -427,6 +437,88 @@ describe('wiki browser routes', () => {
     }))).hits as readonly Record<string, unknown>[]
 
     expect(hits.map(hit => hit['path'])).toEqual(['concepts/alpha.md'])
+  })
+
+  it('serves knowledge routing, routes.yml CRUD, sources, candidates, review dispatch, delete/rename, and schema CRUD', async () => {
+    const h = await webHarness(root)
+
+    // routes-get / routes-save / route
+    expect(value(await h.post('routes-get', json({})))).toEqual({ rules: [], revision: null })
+    const savedRoutes = value(await h.post('routes-save', json({
+      rules: [{
+        id: 'ws-alpha',
+        description: 'Pin alpha',
+        enabled: true,
+        workspace: ['prism-agent'],
+        keywords: [],
+        tags: [],
+        pages: ['concepts/alpha.md'],
+        mode: 'full',
+        priority: 5,
+      }],
+      expectedRevision: null,
+    })))
+    expect(savedRoutes.revision).toEqual(expect.any(String))
+    const routed = value(await h.post('route', json({
+      query: 'alpha', workspace: '/work/prism-agent', maxPages: 3, maxChars: 2000,
+    })))
+    expect((routed.hits as readonly { path: string }[]).map(hit => hit.path)).toContain('concepts/alpha.md')
+    expect(routed.previewText).toContain('<prism-wiki-context')
+
+    // sources / source-add
+    const sourcesBefore = value(await h.post('sources', json({}))).sources as readonly { path: string; integrated: boolean }[]
+    expect(sourcesBefore).toEqual([{ path: 'notes/paper.md', integrated: true, pages: ['concepts/alpha.md'] }])
+    const addedSource = value(await h.post('source-add', json({ path: 'notes/new.md', text: 'Fresh raw text.' })))
+    expect(addedSource.source).toEqual({ path: 'notes/new.md', integrated: false, pages: [] })
+
+    // candidates / candidate-add / candidate-dismiss / review-dispatch
+    expect(value(await h.post('candidates', json({}))).candidates).toEqual([])
+    const candA = (value(await h.post('candidate-add', json({
+      title: 'Note A', summary: 'Summary A', workspace: '/work/prism-agent',
+    }))).candidate) as { id: string }
+    const candB = (value(await h.post('candidate-add', json({
+      title: 'Note B', summary: 'Summary B',
+    }))).candidate) as { id: string }
+    const dismissed = (value(await h.post('candidate-dismiss', json({
+      id: candB.id, note: 'Not needed',
+    }))).candidate) as { status: string }
+    expect(dismissed.status).toBe('rejected')
+    expect(failure(await h.post('candidate-dismiss', json({ id: 'cand_missing' })))).toBe('prism-wiki/not-found')
+    expect(failure(await h.post('candidate-dismiss', json({ id: candB.id })))).toBe('prism-wiki/failed')
+
+    const stubRegistry: Partial<AgentRegistry> = {
+      async create(options) {
+        const session = Session.create(options.sessionId ?? SessionId('wiki-review-web'))
+        const reviewAgent: Agent = { ...createAgent(session.id), session, followup: () => {} }
+        return { agent: reviewAgent, dispose: async () => {} }
+      },
+    }
+    h.ctx.provide('agents', stubRegistry as AgentRegistry)
+    expect(value(await h.post('review-dispatch', json({ kind: 'candidate', candidateId: candA.id }))).candidateId).toBe(candA.id)
+    expect(value(await h.post('review-dispatch', json({ kind: 'source', path: 'notes/new.md' }))).sessionId).toEqual(expect.any(String))
+    expect(value(await h.post('review-dispatch', json({ kind: 'lint' }))).sessionId).toEqual(expect.any(String))
+    expect(value(await h.post('review-dispatch', json({ kind: 'query', query: 'Summarize', pages: ['concepts/alpha.md'] }))).sessionId)
+      .toEqual(expect.any(String))
+
+    // schema-get / schema-save
+    const schema = value(await h.post('schema-get', json({}))) as { text: string; revision: string }
+    expect(schema.text).toContain('Wiki schema')
+    const updatedSchema = value(await h.post('schema-save', json({
+      text: '# Updated schema\n', expectedRevision: schema.revision,
+    }))) as { text: string; revision: string }
+    expect(updatedSchema.text).toBe('# Updated schema\n')
+
+    // rename / delete
+    const renamed = value(await h.post('rename', json({
+      fromPath: 'concepts/alpha.md', toPath: 'concepts/alpha-v2.md',
+    }))) as { page: { path: string; revision: string }; updatedReferrers: readonly string[] }
+    expect(renamed.page.path).toBe('concepts/alpha-v2.md')
+    expect(renamed.updatedReferrers).toEqual(['concepts/beta.md'])
+
+    const deleted = value(await h.post('delete', json({
+      path: 'concepts/alpha-v2.md', expectedRevision: renamed.page.revision,
+    })))
+    expect(deleted).toEqual({ deleted: true, path: 'concepts/alpha-v2.md' })
   })
 
   it('withdraws every route on disposal', async () => {

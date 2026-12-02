@@ -31,11 +31,16 @@ import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-client-connection'
 // Type-only: activates the `ctx.webServer` Context merge this row declares.
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { WikiVaultError, brandPagePath, brandSourcePath } from './service.ts'
-import type { WikiPage, WikiPageDraft, WikiPagePath, WikiPageStatus, WikiPageType, WikiSearchFilter } from './types.ts'
+import { WikiCandidateError, WikiVaultError, brandPagePath, brandSourcePath } from './service.ts'
 import type {
-  WikiLintValue, WikiListValue, WikiPagePayload, WikiPageSummary, WikiReadValue, WikiResponse,
-  WikiSaveValue, WikiSearchValue, WikiSourceValue,
+  WikiPage, WikiPageDraft, WikiPagePath, WikiPageStatus, WikiPageType,
+  WikiReviewDispatchRequest, WikiRouteMode, WikiRouteRule, WikiSearchFilter,
+} from './types.ts'
+import type {
+  WikiCandidateMutationValue, WikiCandidatesValue, WikiDeleteValue, WikiLintValue, WikiListValue,
+  WikiPagePayload, WikiPageSummary, WikiReadValue, WikiRenameValue, WikiResponse,
+  WikiReviewDispatchApiValue, WikiRouteApiValue, WikiRoutesValue, WikiSaveValue, WikiSchemaValue,
+  WikiSearchValue, WikiSourceAddValue, WikiSourceValue, WikiSourcesValue,
 } from './web-contract.ts'
 
 /** Plugin name the Cordis loader reports for this row. */
@@ -109,6 +114,82 @@ const searchBody = z.object({
 const sourceBody = z.object({
   path: z.string().min(1),
   maxChars: z.number().int().min(1).optional(),
+})
+
+/** Packing modes admitted in `routes.yml`. */
+const ROUTE_MODES = ['full', 'summary'] as const satisfies readonly WikiRouteMode[]
+
+/** One JSON body carrying a knowledge-routing test/lookup request. */
+const routeBody = z.object({
+  query: z.string(),
+  workspace: z.string().optional(),
+  maxPages: z.number().int().min(1).optional(),
+  maxChars: z.number().int().min(1).optional(),
+})
+
+/** One routing rule on the wire. */
+const routeRuleBody = z.object({
+  id: z.string().min(1),
+  description: z.string().default(''),
+  enabled: z.boolean().default(true),
+  workspace: z.array(z.string()).default([]),
+  keywords: z.array(z.string()).default([]),
+  tags: z.array(z.string()).default([]),
+  pages: z.array(z.string()).min(1),
+  mode: z.enum(ROUTE_MODES).default('summary'),
+  priority: z.number().int().default(0),
+})
+
+/** One JSON body saving `routes.yml`. */
+const routesSaveBody = z.object({
+  rules: z.array(routeRuleBody),
+  expectedRevision: z.string().min(1).nullable().optional(),
+})
+
+/** One JSON body adding a new raw source. */
+const sourceAddBody = z.object({
+  path: z.string().min(1),
+  text: z.string().min(1),
+})
+
+/** One JSON body queuing a manual review candidate. */
+const candidateAddBody = z.object({
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  workspace: z.string().optional(),
+})
+
+/** One JSON body dismissing a pending review candidate. */
+const candidateDismissBody = z.object({
+  id: z.string().min(1),
+  note: z.string().optional(),
+})
+
+/** One JSON body dispatching an operator-approved Review-Compiler Agent session. */
+const reviewDispatchBody = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('candidate'), candidateId: z.string().min(1) }),
+  z.object({ kind: z.literal('source'), path: z.string().min(1) }),
+  z.object({ kind: z.literal('lint') }),
+  z.object({ kind: z.literal('query'), query: z.string().min(1), pages: z.array(z.string().min(1)).optional() }),
+])
+
+/** One JSON body deleting one wiki page. */
+const deleteBody = z.object({
+  path: z.string().min(1),
+  expectedRevision: z.string().min(1).optional(),
+})
+
+/** One JSON body renaming or moving one wiki page. */
+const renameBody = z.object({
+  fromPath: z.string().min(1),
+  toPath: z.string().min(1),
+  expectedRevision: z.string().min(1).optional(),
+})
+
+/** One JSON body saving `<vaultRoot>/AGENTS.md`. */
+const schemaSaveBody = z.object({
+  text: z.string(),
+  expectedRevision: z.string().min(1).optional(),
 })
 
 /**
@@ -236,6 +317,157 @@ export function apply(ctx: Context): void {
     const value: WikiLintValue = { report: await ctx.wikiVault.lint() }
     return ok(value)
   })
+
+  route('route', `${BASE}/route`, json(async (body) => {
+    const parsed = routeBody.parse(body)
+    const result = await ctx.wikiVault.route({
+      query: parsed.query,
+      ...(parsed.workspace === undefined ? {} : { workspace: parsed.workspace }),
+      ...(parsed.maxPages === undefined ? {} : { maxPages: parsed.maxPages }),
+      ...(parsed.maxChars === undefined ? {} : { maxChars: parsed.maxChars }),
+    })
+    const value: WikiRouteApiValue = {
+      hits: result.hits.map(hit => ({
+        path: hit.path.toString(),
+        title: hit.title,
+        type: hit.type,
+        status: hit.status,
+        updated: hit.updated,
+        tags: hit.tags,
+        score: hit.score,
+        mode: hit.mode,
+        excerpt: hit.excerpt,
+        reasons: hit.reasons.map(reason => ({
+          kind: reason.kind,
+          detail: reason.detail,
+          ...(reason.ruleId === undefined ? {} : { ruleId: reason.ruleId }),
+          ...(reason.from === undefined ? {} : { from: reason.from.toString() }),
+        })),
+        disputed: hit.disputed,
+        contradicts: hit.contradicts,
+      })),
+      previewText: result.previewText,
+      truncated: result.truncated,
+    }
+    return ok(value)
+  }))
+
+  route('routesGet', `${BASE}/routes-get`, async () => {
+    const doc = await ctx.wikiVault.routes()
+    const value: WikiRoutesValue = { rules: doc.rules, revision: doc.revision }
+    return ok(value)
+  })
+
+  route('routesSave', `${BASE}/routes-save`, json(async (body) => {
+    const parsed = routesSaveBody.parse(body)
+    const rules: readonly WikiRouteRule[] = parsed.rules
+    const doc = await ctx.wikiVault.saveRoutes(rules, parsed.expectedRevision)
+    const value: WikiRoutesValue = { rules: doc.rules, revision: doc.revision }
+    return ok(value)
+  }))
+
+  route('sources', `${BASE}/sources`, async () => {
+    const list = await ctx.wikiVault.sources()
+    const value: WikiSourcesValue = {
+      sources: list.map(item => ({
+        path: item.path.toString(),
+        integrated: item.integrated,
+        pages: item.pages.map(page => page.toString()),
+      })),
+    }
+    return ok(value)
+  })
+
+  route('sourceAdd', `${BASE}/source-add`, json(async (body) => {
+    const parsed = sourceAddBody.parse(body)
+    const added = await ctx.wikiVault.addSource(brandSourcePath(parsed.path), parsed.text)
+    const value: WikiSourceAddValue = {
+      source: {
+        path: added.path.toString(),
+        integrated: added.integrated,
+        pages: added.pages.map(page => page.toString()),
+      },
+    }
+    return ok(value)
+  }))
+
+  route('candidates', `${BASE}/candidates`, async () => {
+    const value: WikiCandidatesValue = { candidates: await ctx.wikiVault.candidates() }
+    return ok(value)
+  })
+
+  route('candidateAdd', `${BASE}/candidate-add`, json(async (body) => {
+    const parsed = candidateAddBody.parse(body)
+    const candidate = await ctx.wikiVault.addCandidate({
+      title: parsed.title,
+      summary: parsed.summary,
+      workspace: parsed.workspace ?? null,
+    })
+    const value: WikiCandidateMutationValue = { candidate }
+    return ok(value)
+  }))
+
+  route('candidateDismiss', `${BASE}/candidate-dismiss`, json(async (body) => {
+    const parsed = candidateDismissBody.parse(body)
+    const candidate = await ctx.wikiVault.dismissCandidate(parsed.id, parsed.note ?? null)
+    const value: WikiCandidateMutationValue = { candidate }
+    return ok(value)
+  }))
+
+  route('reviewDispatch', `${BASE}/review-dispatch`, json(async (body) => {
+    const parsed = reviewDispatchBody.parse(body)
+    let request: WikiReviewDispatchRequest
+    if (parsed.kind === 'candidate') {
+      request = { kind: 'candidate', candidateId: parsed.candidateId }
+    } else if (parsed.kind === 'source') {
+      request = { kind: 'source', path: brandSourcePath(parsed.path) }
+    } else if (parsed.kind === 'lint') {
+      request = { kind: 'lint' }
+    } else {
+      request = {
+        kind: 'query',
+        query: parsed.query,
+        ...(parsed.pages === undefined ? {} : { pages: parsed.pages.map(brandPagePath) }),
+      }
+    }
+    const receipt = await ctx.wikiVault.dispatchReview(request)
+    const value: WikiReviewDispatchApiValue = receipt
+    return ok(value)
+  }))
+
+  route('delete', `${BASE}/delete`, json(async (body) => {
+    const parsed = deleteBody.parse(body)
+    await ctx.wikiVault.deletePage(brandPagePath(parsed.path), parsed.expectedRevision)
+    const value: WikiDeleteValue = { deleted: true, path: parsed.path }
+    return ok(value)
+  }))
+
+  route('rename', `${BASE}/rename`, json(async (body) => {
+    const parsed = renameBody.parse(body)
+    const result = await ctx.wikiVault.renamePage(
+      brandPagePath(parsed.fromPath),
+      brandPagePath(parsed.toPath),
+      parsed.expectedRevision,
+    )
+    const value: WikiRenameValue = {
+      page: pagePayload(result.page),
+      updatedReferrers: result.updatedReferrers.map(page => page.toString()),
+    }
+    return ok(value)
+  }))
+
+  route('schemaGet', `${BASE}/schema-get`, async () => {
+    const doc = await ctx.wikiVault.schemaDocument()
+    const value: WikiSchemaValue = { text: doc.text, revision: doc.revision }
+    return ok(value)
+  })
+
+  route('schemaSave', `${BASE}/schema-save`, json(async (body) => {
+    const parsed = schemaSaveBody.parse(body)
+    const doc = await ctx.wikiVault.saveSchema(parsed.text, parsed.expectedRevision)
+    const value: WikiSchemaValue = { text: doc.text, revision: doc.revision }
+    return ok(value)
+  }))
 }
 
 /**
@@ -291,6 +523,10 @@ function failureOf(error: unknown): Response {
     if (error.code === 'WIKI_PAGE_NOT_FOUND' || error.code === 'WIKI_SOURCE_NOT_FOUND') {
       return fail('prism-wiki/not-found', error.message)
     }
+    return fail('prism-wiki/failed', error.message)
+  }
+  if (error instanceof WikiCandidateError) {
+    if (error.code === 'WIKI_CANDIDATE_NOT_FOUND') return fail('prism-wiki/not-found', error.message)
     return fail('prism-wiki/failed', error.message)
   }
   return fail('prism-wiki/failed', reasonOf(error))
