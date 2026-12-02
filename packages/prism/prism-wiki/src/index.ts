@@ -14,4 +14,8 @@ export {
 export type { WikiUnreadablePage } from './vault.ts'
 export { WikiSearchIndex } from './search.ts'
 export type { WikiSearchEntry } from './search.ts'
+export {
+  extractInjectedWikiPaths, extractQueryTokens, fallbackMetadataSearch,
+  hasShortQueryToken, matchesWorkspacePattern, routePages,
+} from './router.ts'
 export type * from './types.ts'

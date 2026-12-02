@@ -18,6 +18,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { VaultFiles, WikiVaultError, extractWikiLinks, lintVault } from './vault.ts'
 import { WikiSearchIndex, type WikiSearchEntry } from './search.ts'
+import { fallbackMetadataSearch, hasShortQueryToken } from './router.ts'
 import type {
   WikiLintReport, WikiPage, WikiPageDraft, WikiPagePath, WikiPageView, WikiSearchFilter,
   WikiSearchHit, WikiSourcePath, WikiSourceView, WikiVaultStatus,
@@ -235,8 +236,23 @@ export class WikiVaultService extends Service {
     const files = await this.ready()
     const index = this.requireIndex()
     const limit = Math.min(filter.limit, this.config.maxSearchResults.get())
-    await index.reconcile(await this.entries(files))
-    return await index.search(query, { ...filter, limit })
+    const pageEntries = await files.listPageEntries()
+    await index.reconcile(pageEntries.map(entry => ({
+      path: entry.page.path,
+      title: entry.page.frontmatter.title,
+      body: entry.page.body,
+      type: entry.page.frontmatter.type,
+      status: entry.page.frontmatter.status,
+      updated: entry.page.frontmatter.updated,
+      tags: entry.page.frontmatter.tags,
+      mtimeMs: entry.mtimeMs,
+    })))
+    const hits = await index.search(query, { ...filter, limit })
+    if (query.trim() === '' || hits.length >= limit || !hasShortQueryToken(query)) return hits
+    const seen = new Set<string>(hits.map(hit => hit.path))
+    const extra = fallbackMetadataSearch(pageEntries.map(entry => entry.page), query, { ...filter, limit })
+      .filter(hit => !seen.has(hit.path))
+    return [...hits, ...extra].slice(0, limit)
   }
 
   /**
