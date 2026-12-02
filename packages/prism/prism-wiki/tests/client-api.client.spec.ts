@@ -284,4 +284,83 @@ describe('wiki api', () => {
 
     expect(calls[0]?.url).toBe('api/prism-wiki/list')
   })
+
+  it('decodes all routing, source, candidate, review-dispatch, delete/rename, and schema endpoints', async () => {
+    const routeHit = {
+      path: 'concepts/alpha.md',
+      title: 'Alpha',
+      type: 'concept',
+      status: 'current',
+      updated: '2026-12-02',
+      tags: ['go'],
+      score: 100,
+      mode: 'full',
+      excerpt: 'Lead',
+      reasons: [{ kind: 'rule', ruleId: 'r1', detail: 'rule r1' }, { kind: 'link', from: 'overview.md', detail: 'linked' }],
+      disputed: false,
+      contradicts: [],
+    }
+    const routeRule = {
+      id: 'r1',
+      description: 'Desc',
+      enabled: true,
+      workspace: ['prism'],
+      keywords: ['go'],
+      tags: ['go'],
+      pages: ['concepts/alpha.md'],
+      mode: 'full',
+      priority: 1,
+    }
+    const sourceSummary = { path: 'notes/a.md', integrated: false, pages: [] }
+    const candidate = {
+      id: 'cand_1',
+      title: 'Note',
+      sourceKind: 'manual',
+      sourceRef: null,
+      workspace: null,
+      summary: 'Body',
+      createdAt: '2026-12-02T00:00:00Z',
+      status: 'pending',
+      reviewSessionId: null,
+      note: null,
+    }
+
+    expect((await createWikiApi(okFetch({ hits: [routeHit], previewText: '<ctx>', truncated: false }).fetch)
+      .route({ query: 'go' })).hits[0]?.path).toBe('concepts/alpha.md')
+    expect((await createWikiApi(okFetch({ rules: [routeRule], revision: null }).fetch).routesGet()).revision).toBeNull()
+    expect((await createWikiApi(okFetch({ rules: [routeRule], revision: 'rev-r' }).fetch)
+      .routesSave({ rules: [routeRule], expectedRevision: null })).revision).toBe('rev-r')
+    expect((await createWikiApi(okFetch({ sources: [sourceSummary] }).fetch).sources()).sources).toEqual([sourceSummary])
+    expect((await createWikiApi(okFetch({ source: sourceSummary }).fetch)
+      .sourceAdd({ path: 'notes/a.md', text: 'raw' })).source.path).toBe('notes/a.md')
+    expect((await createWikiApi(okFetch({ candidates: [candidate] }).fetch).candidates()).candidates).toEqual([candidate])
+    expect((await createWikiApi(okFetch({ candidate }).fetch)
+      .candidateAdd({ title: 'Note', summary: 'Body' })).candidate.id).toBe('cand_1')
+    expect((await createWikiApi(okFetch({ candidate: { ...candidate, status: 'rejected', note: 'dup' } }).fetch)
+      .candidateDismiss({ id: 'cand_1', note: 'dup' })).candidate.status).toBe('rejected')
+    expect((await createWikiApi(okFetch({ sessionId: 'wiki-review-1', candidateId: 'cand_1' }).fetch)
+      .reviewDispatch({ kind: 'candidate', candidateId: 'cand_1' }))).toEqual({ sessionId: 'wiki-review-1', candidateId: 'cand_1' })
+    expect((await createWikiApi(okFetch({ sessionId: 'wiki-review-2' }).fetch)
+      .reviewDispatch({ kind: 'lint' }))).toEqual({ sessionId: 'wiki-review-2' })
+    expect((await createWikiApi(okFetch({ deleted: true, path: 'concepts/alpha.md' }).fetch)
+      .deletePage({ path: 'concepts/alpha.md' })).deleted).toBe(true)
+    expect((await createWikiApi(okFetch({ page: stored, updatedReferrers: ['concepts/beta.md'] }).fetch)
+      .renamePage({ fromPath: 'concepts/a.md', toPath: 'concepts/alpha.md' })).updatedReferrers).toEqual(['concepts/beta.md'])
+    expect((await createWikiApi(okFetch({ text: '# Schema\n', revision: 'rev-s' }).fetch).schemaGet()).revision).toBe('rev-s')
+    expect((await createWikiApi(okFetch({ text: '# New\n', revision: 'rev-s2' }).fetch)
+      .schemaSave({ text: '# New\n', expectedRevision: 'rev-s' })).revision).toBe('rev-s2')
+  })
+
+  it('rejects malformed nullable/optional/delete fields on the new endpoints', async () => {
+    const cases: readonly [(api: WikiApi) => Promise<unknown>, unknown][] = [
+      [api => api.routesGet(), { rules: [], revision: 123 }],
+      [api => api.reviewDispatch({ kind: 'lint' }), { sessionId: 's', candidateId: 123 }],
+      [api => api.deletePage({ path: 'concepts/a.md' }), { deleted: false, path: 'concepts/a.md' }],
+    ]
+    for (const [run, payload] of cases) {
+      const failure = await outcome(async () => await run(createWikiApi(okFetch(payload).fetch)))
+      if (!(failure instanceof WikiRequestError)) throw new Error('expected WikiRequestError')
+      expect(failure.code).toBe('prism-wiki/invalid-response')
+    }
+  })
 })

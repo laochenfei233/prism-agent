@@ -6,12 +6,20 @@
  */
 
 import type {
-  WikiFrontmatter, WikiLintFinding, WikiLintKind, WikiLintReport, WikiPagePath, WikiPageStatus,
-  WikiPageType, WikiSearchHit,
+  WikiCandidateSourceKind, WikiCandidateStatus, WikiFrontmatter, WikiLintFinding, WikiLintKind,
+  WikiLintReport, WikiPagePath, WikiPageStatus, WikiPageType, WikiRouteMode, WikiRouteReasonKind,
+  WikiSearchHit,
 } from '../types.ts'
 import type {
-  WikiLintValue, WikiListValue, WikiPagePayload, WikiPageSummary, WikiReadRequest, WikiReadValue, WikiResponse,
-  WikiSaveRequest, WikiSaveValue, WikiSearchRequest, WikiSearchValue, WikiSourceRequest, WikiSourceValue,
+  WikiCandidateAddRequest, WikiCandidateDismissRequest, WikiCandidateMutationValue,
+  WikiCandidatePayload, WikiCandidatesValue, WikiDeleteRequest, WikiDeleteValue, WikiLintValue,
+  WikiListValue, WikiPagePayload, WikiPageSummary, WikiReadRequest, WikiReadValue,
+  WikiRenameRequest, WikiRenameValue, WikiResponse, WikiReviewDispatchApiRequest,
+  WikiReviewDispatchApiValue, WikiRouteApiRequest, WikiRouteApiValue, WikiRouteHitPayload,
+  WikiRouteReasonPayload, WikiRouteRulePayload, WikiRoutesSaveRequest, WikiRoutesValue,
+  WikiSaveRequest, WikiSaveValue, WikiSchemaSaveRequest, WikiSchemaValue, WikiSearchRequest,
+  WikiSearchValue, WikiSourceAddRequest, WikiSourceAddValue, WikiSourceRequest,
+  WikiSourceSummaryPayload, WikiSourceValue, WikiSourcesValue,
 } from '../web-contract.ts'
 
 /** Path prefix below `/api` every request of this client addresses. */
@@ -30,6 +38,20 @@ const LINT_KINDS: readonly WikiLintKind[] = [
   'orphan-page', 'broken-link', 'missing-page', 'unintegrated-source', 'missing-source', 'frontmatter',
   'contradiction',
 ]
+
+/** Every route packing mode on the wire. */
+const ROUTE_MODES: readonly WikiRouteMode[] = ['full', 'summary']
+
+/** Every route signal reason kind on the wire. */
+const ROUTE_REASON_KINDS: readonly WikiRouteReasonKind[] = [
+  'rule', 'title', 'alias', 'tag', 'slug', 'body', 'fts', 'link',
+]
+
+/** Every candidate origin kind on the wire. */
+const CANDIDATE_SOURCE_KINDS: readonly WikiCandidateSourceKind[] = ['turn', 'raw-source', 'manual']
+
+/** Every candidate status on the wire. */
+const CANDIDATE_STATUSES: readonly WikiCandidateStatus[] = ['pending', 'dispatched', 'rejected']
 
 /** One wiki operation failed; `code` names the failing layer. */
 export class WikiRequestError extends Error {
@@ -58,6 +80,32 @@ export interface WikiApi {
   readonly source: (request: WikiSourceRequest, signal?: AbortSignal) => Promise<WikiSourceValue>
   /** Run the vault health pass. */
   readonly lint: (signal?: AbortSignal) => Promise<WikiLintValue>
+  /** Test or evaluate knowledge routing for a query and optional workspace. */
+  readonly route: (request: WikiRouteApiRequest, signal?: AbortSignal) => Promise<WikiRouteApiValue>
+  /** Read `<vaultRoot>/routes.yml`. */
+  readonly routesGet: (signal?: AbortSignal) => Promise<WikiRoutesValue>
+  /** Save `<vaultRoot>/routes.yml` with optimistic concurrency. */
+  readonly routesSave: (request: WikiRoutesSaveRequest, signal?: AbortSignal) => Promise<WikiRoutesValue>
+  /** List every raw source and its integration state. */
+  readonly sources: (signal?: AbortSignal) => Promise<WikiSourcesValue>
+  /** Register a new immutable raw source under `raw/`. */
+  readonly sourceAdd: (request: WikiSourceAddRequest, signal?: AbortSignal) => Promise<WikiSourceAddValue>
+  /** List pending and settled review candidates. */
+  readonly candidates: (signal?: AbortSignal) => Promise<WikiCandidatesValue>
+  /** Submit a manual note as a pending review candidate. */
+  readonly candidateAdd: (request: WikiCandidateAddRequest, signal?: AbortSignal) => Promise<WikiCandidateMutationValue>
+  /** Dismiss a pending review candidate without launching an agent. */
+  readonly candidateDismiss: (request: WikiCandidateDismissRequest, signal?: AbortSignal) => Promise<WikiCandidateMutationValue>
+  /** Launch an operator-approved Review-Compiler Agent session. */
+  readonly reviewDispatch: (request: WikiReviewDispatchApiRequest, signal?: AbortSignal) => Promise<WikiReviewDispatchApiValue>
+  /** Delete one wiki page. */
+  readonly deletePage: (request: WikiDeleteRequest, signal?: AbortSignal) => Promise<WikiDeleteValue>
+  /** Rename or move one wiki page and update incoming links. */
+  readonly renamePage: (request: WikiRenameRequest, signal?: AbortSignal) => Promise<WikiRenameValue>
+  /** Read `<vaultRoot>/AGENTS.md` with its revision. */
+  readonly schemaGet: (signal?: AbortSignal) => Promise<WikiSchemaValue>
+  /** Save `<vaultRoot>/AGENTS.md` with optimistic concurrency. */
+  readonly schemaSave: (request: WikiSchemaSaveRequest, signal?: AbortSignal) => Promise<WikiSchemaValue>
 }
 
 /** Build the failure for a host response this client cannot read. */
@@ -361,5 +409,168 @@ export function createWikiApi(doFetch: typeof fetch = (input, init) => globalThi
       const value = await postJson('lint', {}, signal)
       return { report: readReport(readField(value, 'report')) }
     },
+    async route(request, signal) {
+      const value = await postJson('route', request, signal)
+      return {
+        hits: arrayField(value, 'hits', readRouteHit),
+        previewText: stringField(value, 'previewText'),
+        truncated: booleanField(value, 'truncated'),
+      }
+    },
+    async routesGet(signal) {
+      const value = await postJson('routes-get', {}, signal)
+      return {
+        rules: arrayField(value, 'rules', readRouteRule),
+        revision: nullableStringField(value, 'revision'),
+      }
+    },
+    async routesSave(request, signal) {
+      const value = await postJson('routes-save', request, signal)
+      return {
+        rules: arrayField(value, 'rules', readRouteRule),
+        revision: nullableStringField(value, 'revision'),
+      }
+    },
+    async sources(signal) {
+      const value = await postJson('sources', {}, signal)
+      return { sources: arrayField(value, 'sources', readSourceSummary) }
+    },
+    async sourceAdd(request, signal) {
+      const value = await postJson('source-add', request, signal)
+      return { source: readSourceSummary(readField(value, 'source')) }
+    },
+    async candidates(signal) {
+      const value = await postJson('candidates', {}, signal)
+      return { candidates: arrayField(value, 'candidates', readCandidate) }
+    },
+    async candidateAdd(request, signal) {
+      const value = await postJson('candidate-add', request, signal)
+      return { candidate: readCandidate(readField(value, 'candidate')) }
+    },
+    async candidateDismiss(request, signal) {
+      const value = await postJson('candidate-dismiss', request, signal)
+      return { candidate: readCandidate(readField(value, 'candidate')) }
+    },
+    async reviewDispatch(request, signal) {
+      const value = await postJson('review-dispatch', request, signal)
+      const candidateId = optionalStringField(value, 'candidateId')
+      return {
+        sessionId: stringField(value, 'sessionId'),
+        ...(candidateId === undefined ? {} : { candidateId }),
+      }
+    },
+    async deletePage(request, signal) {
+      const value = await postJson('delete', request, signal)
+      if (booleanField(value, 'deleted') !== true) throw invalidResponse('deleted')
+      return { deleted: true, path: stringField(value, 'path') }
+    },
+    async renamePage(request, signal) {
+      const value = await postJson('rename', request, signal)
+      return {
+        page: readPayload(readField(value, 'page')),
+        updatedReferrers: stringListField(value, 'updatedReferrers'),
+      }
+    },
+    async schemaGet(signal) {
+      const value = await postJson('schema-get', {}, signal)
+      return {
+        text: stringField(value, 'text'),
+        revision: stringField(value, 'revision'),
+      }
+    },
+    async schemaSave(request, signal) {
+      const value = await postJson('schema-save', request, signal)
+      return {
+        text: stringField(value, 'text'),
+        revision: stringField(value, 'revision'),
+      }
+    },
+  }
+}
+
+/** Read one nullable string field. */
+function nullableStringField(value: unknown, field: string): string | null {
+  const read = readField(value, field)
+  if (read === null) return null
+  if (typeof read !== 'string') throw invalidResponse(field)
+  return read
+}
+
+/** Read one optional string field when present. */
+function optionalStringField(value: unknown, field: string): string | undefined {
+  if (typeof value !== 'object' || value === null || !(field in value)) return undefined
+  const read = (value as Record<string, unknown>)[field]
+  if (read === undefined) return undefined
+  if (typeof read !== 'string') throw invalidResponse(field)
+  return read
+}
+
+/** Read one routing rule payload. */
+function readRouteRule(value: unknown): WikiRouteRulePayload {
+  return {
+    id: stringField(value, 'id'),
+    description: stringField(value, 'description'),
+    enabled: booleanField(value, 'enabled'),
+    workspace: stringListField(value, 'workspace'),
+    keywords: stringListField(value, 'keywords'),
+    tags: stringListField(value, 'tags'),
+    pages: stringListField(value, 'pages'),
+    mode: unionField(value, 'mode', ROUTE_MODES),
+    priority: numberField(value, 'priority'),
+  }
+}
+
+/** Read one routing reason payload. */
+function readRouteReason(value: unknown): WikiRouteReasonPayload {
+  const ruleId = optionalStringField(value, 'ruleId')
+  const from = optionalStringField(value, 'from')
+  return {
+    kind: unionField(value, 'kind', ROUTE_REASON_KINDS),
+    detail: stringField(value, 'detail'),
+    ...(ruleId === undefined ? {} : { ruleId }),
+    ...(from === undefined ? {} : { from }),
+  }
+}
+
+/** Read one routed hit payload. */
+function readRouteHit(value: unknown): WikiRouteHitPayload {
+  return {
+    path: stringField(value, 'path'),
+    title: stringField(value, 'title'),
+    type: unionField(value, 'type', PAGE_TYPES),
+    status: unionField(value, 'status', PAGE_STATUSES),
+    updated: stringField(value, 'updated'),
+    tags: stringListField(value, 'tags'),
+    score: numberField(value, 'score'),
+    mode: unionField(value, 'mode', ROUTE_MODES),
+    excerpt: stringField(value, 'excerpt'),
+    reasons: arrayField(value, 'reasons', readRouteReason),
+    disputed: booleanField(value, 'disputed'),
+    contradicts: stringListField(value, 'contradicts'),
+  }
+}
+
+/** Read one raw source summary payload. */
+function readSourceSummary(value: unknown): WikiSourceSummaryPayload {
+  return {
+    path: stringField(value, 'path'),
+    integrated: booleanField(value, 'integrated'),
+    pages: stringListField(value, 'pages'),
+  }
+}
+
+/** Read one review candidate payload. */
+function readCandidate(value: unknown): WikiCandidatePayload {
+  return {
+    id: stringField(value, 'id'),
+    title: stringField(value, 'title'),
+    sourceKind: unionField(value, 'sourceKind', CANDIDATE_SOURCE_KINDS),
+    sourceRef: nullableStringField(value, 'sourceRef'),
+    workspace: nullableStringField(value, 'workspace'),
+    summary: stringField(value, 'summary'),
+    createdAt: stringField(value, 'createdAt'),
+    status: unionField(value, 'status', CANDIDATE_STATUSES),
+    reviewSessionId: nullableStringField(value, 'reviewSessionId'),
+    note: nullableStringField(value, 'note'),
   }
 }

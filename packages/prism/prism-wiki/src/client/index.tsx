@@ -136,6 +136,19 @@ export function apply(ctx: ClientContext): void {
     save: (request, signal) => api.save(request, signal),
     source: (request, signal) => api.source(request, signal),
     lint: signal => api.lint(signal),
+    route: (request, signal) => api.route(request, signal),
+    routesGet: signal => api.routesGet(signal),
+    routesSave: (request, signal) => api.routesSave(request, signal),
+    sources: signal => api.sources(signal),
+    sourceAdd: (request, signal) => api.sourceAdd(request, signal),
+    candidates: signal => api.candidates(signal),
+    candidateAdd: (request, signal) => api.candidateAdd(request, signal),
+    candidateDismiss: (request, signal) => api.candidateDismiss(request, signal),
+    reviewDispatch: (request, signal) => api.reviewDispatch(request, signal),
+    deletePage: (request, signal) => api.deletePage(request, signal),
+    renamePage: (request, signal) => api.renamePage(request, signal),
+    schemaGet: signal => api.schemaGet(signal),
+    schemaSave: (request, signal) => api.schemaSave(request, signal),
     notify: (text, tone) => {
       noticeSeq += 1
       notice.set({ seq: noticeSeq, text, tone })

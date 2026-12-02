@@ -18,18 +18,25 @@ import type {
   WikiFrontmatter, WikiLintKind, WikiLintReport, WikiPageStatus, WikiPageType, WikiSearchHit,
 } from '../types.ts'
 import type {
-  WikiLintValue, WikiListValue, WikiPageSummary, WikiReadValue, WikiSaveRequest, WikiSaveValue,
-  WikiSearchRequest, WikiSearchValue, WikiSourceRequest, WikiSourceValue,
+  WikiCandidateAddRequest, WikiCandidateDismissRequest, WikiCandidateMutationValue,
+  WikiCandidatesValue, WikiDeleteRequest, WikiDeleteValue, WikiLintValue, WikiListValue,
+  WikiPageSummary, WikiReadValue, WikiRenameRequest, WikiRenameValue, WikiReviewDispatchApiRequest,
+  WikiReviewDispatchApiValue, WikiRouteApiRequest, WikiRouteApiValue, WikiRoutesSaveRequest,
+  WikiRoutesValue, WikiSaveRequest, WikiSaveValue, WikiSchemaSaveRequest, WikiSchemaValue,
+  WikiSearchRequest, WikiSearchValue, WikiSourceAddRequest, WikiSourceAddValue, WikiSourceRequest,
+  WikiSourceValue, WikiSourcesValue,
 } from '../web-contract.ts'
 import { WikiRequestError } from './api.ts'
 import type { WikiLocaleKey } from './locales.ts'
+import { WikiRoutesPanel } from './WikiRoutesPanel.tsx'
+import { WikiSourcesPanel } from './WikiSourcesPanel.tsx'
 import css from './WikiPage.module.css'
 
 /** Lifecycle of one page-column read. */
 type LoadState = 'idle' | 'loading' | 'ready'
 
 /** Which pane of the center column the page shows. */
-type ViewTab = 'page' | 'search' | 'health'
+type ViewTab = 'page' | 'routes' | 'sources' | 'search' | 'health'
 
 /** One page draft the editor holds while the reader edits; a conflict never discards it. */
 interface WikiDraft {
@@ -92,6 +99,32 @@ export interface WikiPageFace {
   readonly source: (request: WikiSourceRequest, signal?: AbortSignal) => Promise<WikiSourceValue>
   /** Run the vault health pass. */
   readonly lint: (signal?: AbortSignal) => Promise<WikiLintValue>
+  /** Evaluate knowledge routing for one query and optional workspace. */
+  readonly route: (request: WikiRouteApiRequest, signal?: AbortSignal) => Promise<WikiRouteApiValue>
+  /** Read `<vaultRoot>/routes.yml`. */
+  readonly routesGet: (signal?: AbortSignal) => Promise<WikiRoutesValue>
+  /** Save `<vaultRoot>/routes.yml`. */
+  readonly routesSave: (request: WikiRoutesSaveRequest, signal?: AbortSignal) => Promise<WikiRoutesValue>
+  /** List every raw source and its integration status. */
+  readonly sources: (signal?: AbortSignal) => Promise<WikiSourcesValue>
+  /** Register one new raw source under `raw/`. */
+  readonly sourceAdd: (request: WikiSourceAddRequest, signal?: AbortSignal) => Promise<WikiSourceAddValue>
+  /** List review candidates awaiting or past approval. */
+  readonly candidates: (signal?: AbortSignal) => Promise<WikiCandidatesValue>
+  /** Queue a manual note as a pending review candidate. */
+  readonly candidateAdd: (request: WikiCandidateAddRequest, signal?: AbortSignal) => Promise<WikiCandidateMutationValue>
+  /** Dismiss a pending review candidate without launching an agent. */
+  readonly candidateDismiss: (request: WikiCandidateDismissRequest, signal?: AbortSignal) => Promise<WikiCandidateMutationValue>
+  /** Launch an operator-approved Review-Compiler Agent session. */
+  readonly reviewDispatch: (request: WikiReviewDispatchApiRequest, signal?: AbortSignal) => Promise<WikiReviewDispatchApiValue>
+  /** Delete one wiki page. */
+  readonly deletePage: (request: WikiDeleteRequest, signal?: AbortSignal) => Promise<WikiDeleteValue>
+  /** Rename or move one wiki page and update incoming links. */
+  readonly renamePage: (request: WikiRenameRequest, signal?: AbortSignal) => Promise<WikiRenameValue>
+  /** Read `<vaultRoot>/AGENTS.md` with its revision. */
+  readonly schemaGet: (signal?: AbortSignal) => Promise<WikiSchemaValue>
+  /** Save `<vaultRoot>/AGENTS.md`. */
+  readonly schemaSave: (request: WikiSchemaSaveRequest, signal?: AbortSignal) => Promise<WikiSchemaValue>
   /** Report one transient outcome to the frame-wide toast host. */
   readonly notify: WikiNotify
 }
@@ -505,7 +538,12 @@ function groupPages(pages: readonly WikiPageSummary[]): WikiGroup[] {
  * @returns the page element tree.
  */
 export function WikiPage(props: WikiPageProps): ReactNode {
-  const { t, list, read, search, save, source, lint, notify } = props
+  const {
+    t, list, read, search, save, source, lint, notify,
+    route, routesGet, routesSave, sources, sourceAdd,
+    candidates, candidateAdd, candidateDismiss, reviewDispatch,
+    deletePage, renamePage, schemaGet, schemaSave,
+  } = props
   const [pages, setPages] = useState<readonly WikiPageSummary[]>([])
   const [listState, setListState] = useState<LoadState>('loading')
   const [filter, setFilter] = useState('')
@@ -528,6 +566,13 @@ export function WikiPage(props: WikiPageProps): ReactNode {
   const [sourceLoading, setSourceLoading] = useState<string | null>(null)
   const [treeOpen, setTreeOpen] = useState(false)
   const [autoOpened, setAutoOpened] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [askPrompt, setAskPrompt] = useState<string | null>(null)
+  const [pageActionBusy, setPageActionBusy] = useState(false)
+  const [schemaText, setSchemaText] = useState<string | null>(null)
+  const [schemaRevision, setSchemaRevision] = useState<string | null>(null)
+  const [schemaSaving, setSchemaSaving] = useState(false)
 
   /** Re-read the whole vault tree. */
   const refresh = useCallback(async (): Promise<void> => {
@@ -550,6 +595,9 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     setDraft(null)
     setPage(null)
     setSourceView(null)
+    setRenameTarget(null)
+    setConfirmDelete(false)
+    setAskPrompt(null)
     setPageState('loading')
     setFailure(null)
     try {
@@ -560,6 +608,123 @@ export function WikiPage(props: WikiPageProps): ReactNode {
       setPageState('ready')
     }
   }, [read, t])
+
+  const loadSchema = useCallback(async (): Promise<void> => {
+    try {
+      const doc = await schemaGet()
+      setSchemaText(doc.text)
+      setSchemaRevision(doc.revision)
+    } catch (error) {
+      setFailure(t('loadFailed', { reason: reasonOf(error) }))
+    }
+  }, [schemaGet, t])
+
+  useEffect(() => {
+    if (tab === 'health' && schemaText === null) void loadSchema()
+  }, [tab, schemaText, loadSchema])
+
+  const onConfirmRename = async (): Promise<void> => {
+    /* v8 ignore next -- rename form renders only while a page is open and renameTarget is active. */
+    if (page === null || renameTarget === null) return
+    const nextPath = renameTarget.trim()
+    if (nextPath === '') {
+      setFailure(t('invalidPath'))
+      return
+    }
+    setPageActionBusy(true)
+    setFailure(null)
+    try {
+      const renamed = await renamePage({
+        fromPath: page.page.path,
+        toPath: nextPath,
+        expectedRevision: page.page.revision,
+      })
+      notify(t('renamed', { path: renamed.page.path, count: String(renamed.updatedReferrers.length) }), 'success')
+      setRenameTarget(null)
+      await refresh()
+      await openPage(renamed.page.path)
+    } catch (error) {
+      setFailure(t('renameFailed', { reason: reasonOf(error) }))
+    } finally {
+      setPageActionBusy(false)
+    }
+  }
+
+  const onConfirmDelete = async (): Promise<void> => {
+    /* v8 ignore next -- delete confirmation renders only while a page is open. */
+    if (page === null) return
+    setPageActionBusy(true)
+    setFailure(null)
+    try {
+      await deletePage({ path: page.page.path, expectedRevision: page.page.revision })
+      notify(t('deleted', { path: page.page.path }), 'success')
+      setConfirmDelete(false)
+      setSelected(null)
+      setPage(null)
+      await refresh()
+    } catch (error) {
+      setFailure(t('deleteFailed', { reason: reasonOf(error) }))
+    } finally {
+      setPageActionBusy(false)
+    }
+  }
+
+  const onSubmitAsk = async (): Promise<void> => {
+    /* v8 ignore next -- ask bar renders only while a page is open and askPrompt is active. */
+    if (page === null || askPrompt === null) return
+    const prompt = askPrompt.trim()
+    if (prompt === '') return
+    setPageActionBusy(true)
+    setFailure(null)
+    try {
+      const receipt = await reviewDispatch({ kind: 'query', query: prompt, pages: [page.page.path] })
+      notify(t('reviewDispatched', { sessionId: receipt.sessionId }), 'success')
+      setAskPrompt(null)
+    } catch (error) {
+      setFailure(t('reviewFailed', { reason: reasonOf(error) }))
+    } finally {
+      setPageActionBusy(false)
+    }
+  }
+
+  const onDispatchLint = async (): Promise<void> => {
+    setFailure(null)
+    try {
+      const receipt = await reviewDispatch({ kind: 'lint' })
+      notify(t('reviewDispatched', { sessionId: receipt.sessionId }), 'success')
+    } catch (error) {
+      setFailure(t('reviewFailed', { reason: reasonOf(error) }))
+    }
+  }
+
+  const onSaveSchema = async (): Promise<void> => {
+    /* v8 ignore next -- schema save button renders only while schemaText is loaded. */
+    if (schemaText === null) return
+    setSchemaSaving(true)
+    setFailure(null)
+    try {
+      const saved = await schemaSave({
+        text: schemaText,
+        ...(schemaRevision === null ? {} : { expectedRevision: schemaRevision }),
+      })
+      setSchemaText(saved.text)
+      setSchemaRevision(saved.revision)
+      notify(t('schemaSaved'), 'success')
+    } catch (error) {
+      if (error instanceof WikiRequestError && error.code === 'prism-wiki/revision-conflict') {
+        setFailure(t('schemaConflict'))
+      } else {
+        setFailure(t('saveFailed', { reason: reasonOf(error) }))
+      }
+    } finally {
+      setSchemaSaving(false)
+    }
+  }
+
+  const routesFace = useMemo(() => ({ route, routesGet, routesSave, notify }), [route, routesGet, routesSave, notify])
+  const sourcesFace = useMemo(() => ({
+    sources, source, sourceAdd, candidates, candidateAdd, candidateDismiss, reviewDispatch, notify,
+  }), [sources, source, sourceAdd, candidates, candidateAdd, candidateDismiss, reviewDispatch, notify])
 
   /**
    * Follow one wikilink. A target that resolves to no page opens the editor on
@@ -910,6 +1075,8 @@ export function WikiPage(props: WikiPageProps): ReactNode {
             onChange={setTab}
             items={[
               { value: 'page', label: t('tabPage'), id: 'wiki-tab-page', panelId: 'wiki-panel-page' },
+              { value: 'routes', label: t('tabRoutes'), id: 'wiki-tab-routes', panelId: 'wiki-panel-routes' },
+              { value: 'sources', label: t('tabSources'), id: 'wiki-tab-sources', panelId: 'wiki-panel-sources' },
               { value: 'search', label: t('tabSearch'), id: 'wiki-tab-search', panelId: 'wiki-panel-search' },
               { value: 'health', label: t('tabHealth'), id: 'wiki-tab-health', panelId: 'wiki-panel-health' },
             ]}
@@ -1115,7 +1282,82 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   <Tag tone="quiet">{t(TYPE_KEYS[frontmatter.type])}</Tag>
                   <Tag tone={statusTone(frontmatter.status)}>{t(STATUS_KEYS[frontmatter.status])}</Tag>
                   <Button variant="ghost" onClick={() => { setDraft(draftOf(page)) }}>{t('edit')}</Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setConfirmDelete(false)
+                      setAskPrompt(null)
+                      setRenameTarget(current => (current === null ? page.page.path : null))
+                    }}
+                  >
+                    {t('rename')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setRenameTarget(null)
+                      setConfirmDelete(false)
+                      setAskPrompt(current => (current === null ? '' : null))
+                    }}
+                  >
+                    {t('askAgent')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setRenameTarget(null)
+                      setAskPrompt(null)
+                      setConfirmDelete(open => !open)
+                    }}
+                  >
+                    {t('deletePage')}
+                  </Button>
                 </div>
+                {renameTarget !== null && (
+                  <div className={css.inlineActionBar}>
+                    <label className={css.field}>
+                      <span className={css.fieldLabel}>{t('renameTargetLabel')}</span>
+                      <Input
+                        value={renameTarget}
+                        placeholder={t('renameTargetPlaceholder')}
+                        onChange={(event) => { setRenameTarget(event.target.value) }}
+                      />
+                    </label>
+                    <div className={css.actions}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onConfirmRename() }}>
+                        {t('renameConfirm')}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => { setRenameTarget(null) }}>{t('cancel')}</Button>
+                    </div>
+                  </div>
+                )}
+                {confirmDelete && (
+                  <div className={css.inlineActionBar}>
+                    <p className={css.hint}>{t('deleteConfirmText', { path: page.page.path })}</p>
+                    <div className={css.actions}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onConfirmDelete() }}>
+                        {t('deleteConfirmButton')}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => { setConfirmDelete(false) }}>{t('cancel')}</Button>
+                    </div>
+                  </div>
+                )}
+                {askPrompt !== null && (
+                  <div className={css.inlineActionBar}>
+                    <Input
+                      value={askPrompt}
+                      placeholder={t('askAgentPlaceholder')}
+                      aria-label={t('askAgentPlaceholder')}
+                      onChange={(event) => { setAskPrompt(event.target.value) }}
+                    />
+                    <div className={css.actions}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onSubmitAsk() }}>
+                        {t('askAgentSubmit')}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => { setAskPrompt(null) }}>{t('cancel')}</Button>
+                    </div>
+                  </div>
+                )}
                 <div className={css.metaLine}>
                   <span className={css.metaLabel}>{t('updated')}</span>
                   <span className={css.metaValue}>{frontmatter.updated}</span>
@@ -1188,6 +1430,24 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               </article>
             )}
 
+            {tab === 'routes' && (
+              <WikiRoutesPanel
+                t={t}
+                face={routesFace}
+                onOpenPage={(path) => { void openPage(path) }}
+                onFailure={setFailure}
+              />
+            )}
+
+            {tab === 'sources' && (
+              <WikiSourcesPanel
+                t={t}
+                face={sourcesFace}
+                onOpenPage={(path) => { void openPage(path) }}
+                onFailure={setFailure}
+              />
+            )}
+
             {tab === 'search' && (
               <div className={css.columns}>
                 <h2 className={css.sectionTitle}>{t('searchTitle')}</h2>
@@ -1235,9 +1495,14 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               <div className={css.columns}>
                 <div className={css.healthHead}>
                   <h2 className={css.sectionTitle}>{t('healthTitle')}</h2>
-                  <Button variant="outline" disabled={lintState === 'loading'} onClick={() => { void runLint() }}>
-                    {lintState === 'loading' ? t('linting') : t('lint')}
-                  </Button>
+                  <div className={css.actions}>
+                    <Button variant="outline" disabled={lintState === 'loading'} onClick={() => { void runLint() }}>
+                      {lintState === 'loading' ? t('linting') : t('lint')}
+                    </Button>
+                    <Button variant="outline" onClick={() => { void onDispatchLint() }}>
+                      {t('lintDispatch')}
+                    </Button>
+                  </div>
                 </div>
                 <p className={css.hint}>
                   {report === null
@@ -1271,6 +1536,31 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     })}
                   </ul>
                 )}
+
+                <section className={css.section}>
+                  <div className={css.healthHead}>
+                    <h3 className={css.sectionTitle}>{t('schemaTitle')}</h3>
+                    <Button variant="ghost" size="sm" onClick={() => { void loadSchema() }}>
+                      {t('schemaLoad')}
+                    </Button>
+                  </div>
+                  <p className={css.hint}>{t('schemaIntro')}</p>
+                  {schemaText !== null && (
+                    <div className={css.editor}>
+                      <textarea
+                        className={css.textarea}
+                        aria-label={t('schemaTitle')}
+                        value={schemaText}
+                        onChange={(event) => { setSchemaText(event.target.value) }}
+                      />
+                      <div className={css.actions}>
+                        <Button variant="primary" disabled={schemaSaving} onClick={() => { void onSaveSchema() }}>
+                          {schemaSaving ? t('saving') : t('schemaSave')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
               </div>
             )}
           </div>

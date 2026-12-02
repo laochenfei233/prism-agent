@@ -120,6 +120,55 @@ function face(overrides: Partial<WikiPageFace> = {}): WikiPageFace {
     lint: vi.fn(async (): Promise<WikiLintValue> => ({
       report: { pages: 2, sources: 0, findings: [] },
     })),
+    route: vi.fn(async () => ({
+      hits: [],
+      previewText: '',
+      truncated: false,
+    })),
+    routesGet: vi.fn(async () => ({ rules: [], revision: null })),
+    routesSave: vi.fn(async req => ({ rules: req.rules, revision: 'rev-routes-1' })),
+    sources: vi.fn(async () => ({ sources: [] })),
+    sourceAdd: vi.fn(async req => ({ source: { path: req.path, integrated: false, pages: [] } })),
+    candidates: vi.fn(async () => ({ candidates: [] })),
+    candidateAdd: vi.fn(async req => ({
+      candidate: {
+        id: 'cand_1',
+        title: req.title,
+        sourceKind: 'manual',
+        sourceRef: null,
+        workspace: req.workspace ?? null,
+        summary: req.summary,
+        createdAt: '2026-12-02T00:00:00Z',
+        status: 'pending',
+        reviewSessionId: null,
+        note: null,
+      },
+    })),
+    candidateDismiss: vi.fn(async req => ({
+      candidate: {
+        id: req.id,
+        title: 'Dismissed',
+        sourceKind: 'manual',
+        sourceRef: null,
+        workspace: null,
+        summary: 'x',
+        createdAt: '2026-12-02T00:00:00Z',
+        status: 'rejected',
+        reviewSessionId: null,
+        note: req.note ?? null,
+      },
+    })),
+    reviewDispatch: vi.fn(async req => ({
+      sessionId: 'wiki-review-sess-1',
+      ...(req.kind === 'candidate' ? { candidateId: req.candidateId } : {}),
+    })),
+    deletePage: vi.fn(async req => ({ deleted: true as const, path: req.path })),
+    renamePage: vi.fn(async req => ({
+      page: { path: req.toPath, frontmatter: frontmatter('Alpha'), body: 'Alpha body.', revision: 'rev-renamed' },
+      updatedReferrers: ['concepts/beta.md'],
+    })),
+    schemaGet: vi.fn(async () => ({ text: '# Wiki schema\n', revision: 'rev-schema-1' })),
+    schemaSave: vi.fn(async req => ({ text: req.text, revision: 'rev-schema-2' })),
     notify: vi.fn(),
     ...overrides,
   }
@@ -986,6 +1035,212 @@ describe('the source panel', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('the source is gone')
+  })
+})
+
+describe('routing workbench, review queue, page actions, and schema editor', () => {
+  it('tests routing hits with signal badges and edits declarative routes.yml rules', async () => {
+    const wikiFace = face({
+      route: vi.fn(async () => ({
+        hits: [{
+          path: 'concepts/alpha.md',
+          title: 'Alpha',
+          type: 'concept',
+          status: 'disputed',
+          updated: '2026-12-02',
+          tags: ['go'],
+          score: 160,
+          mode: 'full',
+          excerpt: 'Lead excerpt',
+          reasons: [
+            { kind: 'rule', ruleId: 'ws-go', detail: 'ws-go' },
+            { kind: 'title', detail: 'title matches "go"' },
+            { kind: 'link', from: 'overview.md', detail: 'linked' },
+            { kind: 'fts', detail: 'full-text match' },
+          ],
+          disputed: true,
+          contradicts: ['concepts/beta.md'],
+        }],
+        previewText: '<prism-wiki-context paths="concepts/alpha.md">Preview</prism-wiki-context>',
+        truncated: true,
+      })),
+    })
+    renderPage(wikiFace)
+    await screen.findByRole('button', { name: /Alpha/u })
+
+    fireEvent.click(screen.getByRole('tab', { name: en.tabRoutes }))
+    const panel = screen.getByRole('tabpanel')
+
+    fireEvent.change(within(panel).getByLabelText(en.routeQueryLabel), { target: { value: 'Go' } })
+    fireEvent.change(within(panel).getByLabelText(en.routeWorkspaceLabel), { target: { value: 'C:/work/prism-agent' } })
+    fireEvent.keyDown(within(panel).getByLabelText(en.routeQueryLabel), { key: 'Enter' })
+
+    expect(await within(panel).findByText(en.routeModeFull)).toBeTruthy()
+    expect(within(panel).getByText(en.routeDisputed)).toBeTruthy()
+    expect(within(panel).getByText(en.routeTruncated)).toBeTruthy()
+
+    // Add, toggle, edit, and remove a declarative rule
+    fireEvent.click(within(panel).getByRole('button', { name: en.rulesAdd }))
+    fireEvent.change(within(panel).getByLabelText(en.ruleId), { target: { value: 'ws-go' } })
+    fireEvent.change(within(panel).getByLabelText(en.ruleDescription), { target: { value: 'Go docs' } })
+    fireEvent.change(within(panel).getByLabelText(en.ruleWorkspace), { target: { value: '*/prism-agent' } })
+    fireEvent.change(within(panel).getByLabelText(en.ruleKeywords), { target: { value: 'go' } })
+    fireEvent.change(within(panel).getByLabelText(en.ruleTags), { target: { value: 'lang' } })
+    fireEvent.change(within(panel).getByLabelText(en.rulePages), { target: { value: 'concepts/alpha.md' } })
+    fireEvent.change(within(panel).getByLabelText(en.ruleMode), { target: { value: 'full' } })
+    fireEvent.change(within(panel).getByLabelText(en.rulePriority), { target: { value: '5' } })
+    fireEvent.click(within(panel).getByRole('button', { name: en.rulesSave }))
+
+    expect(await within(panel).findByText('ws-go')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: en.ruleEnabled }))
+    await waitFor(() => { expect(wikiFace.routesSave).toHaveBeenCalledTimes(2) })
+
+    fireEvent.click(within(panel).getByRole('button', { name: en.edit }))
+    fireEvent.change(within(panel).getByLabelText(en.rulePriority), { target: { value: 'not-a-num' } })
+    fireEvent.click(within(panel).getByRole('button', { name: en.rulesSave }))
+    await waitFor(() => { expect(wikiFace.routesSave).toHaveBeenCalledTimes(3) })
+
+    fireEvent.click(within(panel).getByRole('button', { name: en.ruleRemove }))
+    await waitFor(() => { expect(wikiFace.routesSave).toHaveBeenCalledTimes(4) })
+
+    // Clicking a routed hit opens that page in the Page tab
+    fireEvent.click(within(panel).getByRole('button', { name: /Alpha/u }))
+    await waitFor(() => { expect(wikiFace.read).toHaveBeenCalledWith('concepts/alpha.md') })
+  })
+
+  it('queues, approves, and dismisses review candidates and manages raw sources', async () => {
+    let currentCandidates = [{
+      id: 'cand_1',
+      title: 'Turn finding',
+      sourceKind: 'turn' as const,
+      sourceRef: 'sess-1',
+      workspace: null,
+      summary: 'Important conclusion.',
+      createdAt: '2026-12-02T00:00:00Z',
+      status: 'pending' as const,
+      reviewSessionId: null,
+      note: null,
+    }, {
+      id: 'cand_2',
+      title: 'Dispatched note',
+      sourceKind: 'manual' as const,
+      sourceRef: null,
+      workspace: null,
+      summary: 'Sent to agent.',
+      createdAt: '2026-12-02T00:00:00Z',
+      status: 'dispatched' as const,
+      reviewSessionId: 'wiki-review-9',
+      note: null,
+    }]
+    const wikiFace = face({
+      candidates: vi.fn(async () => ({ candidates: currentCandidates })),
+      sources: vi.fn(async () => ({
+        sources: [
+          { path: 'notes/new.md', integrated: false, pages: [] },
+          { path: 'notes/cited.md', integrated: true, pages: ['concepts/alpha.md'] },
+        ],
+      })),
+    })
+    renderPage(wikiFace)
+    await screen.findByRole('button', { name: /Alpha/u })
+
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSources }))
+    const panel = screen.getByRole('tabpanel')
+    expect(await within(panel).findByText('Turn finding')).toBeTruthy()
+    expect(within(panel).getByText(en.candidateSession.replace('{sessionId}', 'wiki-review-9'))).toBeTruthy()
+
+    // Approve & dispatch review agent for pending candidate
+    fireEvent.click(within(panel).getByRole('button', { name: en.candidateApprove }))
+    await waitFor(() => {
+      expect(wikiFace.reviewDispatch).toHaveBeenCalledWith({ kind: 'candidate', candidateId: 'cand_1' })
+    })
+
+    // Dismiss candidate
+    fireEvent.click(within(panel).getByRole('button', { name: en.candidateDismiss }))
+    await waitFor(() => {
+      expect(wikiFace.candidateDismiss).toHaveBeenCalledWith({ id: 'cand_1' })
+    })
+
+    // Submit manual candidate
+    fireEvent.click(within(panel).getByRole('button', { name: en.candidateNewToggle }))
+    fireEvent.change(within(panel).getByLabelText(en.candidateTitleLabel), { target: { value: 'Manual note' } })
+    fireEvent.change(within(panel).getByLabelText(en.candidateSummaryLabel), { target: { value: 'Details' } })
+    fireEvent.click(within(panel).getByRole('button', { name: en.candidateSubmit }))
+    await waitFor(() => {
+      expect(wikiFace.candidateAdd).toHaveBeenCalledWith({ title: 'Manual note', summary: 'Details' })
+    })
+
+    // Add raw source, inspect it, and dispatch raw source review
+    fireEvent.click(within(panel).getByRole('button', { name: en.rawSourceAddToggle }))
+    fireEvent.change(within(panel).getByLabelText(en.rawSourcePathLabel), { target: { value: 'notes/raw.md' } })
+    fireEvent.change(within(panel).getByLabelText(en.rawSourceTextLabel), { target: { value: 'Raw body' } })
+    fireEvent.click(within(panel).getByRole('button', { name: en.rawSourceSubmit }))
+    await waitFor(() => {
+      expect(wikiFace.sourceAdd).toHaveBeenCalledWith({ path: 'notes/raw.md', text: 'Raw body' })
+    })
+
+    fireEvent.click(within(panel).getAllByRole('button', { name: en.tabPage })[0]!)
+    expect(await within(panel).findByText('The source text.')).toBeTruthy()
+    fireEvent.click(within(panel).getAllByRole('button', { name: en.dismiss }).at(-1)!)
+
+    fireEvent.click(within(panel).getByRole('button', { name: en.rawSourceReview }))
+    await waitFor(() => {
+      expect(wikiFace.reviewDispatch).toHaveBeenCalledWith({ kind: 'source', path: 'notes/new.md' })
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'concepts/alpha.md' }))
+    await waitFor(() => { expect(wikiFace.read).toHaveBeenCalledWith('concepts/alpha.md') })
+    currentCandidates = []
+  })
+
+  it('renames, asks an agent about, and deletes a page, and edits AGENTS.md in Health & Schema', async () => {
+    const wikiFace = face()
+    renderPage(wikiFace)
+    await openPage('Alpha')
+
+    // Ask agent about the active page
+    fireEvent.click(screen.getByRole('button', { name: en.askAgent }))
+    fireEvent.change(screen.getByPlaceholderText(en.askAgentPlaceholder), { target: { value: 'Summarize Alpha' } })
+    fireEvent.click(screen.getByRole('button', { name: en.askAgentSubmit }))
+    await waitFor(() => {
+      expect(wikiFace.reviewDispatch).toHaveBeenCalledWith({
+        kind: 'query', query: 'Summarize Alpha', pages: ['concepts/alpha.md'],
+      })
+    })
+
+    // Rename the active page
+    fireEvent.click(screen.getByRole('button', { name: en.rename }))
+    fireEvent.change(screen.getByLabelText(en.renameTargetLabel), { target: { value: 'concepts/alpha-2.md' } })
+    fireEvent.click(screen.getByRole('button', { name: en.renameConfirm }))
+    await waitFor(() => {
+      expect(wikiFace.renamePage).toHaveBeenCalledWith({
+        fromPath: 'concepts/alpha.md', toPath: 'concepts/alpha-2.md', expectedRevision: 'rev-1',
+      })
+    })
+
+    // Delete the active page with two-step confirmation
+    fireEvent.click(screen.getByRole('button', { name: en.deletePage }))
+    fireEvent.click(screen.getByRole('button', { name: en.deleteConfirmButton }))
+    await waitFor(() => {
+      expect(wikiFace.deletePage).toHaveBeenCalledWith({ path: 'concepts/alpha-2.md', expectedRevision: 'rev-1' })
+    })
+
+    // Switch to Health & Schema tab: dispatch lint fix and save AGENTS.md
+    fireEvent.click(screen.getByRole('tab', { name: en.tabHealth }))
+    const panel = screen.getByRole('tabpanel')
+    const schemaArea = await within(panel).findByLabelText(en.schemaTitle)
+    fireEvent.change(schemaArea, { target: { value: '# Revised schema\n' } })
+    fireEvent.click(within(panel).getByRole('button', { name: en.schemaSave }))
+    await waitFor(() => {
+      expect(wikiFace.schemaSave).toHaveBeenCalledWith({
+        text: '# Revised schema\n', expectedRevision: 'rev-schema-1',
+      })
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: en.lintDispatch }))
+    await waitFor(() => {
+      expect(wikiFace.reviewDispatch).toHaveBeenCalledWith({ kind: 'lint' })
+    })
   })
 })
 
