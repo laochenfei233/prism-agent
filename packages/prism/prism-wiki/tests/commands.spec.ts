@@ -11,8 +11,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
+import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { Context } from '@deepseek-ai/cordis'
+import { brandSourcePath } from '../src/service.ts'
 import {
   callTool,
   commandText,
@@ -267,5 +269,52 @@ describe('the /wiki open report', () => {
     await mkdir(join(root, 'wiki', 'concepts', 'solid.md'))
 
     await expect(runCommand(ctx, agent, '/wiki open concepts/solid.md')).rejects.toThrow(/EISDIR|directory/iu)
+  })
+
+  it('runs /wiki route, candidates, review, delete, and rename subcommands', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('commands-new')
+    await writePage(ctx, agent, { path: 'concepts/go.md', title: 'Go', type: 'concept', body: 'Go notes.' })
+    await writePage(ctx, agent, { path: 'syntheses/ref.md', title: 'Ref', type: 'synthesis', body: 'See [[go]].' })
+
+    expect(commandText(await runCommand(ctx, agent, '/wiki route Go'))).toContain('concepts/go.md')
+    expect(commandText(await runCommand(ctx, agent, '/wiki route nonexistent-xyz'))).toContain('No page matched')
+    expect((await runCommand(ctx, agent, '/wiki route')).kind).toBe('error')
+
+    expect(commandText(await runCommand(ctx, agent, '/wiki candidates'))).toContain('No review candidates')
+    const cand = await ctx.wikiVault.addCandidate({ title: 'Note', summary: 'Body' })
+    expect(commandText(await runCommand(ctx, agent, '/wiki candidates'))).toContain(cand.id)
+
+    expect((await runCommand(ctx, agent, '/wiki review')).kind).toBe('error')
+    expect((await runCommand(ctx, agent, `/wiki review ${cand.id}`)).kind).toBe('error')
+
+    const stubRegistry: Partial<AgentRegistry> = {
+      async create(options) {
+        const session = Session.create(options.sessionId ?? SessionId('wiki-review-cmd'))
+        const reviewAgent: Agent = { ...createAgent(session.id), session, followup: () => {} }
+        return { agent: reviewAgent, dispose: async () => {} }
+      },
+    }
+    ctx.provide('agents', stubRegistry as AgentRegistry)
+
+    const revCand = await runCommand(ctx, agent, `/wiki review ${cand.id}`)
+    expect(revCand.kind).toBe('success')
+    expect(commandText(revCand)).toContain('wiki-review-')
+    expect(commandText(await runCommand(ctx, agent, '/wiki candidates'))).toContain('-> wiki-review-')
+
+    await ctx.wikiVault.addSource(brandSourcePath('notes/raw.md'), 'Raw text')
+    const revSrc = await runCommand(ctx, agent, '/wiki review notes/raw.md')
+    expect(revSrc.kind).toBe('success')
+
+    expect((await runCommand(ctx, agent, '/wiki rename only-one')).kind).toBe('error')
+    const renamed = await runCommand(ctx, agent, '/wiki rename concepts/go.md concepts/golang.md')
+    expect(commandText(renamed)).toContain('updated 1 referrer(s): syntheses/ref.md')
+
+    expect((await runCommand(ctx, agent, '/wiki delete')).kind).toBe('error')
+    const deleted = await runCommand(ctx, agent, '/wiki delete concepts/golang.md')
+    expect(commandText(deleted)).toContain('Deleted concepts/golang.md.')
+
+    const renamedSolo = await runCommand(ctx, agent, '/wiki rename syntheses/ref.md syntheses/ref2.md')
+    expect(commandText(renamedSolo)).toBe('Renamed syntheses/ref.md -> syntheses/ref2.md.')
   })
 })

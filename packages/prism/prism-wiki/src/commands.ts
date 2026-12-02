@@ -13,9 +13,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-import { WikiError, WikiVaultError, brandPagePath } from './service.ts'
+import { WikiCandidateError, WikiError, WikiVaultError, brandPagePath, brandSourcePath } from './service.ts'
 import type { WikiVaultService } from './service.ts'
-import type { WikiLintReport, WikiPageView, WikiVaultStatus } from './types.ts'
+import type {
+  WikiLintReport, WikiPageView, WikiReviewCandidate, WikiRouteResult, WikiVaultStatus,
+} from './types.ts'
 
 /** Cordis plugin name for the command registrant. */
 export const name = 'prism-wiki-commands'
@@ -34,6 +36,11 @@ const USAGE = [
   '  open <page>                One page with its links, backlinks, and cited sources',
   '  log [n]                    The newest log entry headings; 10 unless n is given',
   '  schema                     The vault\'s own AGENTS.md conventions',
+  '  route <query>              Test the knowledge router against a query and workspace',
+  '  candidates                 List review candidates awaiting or past approval',
+  '  review <id|raw-path>       Approve and dispatch a Review-Compiler Agent session',
+  '  delete <page>              Delete one wiki page',
+  '  rename <from> <to>         Rename or move a wiki page and update incoming links',
 ].join('\n')
 
 /** One parsed invocation: the subcommand and the argument tail after it. */
@@ -134,6 +141,28 @@ function logReport(headings: readonly string[]): CommandResult {
   return { kind: 'success', text: ['Newest first:', ...headings.map(heading => `  ${heading}`)].join('\n') }
 }
 
+/** Format one Knowledge Router preview report. */
+function routeReport(result: WikiRouteResult): CommandResult {
+  if (result.hits.length === 0) return { kind: 'success', text: 'No page matched this query.' }
+  const lines = [`${String(result.hits.length)} routed page(s)${result.truncated ? ' (truncated to budget)' : ''}:`]
+  for (const hit of result.hits) {
+    const reasons = hit.reasons.map(reason => `${reason.kind}:${reason.detail}`).join('; ')
+    lines.push(`  ${hit.path} — ${hit.title} [${hit.mode}, score ${String(hit.score)}] (${reasons})`)
+  }
+  return { kind: 'success', text: lines.join('\n') }
+}
+
+/** Format the review candidate queue. */
+function candidatesReport(candidates: readonly WikiReviewCandidate[]): CommandResult {
+  if (candidates.length === 0) return { kind: 'success', text: 'No review candidates queued.' }
+  const lines = [`${String(candidates.length)} candidate(s):`]
+  for (const candidate of candidates) {
+    const session = candidate.reviewSessionId === null ? '' : ` -> ${candidate.reviewSessionId}`
+    lines.push(`  ${candidate.id} [${candidate.status}] ${candidate.title} (${candidate.sourceKind}${session})`)
+  }
+  return { kind: 'success', text: lines.join('\n') }
+}
+
 /**
  * Execute one `/wiki` invocation against the vault service.
  * @param vault - the vault service this deployment serves.
@@ -163,6 +192,47 @@ async function execute(vault: WikiVaultService, invocation: CommandInvocation): 
 
     case 'schema': return { kind: 'success', text: await vault.schema() }
 
+    case 'route': {
+      const query = rest.trim()
+      if (query === '') return { kind: 'error', text: USAGE }
+      const cwd = invocation.agent.session.header.cwd
+      return routeReport(await vault.route({
+        query,
+        ...(cwd === undefined ? {} : { workspace: cwd }),
+      }))
+    }
+
+    case 'candidates': return candidatesReport(await vault.candidates())
+
+    case 'review': {
+      const target = rest.trim()
+      if (target === '') return { kind: 'error', text: USAGE }
+      const receipt = target.startsWith('cand_')
+        ? await vault.dispatchReview({ kind: 'candidate', candidateId: target })
+        : await vault.dispatchReview({ kind: 'source', path: brandSourcePath(target) })
+      return { kind: 'success', text: `Dispatched review agent session ${receipt.sessionId}.` }
+    }
+
+    case 'delete': {
+      const page = rest.trim()
+      if (page === '') return { kind: 'error', text: USAGE }
+      await vault.deletePage(brandPagePath(page))
+      return { kind: 'success', text: `Deleted ${page}.` }
+    }
+
+    case 'rename': {
+      const parts = rest.trim().split(/\s+/u).filter(Boolean)
+      if (parts.length !== 2) return { kind: 'error', text: USAGE }
+      /* v8 ignore next 2 -- length === 2 guarantees both indices are defined. */
+      const fromPath = parts[0]!
+      const toPath = parts[1]!
+      const result = await vault.renamePage(brandPagePath(fromPath), brandPagePath(toPath))
+      const suffix = result.updatedReferrers.length === 0
+        ? ''
+        : ` (updated ${String(result.updatedReferrers.length)} referrer(s): ${result.updatedReferrers.join(', ')})`
+      return { kind: 'success', text: `Renamed ${fromPath} -> ${result.page.path}${suffix}.` }
+    }
+
     default: return { kind: 'error', text: `unknown subcommand: ${subcommand}\n${USAGE}` }
   }
 }
@@ -176,7 +246,7 @@ export function apply(ctx: Context): void {
   const active = new Set<Promise<CommandResult>>()
   const handler = (invocation: CommandInvocation): Promise<CommandResult> => {
     const operation = execute(vault, invocation).catch((error: unknown): CommandResult => {
-      if (error instanceof WikiError || error instanceof WikiVaultError) {
+      if (error instanceof WikiError || error instanceof WikiVaultError || error instanceof WikiCandidateError) {
         return { kind: 'error', text: `${error.code}: ${error.message}` }
       }
       throw error

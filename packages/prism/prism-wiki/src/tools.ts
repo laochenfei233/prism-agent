@@ -564,6 +564,7 @@ function createWikiTools(vault: WikiVaultService): ToolDefinition[] {
           ...args.expectedRevision === undefined ? {} : { expectedRevision: args.expectedRevision },
         }
         const page = await vault.write(draft)
+        vault.noteTurnWrite(exec.agent)
         return { ok: true, path: page.path, revision: page.revision, created }
       } catch (error: unknown) {
         const failure = failureOf(error)
