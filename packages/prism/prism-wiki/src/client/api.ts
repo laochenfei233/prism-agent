@@ -461,7 +461,7 @@ export function createWikiApi(doFetch: typeof fetch = (input, init) => globalThi
     },
     async deletePage(request, signal) {
       const value = await postJson('delete', request, signal)
-      if (booleanField(value, 'deleted') !== true) throw invalidResponse('deleted')
+      if (!booleanField(value, 'deleted')) throw invalidResponse('deleted')
       return { deleted: true, path: stringField(value, 'path') }
     },
     async renamePage(request, signal) {
@@ -500,7 +500,6 @@ function nullableStringField(value: unknown, field: string): string | null {
 function optionalStringField(value: unknown, field: string): string | undefined {
   if (typeof value !== 'object' || value === null || !(field in value)) return undefined
   const read = (value as Record<string, unknown>)[field]
-  if (read === undefined) return undefined
   if (typeof read !== 'string') throw invalidResponse(field)
   return read
 }

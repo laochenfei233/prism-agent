@@ -4,16 +4,17 @@
  * and the search cache lifecycle.
  */
 
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentEvents, type Agent, type AgentRegistry, type CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import type { AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
-import { createMessage, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createMessage, createUserMessage, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
+import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { Context } from '@deepseek-ai/cordis'
-import { brandPagePath, brandSourcePath } from '../src/service.ts'
+import { VaultFiles, WikiVaultError, WikiVaultService, brandPagePath, brandSourcePath } from '../src/service.ts'
 import type { WikiRouteRule } from '../src/types.ts'
 import {
   callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
@@ -457,5 +458,243 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     const dismissed = await ctx.wikiVault.dismissCandidate(another.id, 'Duplicate')
     expect(dismissed.status).toBe('rejected')
     expect(dismissed.note).toBe('Duplicate')
+
+    // Access provider & reasoningEffort getters + query without pages + lint with findings + truncated source preview
+    expect(launched[0]?.options.agentOptions?.provider).toBe('deepseek')
+    expect(launched[0]?.options.agentOptions?.reasoningEffort).toBe('medium')
+
+    const { ctx: smallCtx } = await bootWiki({ maxSourceChars: 5 })
+    smallCtx.provide('agents', stubRegistry as AgentRegistry)
+    await smallCtx.wikiVault.addSource(brandSourcePath('notes/short.md'), '12345')
+    await smallCtx.wikiVault.write({
+      path: brandPagePath('concepts/orphan.md'),
+      frontmatter: {
+        title: 'Orphan', type: 'concept', tags: [], updated: '2026-12-02', status: 'current',
+        sources: [], aliases: [], confidence: null, contradicts: [],
+      },
+      body: 'No backlinks.',
+    })
+    expect((await smallCtx.wikiVault.dispatchReview({ kind: 'lint' })).sessionId).toContain('wiki-review-')
+    expect((await smallCtx.wikiVault.dispatchReview({ kind: 'query', query: 'Any' })).sessionId).toContain('wiki-review-')
+    expect((await smallCtx.wikiVault.dispatchReview({ kind: 'source', path: brandSourcePath('notes/short.md') })).sessionId)
+      .toContain('wiki-review-')
+  })
+
+  it('covers turn-end edge paths, projection non-wiki events, and local tracking fallback without sessionProjections', async () => {
+    const { ctx } = await bootWiki({ captureCandidatesOnTurnEnd: false, candidateMinChars: 50 })
+    await ctx.wikiVault.ready()
+    ctx.wikiVault.noteTurnWrite(undefined)
+    const agent = createAgent('service-disabled-capture')
+    await agentEvents(ctx, agent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+    expect(await ctx.wikiVault.candidates()).toEqual([])
+
+    // Long user prompt (>72 chars) truncated cleanly for candidate title, plus empty-turn skipping
+    const { ctx: longCtx } = await bootWiki({ candidateMinChars: 50 })
+    await longCtx.wikiVault.ready()
+    const emptyAgent = createAgent('service-empty-turn')
+    await agentEvents(longCtx, emptyAgent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+
+    const noAssistant = createAgent('service-no-assistant')
+    noAssistant.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'A'.repeat(90) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    await agentEvents(longCtx, noAssistant).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+
+    const longAgent = createAgent('service-long-title')
+    longAgent.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: `${'L'.repeat(85)}\nSecond line.` }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    longAgent.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Detailed architectural conclusion for the knowledge base.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    await agentEvents(longCtx, longAgent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+    const listed = await longCtx.wikiVault.candidates()
+    expect(listed[0]?.title.length).toBe(72)
+    expect(listed[0]?.title.endsWith('…')).toBe(true)
+
+    // Uninitialized vault skips turn-end capture cleanly without creating directories
+    const uninitDir = await scratchVault()
+    const uninitCtx = new Context()
+    owned.add(uninitCtx)
+    await mountVault(uninitCtx, { vaultRoot: join(uninitDir, 'never-created'), config: { candidateMinChars: 50 } })
+    await agentEvents(uninitCtx, longAgent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+
+    // prism-wiki user message with neither context nor schema is ignored by projection and by latestHumanPromptText
+    const plainWikiMsg = createUserMessage({
+      content: [{ type: 'text', text: 'plain wiki note' }],
+      source: { kind: 'prism-wiki', form: 'snapshot', sections: [{ name: 'other', text: 'plain wiki note' }] },
+    })
+    longAgent.session.append('user/message', plainWikiMsg, { surfaceOp: 'append' })
+    const ignoreDecision = await agentEvents(longCtx, longAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [plainWikiMsg] },
+      async () => ({ kind: 'enter' as const, messages: [plainWikiMsg] }),
+    )
+    expect(ignoreDecision.kind).toBe('enter')
+
+    // Empty query in route() skips FTS reconciliation; workspace-only pre-step routes without query text
+    expect((await longCtx.wikiVault.route({ query: '' })).hits).toEqual([])
+    await longCtx.wikiVault.write({
+      path: brandPagePath('concepts/ws.md'),
+      frontmatter: {
+        title: 'Workspace Page', type: 'concept', tags: [], updated: '2026-12-02', status: 'current',
+        sources: [], aliases: [], confidence: null, contradicts: [],
+      },
+      body: 'Pinned by workspace.',
+    })
+    await longCtx.wikiVault.saveRoutes([{
+      id: 'ws-only', description: '', enabled: true, workspace: ['ws-dir'], keywords: [], tags: [],
+      pages: ['concepts/ws.md'], mode: 'summary', priority: 0,
+    }], null)
+    const wsSession = Session.create(SessionId('service-ws-only'), undefined, {
+      version: SESSION_FORMAT_VERSION, id: SessionId('service-ws-only'), createdAt: 0, cwd: '/work/ws-dir', isSeeded: false,
+    })
+    const wsAgent: Agent = { ...createAgent('service-ws-only'), session: wsSession }
+    const blankPrompt = createUserMessage({ content: [{ type: 'text', text: '   ' }], source: { kind: 'user' } })
+    const wsDecision = await agentEvents(longCtx, wsAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [blankPrompt] },
+      async () => ({ kind: 'enter' as const, messages: [blankPrompt] }),
+    )
+    expect(wsDecision.kind).toBe('enter')
+    if (wsDecision.kind === 'enter') {
+      expect(wsDecision.messages.some(m => m.source.kind === 'prism-wiki')).toBe(true)
+    }
+
+    // autoRouteEnabled with schemaDeliveryEnabled: false injects context without schema
+    const { ctx: noSchemaCtx } = await bootWiki({ schemaDeliveryEnabled: false })
+    await writePage(noSchemaCtx, createAgent('ns-w'), {
+      path: 'concepts/go.md', title: 'Go', type: 'concept', body: 'Go body.',
+    })
+    const nsPrompt = createUserMessage({ content: [{ type: 'text', text: 'Go' }], source: { kind: 'user' } })
+    const nsDecision = await agentEvents(noSchemaCtx, createAgent('ns-r')).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [nsPrompt] },
+      async () => ({ kind: 'enter' as const, messages: [nsPrompt] }),
+    )
+    expect(nsDecision.kind).toBe('enter')
+
+    // Pre-step on empty vault (0 pages) and uninitialized vault (hasVault === false) both skip cleanly
+    const { ctx: emptyVaultCtx } = await boot()
+    await emptyVaultCtx.wikiVault.ready()
+    await agentEvents(emptyVaultCtx, createAgent('empty-v')).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [nsPrompt] },
+      async () => ({ kind: 'enter' as const, messages: [nsPrompt] }),
+    )
+    await agentEvents(uninitCtx, createAgent('uninit-v')).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [nsPrompt] },
+      async () => ({ kind: 'enter' as const, messages: [nsPrompt] }),
+    )
+
+    // Non-vault errors in routeForTurn and captureTurnCandidate propagate, while vault/candidate errors are contained
+    const { ctx: errCtx, root: errRoot } = await bootWiki({ candidateMinChars: 50 })
+    await writePage(errCtx, createAgent('err-w'), { path: 'concepts/go.md', title: 'Go', type: 'concept', body: 'Go.' })
+    await mkdir(join(errRoot, 'routes.yml'))
+    await expect(agentEvents(errCtx, createAgent('err-r')).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [nsPrompt] },
+      async () => ({ kind: 'enter' as const, messages: [nsPrompt] }),
+    )).rejects.toThrow(/EISDIR|directory/iu)
+    await rm(join(errRoot, 'routes.yml'), { recursive: true, force: true })
+
+    // Corrupt candidates.json is contained on turn-stopping; EISDIR on candidates.json propagates
+    await mkdir(join(errRoot, '.wiki'), { recursive: true })
+    await writeFile(join(errRoot, '.wiki', 'candidates.json'), '{bad json', 'utf8')
+    await agentEvents(errCtx, longAgent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+    await rm(join(errRoot, '.wiki', 'candidates.json'), { force: true })
+    await mkdir(join(errRoot, '.wiki', 'candidates.json'))
+    await expect(agentEvents(errCtx, longAgent).serial('agent/turn-stopping', {
+      turn: 2, signal: new AbortController().signal,
+    })).rejects.toThrow(/EISDIR|directory/iu)
+
+    // Tool-only assistant turn + non-text blocks + turn candidate dispatch (sourceRef !== null) + truncated raw source + null-page lint finding
+    const mixedAgent = createAgent('service-mixed')
+    mixedAgent.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Check mixed turn with tool calls and conclusion.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    mixedAgent.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: ToolCallId('tc-1'), name: 'echo', arguments: '{}' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    mixedAgent.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 2,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Final conclusion after inspecting tool output for durability.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+    await agentEvents(longCtx, mixedAgent).serial('agent/turn-stopping', { turn: 1, signal: new AbortController().signal })
+
+    // Dispatch turn candidate (sourceRef !== null), truncated raw source, and null-page lint finding
+    const turnCand = (await longCtx.wikiVault.candidates()).find(c => c.sourceKind === 'turn')
+    expect(turnCand?.sourceRef).not.toBeNull()
+    const stubAgents: Partial<AgentRegistry> = {
+      async create(options) {
+        const session = Session.create(options.sessionId ?? SessionId('wiki-review-edge'))
+        const a: Agent = { ...createAgent(session.id), session, followup: () => {} }
+        return { agent: a, dispose: async () => {} }
+      },
+    }
+    longCtx.provide('agents', stubAgents as AgentRegistry)
+    await longCtx.wikiVault.dispatchReview({ kind: 'candidate', candidateId: turnCand!.id })
+
+    // Unintegrated raw source produces a null-page lint finding and a truncated source preview
+    const { ctx: truncCtx, root: truncRoot } = await bootWiki({ maxSourceChars: 4 })
+    truncCtx.provide('agents', stubAgents as AgentRegistry)
+    await truncCtx.wikiVault.ready()
+    await writeFile(join(truncRoot, 'raw', 'long-raw.md'), '0123456789', 'utf8')
+    await truncCtx.wikiVault.dispatchReview({ kind: 'source', path: brandSourcePath('long-raw.md') })
+    await truncCtx.wikiVault.dispatchReview({ kind: 'lint' })
+
+    // Clean-vault lint dispatch (0 findings) and contained WikiVaultError inside routeForTurn
+    const { ctx: cleanCtx } = await bootWiki()
+    cleanCtx.provide('agents', stubAgents as AgentRegistry)
+    await cleanCtx.wikiVault.dispatchReview({ kind: 'lint' })
+
+    const { ctx: vanishCtx } = await bootWiki()
+    await vanishCtx.wikiVault.ready()
+    const listSpy = vi.spyOn(VaultFiles.prototype, 'listPageEntries')
+      .mockRejectedValueOnce(new WikiVaultError('vanished', 'WIKI_ROOT_NOT_VAULT'))
+    try {
+      await agentEvents(vanishCtx, createAgent('vanish-r')).waterfall(
+        'agent/pre-step',
+        { ...stepPayload(), messages: [nsPrompt] },
+        async () => ({ kind: 'enter' as const, messages: [nsPrompt] }),
+      )
+    } finally {
+      listSpy.mockRestore()
+    }
+
+    // Fallback tracking when sessionProjections is not mounted
+    const bareCtx = new Context()
+    owned.add(bareCtx)
+    const bareRoot = await scratchVault()
+    const stubPrompt: Partial<SystemPrompt> = { section: () => () => {} }
+    bareCtx.provide('systemPrompt', stubPrompt as SystemPrompt)
+    await bareCtx.plugin(WikiVaultService, { vaultRoot: bareRoot })
+    const bareAgent = createAgent('bare-fallback')
+    bareCtx.wikiVault.noteSchemaDue(bareAgent)
+    expect(schemaFrames(await proposeStep(bareCtx, bareAgent))).toHaveLength(1)
   })
 })

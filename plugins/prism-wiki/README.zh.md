@@ -66,6 +66,13 @@ kind: "package-bundle"
 | `maxSearchResults` | `6` | `wiki_search` 命中数的硬上限，在模型自己给出的 `limit` 之上再收一次。 |
 | `maxSourceChars` | `40000` | 单次来源读取和单个登记来源的字符上限；更长的 `add` 以 `PRISM_WIKI_TOO_LARGE` 拒绝。 |
 | `maxPageChars` | `200000` | 单次页面正文写入的字符上限；更长的正文以 `PRISM_WIKI_TOO_LARGE` 拒绝。 |
+| `autoRouteEnabled` | `true` | `agent/pre-step` 是否自动将命中页面路由并追加到尾部 `<prism-wiki-context>` 消息。 |
+| `autoRouteMaxPages` | `5` | 单次自动或显式路由最多返回的页面数。 |
+| `autoRouteMaxChars` | `6000` | 单条渐进披露 `<prism-wiki-context>` 帧的字符预算上限。 |
+| `captureCandidatesOnTurnEnd` | `true` | `agent/turn-stopping` 是否把实质性回合登记到 `.wiki/candidates.json` 等待人工批准（零 LLM 调用）。 |
+| `candidateMinChars` | `400` | 回合被登记为待审候选所需的最小用户 + 助手总字符数。 |
+| `maxPendingCandidates` | `50` | 保留的 `pending` 待审候选上限，超出时淘汰最旧的待审条目。 |
+| `maxCandidateChars` | `8000` | 单条待审候选摘要的字符上限。 |
 
 -----
 
@@ -78,7 +85,7 @@ kind: "package-bundle"
 |---|---|---|
 | `wiki_search` | `query`（必填）、`type`、`tags`、`status`、`limit` | 排好序的命中（路径、标题、类型、状态、更新日期，以及首个匹配词周围的摘录），`bm25()` 最优者在前，数量不超过 `maxSearchResults`。 |
 | `wiki_read` | `path`（必填） | 一整页：它的前置数据字段、正文、出链、反向链接，以及它引用的原始来源。 |
-| `wiki_write` | `path`、`title`、`type`、`body`（必填）；`status`、`tags`、`sources`、`aliases`、`contradicts`、`confidence`、`expectedRevision` | 存储路径、新的 SHA-256 修订号，以及本次写入是否新建了页面。过期的 `expectedRevision` 以 `WIKI_REVISION_CONFLICT` 拒绝。 |
+| `wiki_write` | `path`、`title`、`type`、`body`（必填）；`status`、`tags`、`sources`、`aliases`、`contradicts`、`confidence`、`expectedRevision` | 存储路径、新的 SHA-256 修订号，以及本次写入是否新建了页面。过期的 `expectedRevision` 以 `WIKI_REVISION_CONFLICT` 拒绝。前置数据文本含有换行时，写入发生前即以 `WIKI_FRONTMATTER_INVALID` 拒绝。 |
 | `wiki_source` | `action`（必填：`list`、`read`、`add` 或 `integrate`）；`path`、`text`、`maxChars` | 按 action 分别为：每个来源及其引用页面，单个来源的有界文本及是否被截断，登记后的路径，或引用某个来源的页面。 |
 | `wiki_lint` | 无 | 检查过的页面数和来源数，以及每条发现及其种类、页面（知识库级发现为 null）和说明。 |
 
@@ -99,6 +106,11 @@ kind: "package-bundle"
 | `/wiki open <page>` | 一页及其链接、反向链接和引用的来源。 |
 | `/wiki log [n]` | 最新 `n` 条日志标题，最新在前；`n` 缺失或不可用时为 10 条。 |
 | `/wiki schema` | 知识库自己的 `AGENTS.md` 文本。 |
+| `/wiki route <query>` | 结合当前会话工作区运行多信号知识路由器，输出排序命中、注入模式与命中信号。 |
+| `/wiki candidates` | 列出 `.wiki/candidates.json` 中的待审与已处理候选。 |
+| `/wiki review <id\|raw-path>` | 经人工显式批准后，对指定候选或原始来源派发独立评审编译 Agent 会话。 |
+| `/wiki delete <page>` | 删除一个 wiki 页面并刷新 `index.md` 与 `log.md`。 |
+| `/wiki rename <from> <to>` | 重命名或移动页面、保留旧 slug 为别名，并同步改写所有引用页的 `[[wikilinks]]` 与 `contradicts`。 |
 
 未知子命令以错误结果返回用法文本。
 
@@ -107,7 +119,9 @@ kind: "package-bundle"
 <a id="retrieval"></a>
 ## 检索
 
-检索是字面匹配，不是语义匹配。`wiki_search` 把查询转义成 FTS5 短语、用 `AND` 连接，并用 `bm25()` 排序，因此每个词都必须出现在页面中，查询里的 FTS5 运算符会被当作要搜索的文本而不是被应用。长度不足三个字符的查询什么都匹配不到；`type`、`tags`、`status` 在同一查询上收窄：`type` 和 `status` 精确匹配，每个请求的标签都必须作为完整词出现。
+检索是字面匹配，不是语义匹配。`wiki_search` 把查询转义成 FTS5 短语、用 `AND` 连接，并用 `bm25()` 排序，因此每个词都必须出现在页面中，查询里的 FTS5 运算符会被当作要搜索的文本而不是被应用。当查询包含长度不足三个字符、`trigram` 无法索引的短词时，`WikiVaultService.search()` 会自动回退到针对 `title`、`aliases`、`tags`、路径 stem 与正文的元数据与词边界匹配；`type`、`tags`、`status` 在同一查询上收窄：`type` 和 `status` 精确匹配，每个请求的标签都必须作为完整词出现。
+
+确定性四信号知识路由器（`src/router.ts`）综合可选 `<vaultRoot>/routes.yml` 中的声明式规则（按工作区模式、关键词与标签绑定目标页面或目录）、结构化元数据与短词匹配、FTS5 命中以及一跳 `[[wikilinks]]` 邻居。在 `agent/pre-step` 中，命中页面按渐进披露打包成单条缓存安全的尾部 `<prism-wiki-context>` 消息（置顶/高分首命中带全文，其余为紧凑摘要卡片），通过 `prismWiki` 会话投影跨步骤与恢复去重，并在压缩后重置。在 `agent/turn-stopping` 中，未直接写库的实质性回合以零 LLM 调用的方式登记为 `.wiki/candidates.json` 中的 `pending` 候选；只有经操作员显式批准（`dispatchReview`）后，才会启动独立评审编译 Agent 评估价值与一致性后再编译入 `wiki/`。
 
 缓存是派生的，永远不是事实来源。行由页面文件重新生成，`reconcile()` 只重读文件 mtime 变化的行并删除页面已消失的行，`rebuild()` 则整体丢弃并重新填充。索引位于 `<vaultRoot>/.wiki/index.db`，以仅属主可读写的权限创建，并带有自己的 SQLite `application_id` 和派生的 schema 版本：属于其他应用的文件会被拒绝而不是被覆盖，旧派生 schema 版本写成的缓存会就地重置。不可用的数据库会被丢弃并重新打开一次；若仍不可用，搜索返回零命中，而不是让工具调用失败。
 
@@ -118,9 +132,9 @@ kind: "package-bundle"
 <a id="web-knowledge-page"></a>
 ## Web 知识库页面
 
-`./web` 和 `./client` 把知识库入口加入侧边栏面板栏、它打开的 `wiki-vault` 主面板，以及承载页面临时通知的整帧宿主。页面通过本插件在 `/api/prism-wiki` 下自己的 `POST` 路由读写模型工具所用的同一个知识库：`list`、`read`、`search`、`save`、`source`、`lint`。每个应答都是同一个信封——`{ ok: true, value }` 或 HTTP 400 的 `{ ok: false, error: { code, message } }`——页面据 `prism-wiki/revision-conflict` 和 `prism-wiki/not-found` 分支。
+`./web` 和 `./client` 把知识库入口加入侧边栏面板栏、它打开的 `wiki-vault` 主面板，以及承载页面临时通知的整帧宿主。页面通过 `/api/prism-wiki` 下的十九条 `POST` 路由读写与模型工具相同的知识库：`list`、`read`、`search`、`save`、`source`、`lint`、`route`、`routes-get`、`routes-save`、`sources`、`source-add`、`candidates`、`candidate-add`、`candidate-dismiss`、`review-dispatch`、`delete`、`rename`、`schema-get` 与 `schema-save`。每个应答都是同一个信封——`{ ok: true, value }` 或 HTTP 400 的 `{ ok: false, error: { code, message } }`——页面据 `prism-wiki/revision-conflict` 和 `prism-wiki/not-found` 分支。
 
-页面有三个标签页。**页面**按类型分组显示知识库树并带类型和状态筛选，把选中的页面渲染为带可点击 wikilink 的 Markdown，列出它的反向链接，可就地打开它引用的任意原始来源，并编辑它的前置数据和正文。保存会回传它加载时的修订号；冲突时草稿保留、原位提示冲突，并把库中正文并排显示以便比对；不带修订号的保存一旦遇到库里已有的路径就会被拒绝，因此草稿只能新建页面，而不会替换它从未读过的页面。点击解析不到页面的 wikilink 会为它打开一份草稿。新页面的路径随标题和类型推导，直到读者自己填写；知识库有 `overview.md` 时首次进入即打开它；窄视口下目录折叠到自己的开关后面。**搜索**按字面排序命中，默认 20 条。**健康**运行检查并以其本地化种类标签列出每条发现。
+页面包含五个标签页。**页面**按类型分组显示知识库树并带类型和状态筛选，把选中的页面渲染为带可点击 wikilink 的 Markdown，列出反向链接、原位打开引用来源、带冲突并排比对的前置数据/正文编辑器，并支持内联重命名/移动（同步改写引用链接）、两步确认删除与面向当前页的「问 Agent」派发。**路由**提供实时知识路由测试台（输入查询与可选工作区，查看信号标签与 `<prism-wiki-context>` 注入预览）及带乐观修订号的 `routes.yml` 规则编辑器。**来源与评审**管理待审候选队列（批准并派发评审编译 Agent、忽略或手工提交笔记）以及 `raw/` 原始来源列表、粘贴/文本文件上传、预览与评审派发。**搜索**按字面与短词回退排序命中，默认 20 条。**健康与规范**运行巡检、支持一键派发巡检修复 Agent，并提供带修订号冲突检测的 `<vaultRoot>/AGENTS.md` 在线编辑器。
 
 该行注入 `wikiVault`、`connection` 和 `webServer`，因此只组合了 Connection 而没有 web server 的 profile 会让这一行保持 pending 而不是失败。
 
@@ -138,12 +152,12 @@ pnpm run test:docs
 pnpm run verify-translation-pairing packages/prism/prism-wiki/README.md
 ```
 
-- `pnpm run test` 运行单元测试套件：针对真实临时知识库目录的 `tests/vault.spec.ts`、针对真实 FTS5 数据库文件的 `tests/search.spec.ts`、经真实注册表的 `tests/tools.spec.ts` 与 `tests/commands.spec.ts`、经真实 Connection Fetch 注册表的 `tests/web.spec.ts`、覆盖浏览器客户端的 `tests/client-api.client.spec.ts`、在 jsdom 中覆盖页面的 `tests/client-page.client.spec.tsx`，以及经 vendored Loader 启动随包行的 `tests/composition.host.spec.ts`。
+- `pnpm run test` 运行单元测试套件：针对真实临时知识库目录的 `tests/vault.spec.ts`、针对真实 FTS5 数据库文件的 `tests/search.spec.ts`、经真实注册表的 `tests/tools.spec.ts` 与 `tests/commands.spec.ts`、覆盖知识库服务自身接缝的 `tests/service.spec.ts`、经真实 Connection Fetch 注册表的 `tests/web.spec.ts`、覆盖浏览器客户端的 `tests/client-api.client.spec.ts`、在 jsdom 中覆盖页面的 `tests/client-page.client.spec.tsx`，以及经 vendored Loader 启动随包行的 `tests/composition.host.spec.ts`。
 - `pnpm run typecheck` 以当前检出编译 host 和 client 程序。
 - `pnpm run test:docs` 运行文档闸门：配对、换行、链接、字数预算和包 README 检查。
 - `pnpm run verify-translation-pairing packages/prism/prism-wiki/README.md` 只检查这一对 README。
 
-本包尚未满足仓库的逐文件覆盖率闸门：`test:coverage` 仍报告未覆盖分支，其中最多的是 `src/client/WikiPage.tsx`、`src/vault.ts` 和 `src/search.ts`。
+本包已满足仓库的逐文件覆盖率闸门：`test:coverage` 对 `src/` 下每个文件报告 100% 的 statements、branches、functions 与 lines，其中 `src/client/index.tsx` 作为浏览器入口豁免。
 
 -----
 
@@ -181,7 +195,7 @@ patch 插入四行，每一行的行为都由其包拥有。
 ##### 随包协议文本
 
 ```markdown
-A wiki vault is a persistent, interlinked body of markdown pages that is compiled once and kept current, instead of being re-derived per question. Three layers: `raw/` holds immutable sources; `wiki/` holds the pages you own; `AGENTS.md` holds this vault's conventions. This vault's conventions are handed to you the first time you touch the vault in a session; follow them for every page you write. Ingest: read a source with `wiki_source`, then write or revise every page it changes with `wiki_write`. One source commonly touches several pages. Query: find pages with `wiki_search`, read them with `wiki_read`, and answer from them. A good answer is worth filing back as a page. Lint: run `wiki_lint` periodically and act on what it reports.
+A wiki vault is a persistent, interlinked body of markdown pages that is compiled once and kept current, instead of being re-derived per question. Three layers: `raw/` holds immutable sources; `wiki/` holds the pages you own; `AGENTS.md` holds this vault's conventions. Relevant pages may be routed into your turn inside `<prism-wiki-context>` blocks, and this vault's conventions are handed to you once per session; follow them for every page you write. Ingest: read a source with `wiki_source`, then write or revise every page it changes with `wiki_write`. One source commonly touches several pages. Query: find pages with `wiki_search`, read them with `wiki_read`, and answer from them. A good answer is worth filing back as a page. Lint: run `wiki_lint` periodically and act on what it reports.
 ```
 
 #### Token 影响
@@ -226,11 +240,11 @@ A wiki vault is a persistent, interlinked body of markdown pages that is compile
 
 这些是这一层的当前约束，不是泛泛的比较。
 
-- **检索是字面匹配，不是语义匹配** —— `trigram` 匹配三字符子串，因此与页面没有任何三字符公共片段的改写会被漏掉；没有向量嵌入也没有重排器，每个查询至少需要三个字符。
+- **检索是确定性的，不依赖向量嵌入** —— `trigram` FTS5 叠加短词元数据/词边界回退与 `routes.yml` 规则在无向量库、无外部重排器的前提下路由，因此不含任何公共词或未命规则的纯改写仍可能漏检。
 - **命中是摘录，不是页面** —— `wiki_search` 每条命中最多返回 200 个码点的正文，因此模型要引用或改写内容时必须调用 `wiki_read`。
 - **知识库写在会话工作区之外** —— 插件直接使用 `node:fs/promises`，随包根目录是 `dshHomePath('knowledge')`，因此模型自己的文件工具既到不了也不受限于知识库；wiki 工具才是它的写入路径。
 - **冲突保护只有一次修订检查** —— 写入是原子的，同一知识库实例上的变更操作会串行化，但没有任何机制仲裁两个 harness 进程操作同一个知识库，`expectedRevision` 是防止丢失更新的唯一手段。
-- **不能删除页面或来源** —— 工具和知识库页面都不删除、移动或重命名页面，因此 schema 对重命名的答案是给新页面加别名；原始来源只能新增。
+- **原始来源仍然不可变** —— 页面已支持通过 `/wiki` 和 Web 知识库页面删除与重命名（同步更新引用链接），但 `raw/` 下的原始来源仍然只能新增、不可覆盖或删除。
 - **`wiki_source add` 拒绝已存在的路径** —— 已登记的来源不可变（`WIKI_REVISION_CONFLICT`），要修订原始来源就得用新路径重新登记。
 - **检查报告只看页面和原始来源** —— 只被生成的 `index.md` 引到的页面仍算孤立页面；少于三个页面请求的名字只会报为 `broken-link`，永远不会报为 `missing-page`。
 - **知识库 schema 只播种一次，永不重新生成** —— 只有在 `AGENTS.md` 不存在时才写入随包模板，因此模板后续的改进不会到达已有的知识库。

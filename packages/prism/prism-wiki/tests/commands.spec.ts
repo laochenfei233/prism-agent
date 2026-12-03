@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
 import { Context } from '@deepseek-ai/cordis'
 import { brandSourcePath } from '../src/service.ts'
 import {
@@ -316,5 +316,21 @@ describe('the /wiki open report', () => {
 
     const renamedSolo = await runCommand(ctx, agent, '/wiki rename syntheses/ref.md syntheses/ref2.md')
     expect(commandText(renamedSolo)).toBe('Renamed syntheses/ref.md -> syntheses/ref2.md.')
+
+    // Truncated route output + session cwd forwarding
+    const { ctx: tightCtx } = await boot({ autoRouteMaxChars: 500 })
+    const cwdSession = Session.create(SessionId('commands-cwd'), undefined, {
+      version: SESSION_FORMAT_VERSION,
+      id: SessionId('commands-cwd'),
+      createdAt: 0,
+      cwd: '/work/prism-agent',
+      isSeeded: false,
+    })
+    const cwdAgent: Agent = { ...createAgent('commands-cwd'), session: cwdSession }
+    await writePage(tightCtx, cwdAgent, {
+      path: 'concepts/big.md', title: 'Big Topic', type: 'concept', body: 'X'.repeat(7000),
+    })
+    const routedTight = commandText(await runCommand(tightCtx, cwdAgent, '/wiki route Big Topic'))
+    expect(routedTight).toContain('truncated to budget')
   })
 })

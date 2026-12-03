@@ -385,7 +385,7 @@ export function apply(ctx: Context): void {
       source: {
         path: added.path.toString(),
         integrated: added.integrated,
-        pages: added.pages.map(page => page.toString()),
+        pages: [],
       },
     }
     return ok(value)

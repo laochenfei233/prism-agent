@@ -460,9 +460,11 @@ describe('wiki browser routes', () => {
     })))
     expect(savedRoutes.revision).toEqual(expect.any(String))
     const routed = value(await h.post('route', json({
-      query: 'alpha', workspace: '/work/prism-agent', maxPages: 3, maxChars: 2000,
+      query: 'needle', workspace: '/work/prism-agent', maxPages: 3, maxChars: 2000,
     })))
     expect((routed.hits as readonly { path: string }[]).map(hit => hit.path)).toContain('concepts/alpha.md')
+    expect((routed.hits as readonly { path: string; reasons: readonly { kind: string; from?: string }[] }[])
+      .some(hit => hit.path === 'concepts/beta.md' && hit.reasons.some(r => r.from === 'concepts/alpha.md'))).toBe(true)
     expect(routed.previewText).toContain('<prism-wiki-context')
 
     // sources / source-add
@@ -498,6 +500,8 @@ describe('wiki browser routes', () => {
     expect(value(await h.post('review-dispatch', json({ kind: 'source', path: 'notes/new.md' }))).sessionId).toEqual(expect.any(String))
     expect(value(await h.post('review-dispatch', json({ kind: 'lint' }))).sessionId).toEqual(expect.any(String))
     expect(value(await h.post('review-dispatch', json({ kind: 'query', query: 'Summarize', pages: ['concepts/alpha.md'] }))).sessionId)
+      .toEqual(expect.any(String))
+    expect(value(await h.post('review-dispatch', json({ kind: 'query', query: 'Summarize all' }))).sessionId)
       .toEqual(expect.any(String))
 
     // schema-get / schema-save

@@ -52,6 +52,12 @@ function candidateTone(status: WikiCandidateStatus): TagTone {
   return 'quiet'
 }
 
+/** Extract readable text from an error value. */
+function errorMessage(error: unknown): string {
+  /* v8 ignore next -- host/fetch failures are Error instances. */
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** Render the user-gated Review Candidates queue and `raw/` Sources manager. */
 export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSourcesPanelProps): ReactNode {
   const [candidates, setCandidates] = useState<readonly WikiCandidatePayload[]>([])
@@ -71,7 +77,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       setCandidates(candResp.candidates)
       setSources(srcResp.sources)
     } catch (error: unknown) {
-      onFailure(t('loadFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('loadFailed', { reason: errorMessage(error) }))
     }
   }, [face, onFailure, t])
 
@@ -87,7 +93,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       face.notify(t('candidateAdded'), 'success')
       await refreshAll()
     } catch (error: unknown) {
-      onFailure(t('saveFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('saveFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -100,7 +106,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       face.notify(t('reviewDispatched', { sessionId: receipt.sessionId }), 'success')
       await refreshAll()
     } catch (error: unknown) {
-      onFailure(t('reviewFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('reviewFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -113,7 +119,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       face.notify(t('candidateDismissed'), 'success')
       await refreshAll()
     } catch (error: unknown) {
-      onFailure(t('saveFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('saveFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -129,7 +135,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       face.notify(t('rawSourceAdded', { path: added.source.path }), 'success')
       await refreshAll()
     } catch (error: unknown) {
-      onFailure(t('saveFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('saveFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -141,7 +147,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       const receipt = await face.reviewDispatch({ kind: 'source', path })
       face.notify(t('reviewDispatched', { sessionId: receipt.sessionId }), 'success')
     } catch (error: unknown) {
-      onFailure(t('reviewFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('reviewFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -152,7 +158,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     try {
       setPreview(await face.source({ path }))
     } catch (error: unknown) {
-      onFailure(t('sourceFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('sourceFailed', { reason: errorMessage(error) }))
     } finally {
       setBusyId(null)
     }
@@ -301,7 +307,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
             {sources.map(src => (
               <li key={src.path} className={css.ruleCard}>
                 <div className={css.ruleHead}>
-                  <StateDot state={src.integrated ? 'done' : 'pending'} />
+                  <StateDot state={src.integrated ? 'done' : 'warning'} />
                   <PathLabel path={`raw/${src.path}`} className={css.sourcePath} />
                   <Tag tone={src.integrated ? 'success' : 'warning'}>
                     {src.integrated ? t('rawSourceIntegrated') : t('rawSourcePending')}

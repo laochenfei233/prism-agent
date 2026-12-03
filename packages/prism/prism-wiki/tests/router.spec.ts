@@ -257,4 +257,108 @@ describe('routePages', () => {
     expect(result.hits[1]?.path).toBe('concepts/other.md')
     expect(result.hits[1]?.mode).toBe('summary')
   })
+
+  it('covers status/tag filter misses, tie-breaking, wiki/link prefixes, disputed without contradicts, and summary overflow', () => {
+    const pages = [
+      makePage('concepts/z.md', { title: 'Go', status: 'stub', tags: ['a'], body: 'B'.repeat(240) }),
+      makePage('concepts/a.md', { title: 'Go', status: 'disputed', tags: ['b'], body: 'See [[./z.md]] and [[wiki/concepts/b.md]].' }),
+      makePage('concepts/b.md', { title: 'Go', status: 'current', tags: ['b'], body: 'Short.' }),
+      makePage('concepts/sup.md', { title: 'Superseded', status: 'superseded', body: 'Retired.' }),
+      makePage('concepts/leadless.md', { title: 'Leadless', body: '# Only heading' }),
+    ]
+
+    // fallbackMetadataSearch: status mismatch, tag mismatch, tie-breaking (a < b < z), long body without token match in body
+    const narrowStatus = fallbackMetadataSearch(pages, 'Go', { status: 'current', limit: 5 })
+    expect(narrowStatus.map(hit => hit.path)).toEqual(['concepts/b.md'])
+    const narrowTags = fallbackMetadataSearch(pages, 'Go', { tags: ['b'], limit: 5 })
+    expect(narrowTags.map(hit => hit.path)).toEqual(['concepts/a.md', 'concepts/b.md'])
+    const tied = fallbackMetadataSearch(pages, 'Go', { limit: 5 })
+    expect(tied.map(hit => hit.path)).toEqual(['concepts/a.md', 'concepts/b.md', 'concepts/z.md'])
+    expect(tied[2]?.excerpt.endsWith('…')).toBe(true)
+
+    // routePages: tag-only rule miss, superseded FTS hit skipped, FTS empty excerpt, disputed without contradicts,
+    // workspace without slash, summary overflow breaking loop, bare query with no tokens
+    const rules: readonly WikiRouteRule[] = [
+      {
+        id: 'tag-miss',
+        description: 'Misses when tag absent',
+        enabled: true,
+        workspace: [],
+        keywords: [],
+        tags: ['nonexistent-tag'],
+        pages: ['concepts/a.md'],
+        mode: 'summary',
+        priority: 0,
+      },
+      {
+        id: 'pin-many',
+        description: 'Pin multiple summary pages',
+        enabled: true,
+        workspace: ['repo'],
+        keywords: [],
+        tags: [],
+        pages: ['concepts/a.md', 'concepts/b.md', 'concepts/z.md', 'concepts/leadless.md'],
+        mode: 'summary',
+        priority: 0,
+      },
+    ]
+    const ftsHits: readonly WikiSearchHit[] = [
+      {
+        path: pathOf('concepts/sup.md'),
+        title: 'Superseded',
+        type: 'concept',
+        status: 'superseded',
+        updated: '2026-12-02',
+        excerpt: 'Retired',
+      },
+      {
+        path: pathOf('concepts/leadless.md'),
+        title: 'Leadless',
+        type: 'concept',
+        status: 'current',
+        updated: '2026-12-02',
+        excerpt: '',
+      },
+    ]
+    const routed = routePages(pages, rules, { query: 'Go', workspace: 'repo', maxPages: 5, maxChars: 360 }, ftsHits)
+    expect(routed.hits.some(hit => hit.path === 'concepts/sup.md')).toBe(false)
+    expect(routed.previewText).toContain('[DISPUTED]')
+    expect(routed.truncated).toBe(true)
+
+    const emptyTokens = routePages([makePage('concepts/one.md', { title: 'One', body: 'Two' })], [], { query: 'x' })
+    expect(emptyTokens.hits).toEqual([])
+
+    // 2-char CJK run (run.length === 2), multi-token fallback, duplicate rule targets + full-mode precedence,
+    // superseded 1-hop neighbor skipped, duplicate outgoing links + unrelated incoming link, excerpt at start/end
+    expect(extractQueryTokens('路由')).toEqual(['路由'])
+    const multiFallback = fallbackMetadataSearch([
+      makePage('concepts/multi.md', { title: 'Go', tags: ['db'], body: `db ${'x'.repeat(200)} tail` }),
+      makePage('concepts/early.md', { title: 'Early', body: `lead db ${'x'.repeat(200)}` }),
+      makePage('concepts/tail.md', { title: 'End', body: `${'x'.repeat(200)} db` }),
+    ], 'Go db tail', { limit: 5 })
+    expect(multiFallback[0]?.excerpt.startsWith('db')).toBe(true)
+    expect(multiFallback[1]?.excerpt.endsWith('db')).toBe(true)
+    expect(multiFallback[2]?.excerpt.startsWith('lead db')).toBe(true)
+
+    const dupPages = [
+      makePage('concepts/seed.md', { title: 'Seed', body: 'Links [[target]], [[concepts/target]], [[retired]], and [[ghost]].' }),
+      makePage('concepts/target.md', { title: 'Target', body: '# Heading only' }),
+      makePage('concepts/retired.md', { title: 'Retired', status: 'superseded', body: 'Old.' }),
+      makePage('concepts/other.md', { title: 'Other', body: 'See [[unrelated]].' }),
+    ]
+    const dupRules: readonly WikiRouteRule[] = [
+      {
+        id: 'r-full', description: '', enabled: true, workspace: [], keywords: ['seed'], tags: [],
+        pages: ['concepts/seed.md', 'concepts/seed'], mode: 'full', priority: 0,
+      },
+      {
+        id: 'r-sum', description: '', enabled: true, workspace: [], keywords: ['seed'], tags: [],
+        pages: ['concepts/seed.md'], mode: 'summary', priority: 0,
+      },
+    ]
+    const dupRouted = routePages(dupPages, dupRules, { query: 'seed' })
+    expect(dupRouted.hits[0]?.mode).toBe('full')
+    expect(dupRouted.hits.some(hit => hit.path === 'concepts/target.md')).toBe(true)
+    expect(dupRouted.hits.some(hit => hit.path === 'concepts/retired.md')).toBe(false)
+  })
 })

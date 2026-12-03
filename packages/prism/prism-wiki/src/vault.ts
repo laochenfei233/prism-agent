@@ -269,20 +269,19 @@ export function parseRoutesYaml(text: string): readonly WikiRouteRule[] {
     if (trimmed === '' || trimmed.startsWith('#')) continue
     nonEmpty.push({ raw, index })
   }
-  if (nonEmpty.length === 0) return []
-  /* v8 ignore next -- nonEmpty.length > 0 guarantees nonEmpty[0] is defined. */
-  const head = nonEmpty[0]!.raw.trim()
+  const [firstEntry, ...restEntries] = nonEmpty
+  if (firstEntry === undefined) return []
+  const head = firstEntry.raw.trim()
   if (head === 'rules: []') {
-    if (nonEmpty.length > 1) throw invalidRoutes('unexpected lines after empty rules list')
+    if (restEntries.length > 0) throw invalidRoutes('unexpected lines after empty rules list')
     return []
   }
   if (head !== 'rules:') throw invalidRoutes('expected top-level "rules:" key')
 
   const blocks: string[][] = []
   let current: string[] | null = null
-  for (let i = 1; i < nonEmpty.length; i += 1) {
-    /* v8 ignore next -- the loop bound keeps every indexed entry defined. */
-    const raw = nonEmpty[i]!.raw
+  for (const entry of restEntries) {
+    const raw = entry.raw
     const ruleStart = /^\s{2}-\s*(.*)$/.exec(raw)
     if (ruleStart !== null) {
       current = []
@@ -910,11 +909,15 @@ export class VaultFiles {
         if (entry.page.path === toPath) continue
         const linkRewrite = rewriteWikiLinks(entry.page.body, fromPath, toPath)
         let contradictsChanged = false
-        const nextContradicts = entry.page.frontmatter.contradicts.map((item) => {
-          if (!oldKeys.has(normalizePageTarget(item))) return item
-          contradictsChanged = true
-          return toPath.toString()
-        })
+        const nextContradicts: string[] = []
+        for (const item of entry.page.frontmatter.contradicts) {
+          if (oldKeys.has(normalizePageTarget(item))) {
+            contradictsChanged = true
+            nextContradicts.push(toPath.toString())
+          } else {
+            nextContradicts.push(item)
+          }
+        }
         if (!linkRewrite.changed && !contradictsChanged) continue
         const updatedText = serializePageText(
           { ...entry.page.frontmatter, contradicts: nextContradicts },
@@ -1295,7 +1298,7 @@ async function walkFiles(directory: string, options: WalkOptions = {}): Promise<
       if (nested !== null) files.push(...nested)
       continue
     }
-    /* v8 ignore next 2 -- a symlinked directory entry requires privileges this platform withholds, so entries are always files or directories. */
+    /* v8 ignore next 2 -- symlinked entries need withheld privileges, so entries are files or directories. */
     if (!entry.isFile()) continue
     if (options.extensions !== undefined && !options.extensions.some(extension => entry.name.endsWith(extension))) continue
     files.push(path)

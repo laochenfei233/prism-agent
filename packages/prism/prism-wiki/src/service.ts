@@ -18,9 +18,9 @@ import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
-import type { AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
+import type AgentDefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { ContextFormed, ContextSection, Message, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, ContextSnapshotSection, Message, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { VaultFiles, WikiVaultError, extractWikiLinks, lintVault } from './vault.ts'
@@ -229,7 +229,8 @@ export class WikiVaultService extends Service {
         stateSchema: wikiProjectionSchema,
         init: () => ({ injectedPages: [], schemaDelivered: false, compactions: 0 }),
         apply: (state, event) => {
-          if (event.type === 'compaction/summary') {
+          const eventType: string = event.type
+          if (eventType === 'compaction/summary') {
             return { injectedPages: [], schemaDelivered: false, compactions: state.compactions + 1 }
           }
           if (event.type !== 'user/message' || event.data.source.kind !== 'prism-wiki') return state
@@ -247,27 +248,19 @@ export class WikiVaultService extends Service {
         },
       })
       this.projectionHandle = handle
-      childCtx.effect(() => () => {
-        if (this.projectionHandle === handle) this.projectionHandle = undefined
-      }, 'prismWiki.projectionRelease')
+      childCtx.effect(() => () => { this.projectionHandle = undefined }, 'prismWiki.projectionRelease')
     })
     this.ctx.effect(() => () => projectionFiber.dispose(), 'prismWiki.projectionBinding')
 
     const agentsFiber = this.ctx.inject(['agents'], (childCtx) => {
-      const registry = childCtx.agents
-      this.agentRegistry = registry
-      childCtx.effect(() => () => {
-        if (this.agentRegistry === registry) this.agentRegistry = undefined
-      }, 'prismWiki.agentsRelease')
+      this.agentRegistry = childCtx.agents
+      childCtx.effect(() => () => { this.agentRegistry = undefined }, 'prismWiki.agentsRelease')
     })
     this.ctx.effect(() => () => agentsFiber.dispose(), 'prismWiki.agentsBinding')
 
     const defaultModelFiber = this.ctx.inject(['agentDefaultModel'], (childCtx) => {
-      const service = childCtx.agentDefaultModel
-      this.defaultModel = service
-      childCtx.effect(() => () => {
-        if (this.defaultModel === service) this.defaultModel = undefined
-      }, 'prismWiki.defaultModelRelease')
+      this.defaultModel = childCtx.agentDefaultModel
+      childCtx.effect(() => () => { this.defaultModel = undefined }, 'prismWiki.defaultModelRelease')
     })
     this.ctx.effect(() => () => defaultModelFiber.dispose(), 'prismWiki.defaultModelBinding')
 
@@ -744,9 +737,9 @@ export class WikiVaultService extends Service {
   private async buildPreStepFrame(
     agent: Agent,
     messages: readonly UserMessage[],
-  ): Promise<{ readonly text: string; readonly sections: readonly ContextSection[] } | null> {
+  ): Promise<{ readonly text: string; readonly sections: readonly ContextSnapshotSection[] } | null> {
     const tracking = this.sessionTracking(agent)
-    const sections: ContextSection[] = []
+    const sections: ContextSnapshotSection[] = []
     let routedText = ''
     let routedPaths: readonly string[] = []
 
@@ -812,7 +805,13 @@ export class WikiVaultService extends Service {
       return routePages(
         pageEntries.map(entry => entry.page),
         rules,
-        { query, workspace, excludePaths, maxPages, maxChars },
+        {
+          query,
+          ...(workspace === undefined ? {} : { workspace }),
+          excludePaths,
+          maxPages,
+          maxChars,
+        },
         ftsHits,
       )
     } catch (error: unknown) {
@@ -916,9 +915,7 @@ function messageText(message: Message): string {
 
 /** Extract the latest non-plugin user prompt text from candidate step messages. */
 function latestHumanPromptText(messages: readonly UserMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    /* v8 ignore next -- the loop bound keeps every indexed message defined. */
-    const message = messages[i]!
+  for (const message of [...messages].reverse()) {
     if (message.source.kind === 'prism-wiki') continue
     const text = messageText(message)
     if (text !== '') return text
@@ -929,28 +926,25 @@ function latestHumanPromptText(messages: readonly UserMessage[]): string {
 /** Extract a concise title + combined Q&A text for the most recent turn in derived messages. */
 function extractLatestTurnSummary(messages: readonly Message[]): { readonly title: string; readonly summary: string } | null {
   let lastUserIndex = -1
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    /* v8 ignore next -- the loop bound keeps every indexed message defined. */
-    const message = messages[i]!
+  let lastUserMessage: Message | undefined
+  for (const [index, message] of messages.entries()) {
     if (message.role === 'user' && message.source.kind === 'user') {
-      lastUserIndex = i
-      break
+      lastUserIndex = index
+      lastUserMessage = message
     }
   }
-  if (lastUserIndex < 0) return null
-  /* v8 ignore next -- lastUserIndex >= 0 guarantees the element exists. */
-  const userText = messageText(messages[lastUserIndex]!)
+  if (lastUserMessage === undefined) return null
+  const userText = messageText(lastUserMessage)
   const assistantParts: string[] = []
-  for (let i = lastUserIndex + 1; i < messages.length; i += 1) {
-    /* v8 ignore next -- the loop bound keeps every indexed message defined. */
-    const message = messages[i]!
+  for (const message of messages.slice(lastUserIndex + 1)) {
     if (message.role === 'assistant') {
       const text = messageText(message)
       if (text !== '') assistantParts.push(text)
     }
   }
   if (userText === '' || assistantParts.length === 0) return null
-  const firstLine = userText.split(/\r?\n/u)[0]?.trim() ?? userText
+  /* v8 ignore next -- split always yields at least one segment. */
+  const firstLine = (userText.split(/\r?\n/u)[0] ?? userText).trim()
   const title = firstLine.length <= 72 ? firstLine : `${firstLine.slice(0, 71)}…`
   const summary = `User prompt:\n${userText}\n\nAssistant conclusion:\n${assistantParts.join('\n\n')}`
   return { title, summary }

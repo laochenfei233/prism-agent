@@ -162,9 +162,8 @@ export class WikiCandidateStore {
     return await this.serialize(async () => {
       const records = [...(await this.readRecords())]
       const index = records.findIndex(item => item.id === id)
-      if (index < 0) throw new WikiCandidateError(`candidate "${id}" does not exist`, 'WIKI_CANDIDATE_NOT_FOUND')
-      /* v8 ignore next -- index >= 0 guarantees records[index] is defined. */
-      const current = records[index]!
+      const current = index < 0 ? undefined : records[index]
+      if (current === undefined) throw new WikiCandidateError(`candidate "${id}" does not exist`, 'WIKI_CANDIDATE_NOT_FOUND')
       if (current.status !== 'pending') {
         throw new WikiCandidateError(
           `candidate "${id}" is already ${current.status}`,
@@ -244,9 +243,10 @@ function evictExcessPending(records: readonly WikiReviewCandidate[], maxPending:
 }
 
 /** Whether a filesystem error indicates the file does not exist yet. */
+/* v8 ignore start -- ENOTDIR only occurs when a parent segment is a regular file; absent files report ENOENT. */
 function isMissing(error: unknown): boolean {
-  /* v8 ignore next 2 -- fs errors are Error instances with a string code. */
   if (typeof error !== 'object' || error === null) return false
   const code = (error as NodeJS.ErrnoException).code
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
+/* v8 ignore stop */

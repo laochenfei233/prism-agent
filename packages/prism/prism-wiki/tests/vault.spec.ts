@@ -1018,9 +1018,15 @@ describe('routes.yml parsing and serialization', () => {
       .toThrow(/duplicate rule id/u)
     expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    enabled: maybe\n')).toThrow(/"enabled"/u)
     expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    mode: deep\n')).toThrow(/"mode"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    mode:\n      - full\n')).toThrow(/"mode"/u)
     expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    priority: 1.5\n')).toThrow(/"priority"/u)
+    expect(() => parseRoutesYaml('rules:\n  - id: a\n    pages: [overview.md]\n    priority:\n      - 1\n')).toThrow(/"priority"/u)
     expect(() => parseRoutesYaml('rules:\n  - id: a\n    workspace: not-a-list\n    pages: [overview.md]\n')).toThrow(/"workspace"/u)
     expect(() => parseRoutesYaml('rules:\n  - id: a\n    description:\n      - multi\n    pages: [overview.md]\n')).toThrow(/"description"/u)
+
+    const blockRule = parseRoutesYaml('rules:\n  -\n    id: block-item\n    workspace:\n    pages: [overview.md]\n')
+    expect(blockRule[0]?.id).toBe('block-item')
+    expect(blockRule[0]?.workspace).toEqual([])
   })
 
   it('rejects a field line outside a rule block and validates serializer inputs', () => {
@@ -1047,12 +1053,13 @@ describe('routes.yml parsing and serialization', () => {
       .toThrow(/mode must be full or summary/u)
     expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], priority: 0.5 }])).toThrow(/priority must be an integer/u)
     expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], id: 'bad\nid' }])).toThrow(/single-line non-empty id/u)
+    expect(() => serializeRoutesYaml([{ ...badRule, workspace: [], description: 'line1\nline2' }])).toThrow(/description/u)
   })
 })
 
 describe('wikilink rewriting', () => {
   it('rewrites path and stem links while preserving headings, display text, and case-insensitive targets', () => {
-    const body = 'See [[concepts/old]] and [[old|the old page]] and [[old#Section]] but not [[unrelated]].'
+    const body = 'See [[concepts/old]] and [[old|the old page]] and [[old#Section|Sec]] and [[old#Section]] but not [[unrelated]].'
     const from = page('concepts/old.md')
     const to = page('concepts/new-name.md')
 
@@ -1060,7 +1067,7 @@ describe('wikilink rewriting', () => {
 
     expect(rewritten.changed).toBe(true)
     expect(rewritten.body)
-      .toBe('See [[concepts/new-name]] and [[concepts/new-name|the old page]] and [[concepts/new-name#Section]] but not [[unrelated]].')
+      .toBe('See [[concepts/new-name]] and [[concepts/new-name|the old page]] and [[concepts/new-name#Section|Sec]] and [[concepts/new-name#Section]] but not [[unrelated]].')
   })
 
   it('reports no change when no link targets the old page', () => {
@@ -1089,6 +1096,9 @@ describe('schema and routes revision editing', () => {
     const fresh = new VaultFiles(join(root, 'does-not-exist'))
     expect(await fresh.hasVault()).toBe(false)
     expect(await new VaultFiles(join(root, 'wiki')).hasVault()).toBe(false)
+
+    await rm(join(root, 'wiki'), { recursive: true, force: true })
+    expect(await files.hasVault()).toBe(false)
   })
 
   it('returns schema text with its revision and refuses a stale write', async () => {
@@ -1102,6 +1112,8 @@ describe('schema and routes revision editing', () => {
     expect(await files.logTail(1)).toEqual([expect.stringContaining('schema | AGENTS.md updated')])
 
     await expect(files.writeSchema('# Again\n', document.revision)).rejects.toThrow(/AGENTS\.md changed/u)
+    const unconditional = await files.writeSchema('# Unconditional\n')
+    expect(unconditional.text).toBe('# Unconditional\n')
   })
 
   it('refuses to read or write a schema when AGENTS.md is absent', async () => {
@@ -1113,6 +1125,7 @@ describe('schema and routes revision editing', () => {
   it('reads an absent routes.yml as empty and writes rules with optimistic revision checks', async () => {
     const initial = await files.readRoutes()
     expect(initial).toEqual({ rules: [], revision: null })
+    await expect(files.writeRoutes([], 'nonexistent-rev')).rejects.toThrow(/routes\.yml changed/u)
 
     const rules: readonly WikiRouteRule[] = [{
       id: 'go', description: '', enabled: true, workspace: [], keywords: [], tags: [],
@@ -1190,11 +1203,11 @@ describe('page rename with reference rewriting', () => {
 
   it('renames a page, preserves the old stem as an alias, and rewrites links and contradicts in referrers', async () => {
     await files.writePage({
-      path: page('concepts/old.md'), frontmatter: frontmatter({ title: 'Old' }), body: 'Original.\n',
+      path: page('concepts/old.md'), frontmatter: frontmatter({ title: 'Old', aliases: ['old'] }), body: 'Original.\n',
     }, 'write')
     await files.writePage({
       path: page('syntheses/refs.md'),
-      frontmatter: frontmatter({ title: 'Refs', type: 'synthesis', contradicts: ['concepts/old.md'] }),
+      frontmatter: frontmatter({ title: 'Refs', type: 'synthesis', contradicts: ['concepts/old.md', 'entities/quiet.md'] }),
       body: 'See [[old]], [[concepts/old|display]], and [[old#Bits]].\n',
     }, 'write')
     await files.writePage({
@@ -1206,12 +1219,12 @@ describe('page rename with reference rewriting', () => {
     const result = await files.renamePage(page('concepts/old.md'), page('concepts/renamed.md'))
 
     expect(result.page.path).toBe('concepts/renamed.md')
-    expect(result.page.frontmatter.aliases).toContain('old')
+    expect(result.page.frontmatter.aliases).toEqual(['old'])
     expect(await files.hasPage(page('concepts/old.md'))).toBe(false)
     expect(result.updatedReferrers).toEqual(['syntheses/refs.md'])
     const referrer = await files.readPage(page('syntheses/refs.md'))
     expect(referrer.body).toBe('See [[concepts/renamed]], [[concepts/renamed|display]], and [[concepts/renamed#Bits]].')
-    expect(referrer.frontmatter.contradicts).toEqual(['concepts/renamed.md'])
+    expect(referrer.frontmatter.contradicts).toEqual(['concepts/renamed.md', 'entities/quiet.md'])
     const catalog = await readFile(join(root, 'index.md'), 'utf8')
     expect(catalog).toContain('concepts/renamed')
     expect(await files.logTail(1)).toEqual([expect.stringContaining('rename | concepts/old.md -> concepts/renamed.md')])

@@ -66,6 +66,13 @@ The service reads its configuration from [`src/service.ts`](src/service.ts), and
 | `maxSearchResults` | `6` | Hard cap on `wiki_search` hits, applied on top of the model's own `limit`. |
 | `maxSourceChars` | `40000` | Character cap on one source read and on one registered source; a longer `add` is refused with `PRISM_WIKI_TOO_LARGE`. |
 | `maxPageChars` | `200000` | Character cap on one page body write; a longer body is refused with `PRISM_WIKI_TOO_LARGE`. |
+| `autoRouteEnabled` | `true` | Whether `agent/pre-step` automatically routes matching pages into a tail `<prism-wiki-context>` message. |
+| `autoRouteMaxPages` | `5` | Maximum pages one automatic or explicit routing pass returns. |
+| `autoRouteMaxChars` | `6000` | Character budget for one progressive-disclosure `<prism-wiki-context>` frame. |
+| `captureCandidatesOnTurnEnd` | `true` | Whether `agent/turn-stopping` records substantive turns in `.wiki/candidates.json` awaiting explicit user approval (zero LLM calls). |
+| `candidateMinChars` | `400` | Minimum combined user + assistant character count before a turn is queued as a review candidate. |
+| `maxPendingCandidates` | `50` | Maximum `pending` review candidates retained before evicting the oldest pending entry. |
+| `maxCandidateChars` | `8000` | Character cap enforced on one stored review candidate summary. |
 
 -----
 
@@ -99,6 +106,11 @@ The five definitions are a deliberate bound: tool schemas sit in the cached requ
 | `/wiki open <page>` | One page with its links, backlinks, and cited sources. |
 | `/wiki log [n]` | The newest `n` log headings, newest first; 10 when `n` is absent or unusable. |
 | `/wiki schema` | The vault's own `AGENTS.md` text. |
+| `/wiki route <query>` | Runs the multi-signal Knowledge Router with the session's workspace and prints ranked hits, packing mode, and signal reasons. |
+| `/wiki candidates` | Lists pending and settled review candidates in `.wiki/candidates.json`. |
+| `/wiki review <id\|raw-path>` | Explicitly approves and dispatches an independent Review-Compiler Agent session for one candidate or raw source. |
+| `/wiki delete <page>` | Deletes a wiki page and refreshes `index.md` and `log.md`. |
+| `/wiki rename <from> <to>` | Renames or moves a wiki page, preserves the old stem as an alias, and rewrites incoming `[[wikilinks]]` and `contradicts` references. |
 
 An unknown subcommand returns the usage text as an error result.
 
@@ -107,7 +119,9 @@ An unknown subcommand returns the usage text as an error result.
 <a id="retrieval"></a>
 ## Retrieval
 
-Search is literal, not semantic. `wiki_search` escapes the query into FTS5 phrases, joins them with `AND`, and ranks with `bm25()`, so every term must appear in a page and FTS5 operators inside the query are searched for rather than applied. A query shorter than three characters matches nothing, and `type`, `tags`, and `status` narrow the same query: `type` and `status` match exactly, and each requested tag must appear as a whole word.
+Search is literal, not semantic. `wiki_search` escapes the query into FTS5 phrases, joins them with `AND`, and ranks with `bm25()`, so every term must appear in a page and FTS5 operators inside the query are searched for rather than applied. When a query includes terms shorter than three characters that `trigram` cannot index, `WikiVaultService.search()` falls back to metadata and word-boundary matching over `title`, `aliases`, `tags`, path stems, and body text. `type`, `tags`, and `status` narrow the same query: `type` and `status` match exactly, and each requested tag must appear as a whole word.
+
+A deterministic four-signal Knowledge Router (`src/router.ts`) combines declarative rules in optional `<vaultRoot>/routes.yml` (matching workspace patterns, keywords, and tags to target pages or directories), structured metadata and short-token matches, FTS5 hits, and 1-hop `[[wikilinks]]` neighbors. On `agent/pre-step`, matched pages pack into a single cache-safe tail `<prism-wiki-context>` message using progressive disclosure (`full` body for pinned/top hits, compact summary cards for the rest), deduplicated across steps and resumes by the `prismWiki` session projection and reset after compaction. On `agent/turn-stopping`, substantive turns that did not write to the wiki queue as `pending` review candidates in `.wiki/candidates.json` without calling any LLM; explicit operator approval (`dispatchReview`) launches an independent Review-Compiler Agent session to evaluate novelty and consistency before compiling into `wiki/`.
 
 The cache is derived, never a source of truth. Rows are reproduced from the page files, `reconcile()` re-reads only the rows whose file mtime changed and drops the rows whose page is gone, and `rebuild()` drops and repopulates everything. The index lives at `<vaultRoot>/.wiki/index.db`, is created with owner-only permissions, and carries its own SQLite `application_id` and derived schema version: a file belonging to another application is refused rather than overwritten, and a cache written by an older derived schema version is reset in place. An unusable database is discarded and reopened once; when it stays unusable, a search answers with no hits instead of failing the tool call.
 
@@ -118,9 +132,9 @@ The tokenizer is `trigram` (`tokenize = 'trigram'`), which indexes every three-c
 <a id="web-knowledge-page"></a>
 ## The Web Knowledge page
 
-`./web` and `./client` add the Knowledge entry to the sidebar panel rail, the `wiki-vault` main panel it opens, and a frame-wide host for the page's transient notices. The page reads and writes the same vault the tools do, through this plugin's own `POST` routes under `/api/prism-wiki`: `list`, `read`, `search`, `save`, `source`, and `lint`. Every answer is one envelope, `{ ok: true, value }` or `{ ok: false, error: { code, message } }` with HTTP 400, and the page branches on `prism-wiki/revision-conflict` and `prism-wiki/not-found`.
+`./web` and `./client` add the Knowledge entry to the sidebar panel rail, the `wiki-vault` main panel it opens, and a frame-wide host for the page's transient notices. The page reads and writes the same vault the tools do, through nineteen `POST` routes under `/api/prism-wiki`: `list`, `read`, `search`, `save`, `source`, `lint`, `route`, `routes-get`, `routes-save`, `sources`, `source-add`, `candidates`, `candidate-add`, `candidate-dismiss`, `review-dispatch`, `delete`, `rename`, `schema-get`, and `schema-save`. Every answer is one envelope, `{ ok: true, value }` or `{ ok: false, error: { code, message } }` with HTTP 400, and the page branches on `prism-wiki/revision-conflict` and `prism-wiki/not-found`.
 
-The page has three tabs. **Page** shows the vault tree grouped by kind with type and status filters, renders the selected page as markdown with clickable wikilinks, lists its backlinks, opens any cited raw source in place, and edits its frontmatter and body. A save echoes the revision it loaded; a conflicting save keeps the draft, reports the conflict in place, and shows the stored body beside it; and a save that carries no revision is refused once the vault already holds that path, so a draft can only create a page rather than replace one it never read. Following a wikilink that resolves to no page opens a draft for the name it asked for. A new page's path follows its title and kind until the reader types one, `overview.md` opens on first load when the vault has it, and a narrowed viewport folds the catalog behind its own toggle. **Search** ranks literal hits, 20 by default. **Health** runs the lint pass and lists every finding under its localized kind label.
+The page has five tabs. **Page** shows the vault tree grouped by kind with type and status filters, renders the selected page as markdown with clickable wikilinks, lists its backlinks, opens any cited raw source in place, edits frontmatter and body with side-by-side conflict comparison, and supports inline rename/move (updating incoming links), two-step delete, and scoped "Ask agent" dispatch. **Routes** provides a live Knowledge Routing Workbench (testing queries and optional workspaces with signal badges and `<prism-wiki-context>` preview) plus an optimistic-revision editor for `routes.yml`. **Sources & review** manages pending review candidates (approve to launch a Review-Compiler Agent, dismiss, or submit manual notes) alongside `raw/` source listing, text/file upload, preview, and review dispatch. **Search** ranks literal and short-token hits, 20 by default. **Health & schema** runs the lint pass with one-click lint-fix agent dispatch and edits `<vaultRoot>/AGENTS.md` with revision conflict detection.
 
 The row injects `wikiVault`, `connection`, and `webServer`, so a profile that composes the Connection without a web server leaves the row pending instead of failing it.
 
@@ -181,7 +195,7 @@ One fixed section named `prism-wiki` at prompt order 2550, inside the tool-guida
 ##### Shipped protocol text
 
 ```markdown
-A wiki vault is a persistent, interlinked body of markdown pages that is compiled once and kept current, instead of being re-derived per question. Three layers: `raw/` holds immutable sources; `wiki/` holds the pages you own; `AGENTS.md` holds this vault's conventions. This vault's conventions are handed to you the first time you touch the vault in a session; follow them for every page you write. Ingest: read a source with `wiki_source`, then write or revise every page it changes with `wiki_write`. One source commonly touches several pages. Query: find pages with `wiki_search`, read them with `wiki_read`, and answer from them. A good answer is worth filing back as a page. Lint: run `wiki_lint` periodically and act on what it reports.
+A wiki vault is a persistent, interlinked body of markdown pages that is compiled once and kept current, instead of being re-derived per question. Three layers: `raw/` holds immutable sources; `wiki/` holds the pages you own; `AGENTS.md` holds this vault's conventions. Relevant pages may be routed into your turn inside `<prism-wiki-context>` blocks, and this vault's conventions are handed to you once per session; follow them for every page you write. Ingest: read a source with `wiki_source`, then write or revise every page it changes with `wiki_write`. One source commonly touches several pages. Query: find pages with `wiki_search`, read them with `wiki_read`, and answer from them. A good answer is worth filing back as a page. Lint: run `wiki_lint` periodically and act on what it reports.
 ```
 
 #### Token effect
@@ -226,11 +240,11 @@ Prefix-stable while tool visibility and the definitions stay unchanged; mounting
 
 These are current constraints of the layer, not a general comparison.
 
-- **Retrieval is literal, not semantic** — `trigram` matches three-character substrings, so a paraphrase that shares no three-character run with a page is missed; there are no embeddings and no reranker, and every query needs at least three characters.
+- **Retrieval is deterministic, not embedding-based** — `trigram` FTS5 plus short-token metadata/word-boundary fallback and `routes.yml` rules route without embeddings or an external reranker, so pure paraphrases with no shared terms or rules are missed.
 - **A hit is an excerpt, not a page** — `wiki_search` returns at most 200 code points of body text per hit, so the model must call `wiki_read` for anything it will quote or revise.
 - **The vault is written outside the session workspace** — the plugin uses `node:fs/promises` directly, and the shipped root is `dshHomePath('knowledge')`, so the model's own file tools neither reach nor confine the vault; the wiki tools are its write path.
 - **Conflict protection is one revision check** — writes are atomic and mutating operations on one vault instance serialize, but nothing arbitrates two harness processes over one vault, and `expectedRevision` is the only guard against a lost update.
-- **No page or source deletion** — neither the tools nor the Knowledge page deletes, moves, or renames a page, so the schema's answer to a rename is an alias on the new page, and a raw source can only be added.
+- **Raw sources remain immutable** — pages support delete and rename (updating incoming wikilinks) from `/wiki` and the Web page, while raw sources under `raw/` can only be added and never overwritten or deleted.
 - **`wiki_source add` refuses an existing path** — a registered source is immutable (`WIKI_REVISION_CONFLICT`), so revising a raw source means registering it under a new path.
 - **The lint report sees only pages and raw sources** — a page reachable only from the generated `index.md` still counts as orphaned, and a name fewer than three pages ask for is reported only as `broken-link`, never as `missing-page`.
 - **The vault schema is seeded once and never regenerated** — `AGENTS.md` receives the shipped template only when the file is absent, so a later improvement to the template does not reach an existing vault.

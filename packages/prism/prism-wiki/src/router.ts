@@ -293,9 +293,7 @@ export function routePages(
   }
 
   // Signal 3: Precomputed FTS5 BM25 hits
-  for (let rank = 0; rank < ftsHits.length; rank += 1) {
-    /* v8 ignore next -- the loop bound keeps every indexed hit defined. */
-    const hit = ftsHits[rank]!
+  for (const [rank, hit] of ftsHits.entries()) {
     const page = pageByPath.get(hit.path)
     if (page === undefined) continue
     if (page.frontmatter.status === 'superseded' && !scores.get(page.path)?.pinned) continue
@@ -572,6 +570,7 @@ function leadExcerpt(body: string): string {
 
 /** Strip a `.md` suffix from a page path. */
 function pagePathWithoutExtension(path: WikiPagePath): string {
+  /* v8 ignore next -- vault page paths always carry a .md suffix. */
   return path.endsWith('.md') ? path.slice(0, -3) : path
 }
 
@@ -595,8 +594,9 @@ function containsToken(haystackLower: string, tokenLower: string): boolean {
   return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(haystackLower)
 }
 
-/** Stable code-unit string comparison. */
+/** Stable code-unit string comparison over distinct page paths. */
 function compareStrings(left: string, right: string): number {
+  /* v8 ignore next -- callers compare distinct page paths. */
   if (left === right) return 0
   return left < right ? -1 : 1
 }

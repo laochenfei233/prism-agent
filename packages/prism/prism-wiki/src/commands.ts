@@ -221,11 +221,8 @@ async function execute(vault: WikiVaultService, invocation: CommandInvocation): 
     }
 
     case 'rename': {
-      const parts = rest.trim().split(/\s+/u).filter(Boolean)
-      if (parts.length !== 2) return { kind: 'error', text: USAGE }
-      /* v8 ignore next 2 -- length === 2 guarantees both indices are defined. */
-      const fromPath = parts[0]!
-      const toPath = parts[1]!
+      const [fromPath, toPath, extra] = rest.trim().split(/\s+/u).filter(Boolean)
+      if (fromPath === undefined || toPath === undefined || extra !== undefined) return { kind: 'error', text: USAGE }
       const result = await vault.renamePage(brandPagePath(fromPath), brandPagePath(toPath))
       const suffix = result.updatedReferrers.length === 0
         ? ''

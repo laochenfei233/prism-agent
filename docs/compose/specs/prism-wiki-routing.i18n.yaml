@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for prism-wiki-routing.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/prism-wiki-routing.md
+/:
+  en: 0efcaeca385d9ae2
+  zh: 0efcaeca385d9ae2
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop:
+  en: 3cddff1e3260eff4
+  zh: e31871287f451b74
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/report:
+  en: ba51acd4b5fb322c
+  zh: 77714e3ca4bff0a3
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s1-problem:
+  en: f76940867602015a
+  zh: 80fd3187061b94e9
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-1-vault-extensions-routes-yml-page-delete-rename-and-schema-editing:
+  en: 441e6a75aed90b13
+  zh: a4a03bb73ca9180b
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-2-deterministic-multi-signal-knowledge-router-src-router-ts:
+  en: c53a754aebf41761
+  zh: 4ef29ed9f4d631c4
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-3-agent-runtime-auto-injection-and-durable-session-tracking-src-service-ts:
+  en: a9d05d7961d4849e
+  zh: 76986c6a4f548836
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-4-user-gated-review-candidates-and-independent-review-compiler-agent-src-candidates-ts-src-service-ts:
+  en: 4223e437eec2cf1e
+  zh: 32bb5cb27b64f0db
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-5-model-tools-and-wiki-operator-command:
+  en: 515e9d281d730acd
+  zh: aa639a392bf11e98
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-6-host-fetch-routes-api-prism-wiki:
+  en: b8207bba4dab081c
+  zh: 806625cfebfe1354
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-7-web-knowledge-page-upgrade-src-client:
+  en: c9ce1867c8f5242c
+  zh: 3d7385ec96a1bc67
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s2-design/s2-8-packaging-mirror-sync-coverage-and-docs:
+  en: 552ab77bbcf7053e
+  zh: 2f87d1d8eb39825f
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s3-scope:
+  en: 74feefd6a0f53ff4
+  zh: 7cd5b1bcd42476c2
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/tasks:
+  en: e3a9884360586725
+  zh: d77bceec62e68315
+/prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s4-acceptance:
+  en: 2fa2b4b033182201
+  zh: dc1ff1f750a93695

@@ -48,21 +48,23 @@ interface RuleDraft {
   readonly priority: string
 }
 
-/** Locale key for each routing signal family. */
-const REASON_KEYS: Record<WikiRouteReasonKind, WikiLocaleKey> = {
-  rule: 'reasonRule',
-  title: 'reasonTitle',
-  alias: 'reasonAlias',
-  tag: 'reasonTag',
-  slug: 'reasonSlug',
-  body: 'reasonBody',
-  fts: 'reasonFts',
-  link: 'reasonLink',
+/** Resolve the locale key for one routing signal family. */
+function reasonKey(kind: WikiRouteReasonKind): WikiLocaleKey {
+  switch (kind) {
+    case 'rule': return 'reasonRule'
+    case 'title': return 'reasonTitle'
+    case 'alias': return 'reasonAlias'
+    case 'tag': return 'reasonTag'
+    case 'slug': return 'reasonSlug'
+    case 'body': return 'reasonBody'
+    case 'fts': return 'reasonFts'
+    case 'link': return 'reasonLink'
+  }
 }
 
 /** Tag tone highlighting each routing signal family. */
 function reasonTone(kind: WikiRouteReasonKind): TagTone {
-  if (kind === 'rule') return 'accent'
+  if (kind === 'rule') return 'info'
   if (kind === 'title' || kind === 'alias') return 'success'
   if (kind === 'link') return 'warning'
   return 'outline'
@@ -119,6 +121,12 @@ function ruleFromDraft(draft: RuleDraft): WikiRouteRulePayload {
   }
 }
 
+/** Extract readable text from an error value. */
+function errorMessage(error: unknown): string {
+  /* v8 ignore next -- host/fetch failures are Error instances. */
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** Render the Knowledge Routing Workbench and declarative `routes.yml` editor. */
 export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPanelProps): ReactNode {
   const [query, setQuery] = useState('')
@@ -131,13 +139,18 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null)
   const [savingRules, setSavingRules] = useState(false)
 
+  const patchRule = (patch: Partial<RuleDraft>): void => {
+    /* v8 ignore next -- field change handlers render only while ruleDraft is non-null. */
+    setRuleDraft(current => (current === null ? null : { ...current, ...patch }))
+  }
+
   const loadRules = useCallback(async () => {
     try {
       const doc = await face.routesGet()
       setRules(doc.rules)
       setRevision(doc.revision)
     } catch (error: unknown) {
-      onFailure(t('loadFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('loadFailed', { reason: errorMessage(error) }))
     }
   }, [face, onFailure, t])
 
@@ -152,7 +165,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
       })
       setResult(answered)
     } catch (error: unknown) {
-      onFailure(t('searchFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('searchFailed', { reason: errorMessage(error) }))
     } finally {
       setRouting(false)
     }
@@ -168,7 +181,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
       setEditingIndex(null)
       face.notify(t('rulesSaved', { count: String(saved.rules.length) }), 'success')
     } catch (error: unknown) {
-      onFailure(t('saveFailed', { reason: error instanceof Error ? error.message : String(error) }))
+      onFailure(t('saveFailed', { reason: errorMessage(error) }))
     } finally {
       setSavingRules(false)
     }
@@ -237,7 +250,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                     <span className={css.hitHead}>
                       <FileTypeIcon path={hit.path} size={14} />
                       <span className={css.rowTitle}>{hit.title}</span>
-                      <Tag tone={hit.mode === 'full' ? 'accent' : 'quiet'}>
+                      <Tag tone={hit.mode === 'full' ? 'info' : 'quiet'}>
                         {hit.mode === 'full' ? t('routeModeFull') : t('routeModeSummary')}
                       </Tag>
                       <Tag tone="outline">{t('routeScore', { score: String(hit.score) })}</Tag>
@@ -247,7 +260,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                     <span className={css.pills}>
                       {hit.reasons.map((reason, idx) => (
                         <Tag key={`${reason.kind}:${String(idx)}`} tone={reasonTone(reason.kind)}>
-                          {`${t(REASON_KEYS[reason.kind])}: ${reason.detail}`}
+                          {`${t(reasonKey(reason.kind))}: ${reason.detail}`}
                         </Tag>
                       ))}
                     </span>
@@ -291,10 +304,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.id}
                   placeholder={t('ruleIdPlaceholder')}
-                  onChange={(event) => {
-                    const id = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, id }))
-                  }}
+                  onChange={(event) => { patchRule({ id: event.target.value }) }}
                 />
               </label>
               <label className={css.field}>
@@ -302,10 +312,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.description}
                   placeholder={t('ruleDescriptionPlaceholder')}
-                  onChange={(event) => {
-                    const description = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, description }))
-                  }}
+                  onChange={(event) => { patchRule({ description: event.target.value }) }}
                 />
               </label>
             </div>
@@ -315,10 +322,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.workspace}
                   placeholder={t('ruleWorkspacePlaceholder')}
-                  onChange={(event) => {
-                    const nextWs = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, workspace: nextWs }))
-                  }}
+                  onChange={(event) => { patchRule({ workspace: event.target.value }) }}
                 />
               </label>
               <label className={css.field}>
@@ -326,10 +330,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.keywords}
                   placeholder={t('ruleKeywordsPlaceholder')}
-                  onChange={(event) => {
-                    const keywords = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, keywords }))
-                  }}
+                  onChange={(event) => { patchRule({ keywords: event.target.value }) }}
                 />
               </label>
             </div>
@@ -339,10 +340,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.tags}
                   placeholder={t('ruleTagsPlaceholder')}
-                  onChange={(event) => {
-                    const tags = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, tags }))
-                  }}
+                  onChange={(event) => { patchRule({ tags: event.target.value }) }}
                 />
               </label>
               <label className={css.field}>
@@ -350,10 +348,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.pages}
                   placeholder={t('rulePagesPlaceholder')}
-                  onChange={(event) => {
-                    const pages = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, pages }))
-                  }}
+                  onChange={(event) => { patchRule({ pages: event.target.value }) }}
                 />
               </label>
             </div>
@@ -363,10 +358,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <select
                   className={css.select}
                   value={ruleDraft.mode}
-                  onChange={(event) => {
-                    const mode: WikiRouteMode = event.target.value === 'full' ? 'full' : 'summary'
-                    setRuleDraft(current => (current === null ? null : { ...current, mode }))
-                  }}
+                  onChange={(event) => { patchRule({ mode: event.target.value === 'full' ? 'full' : 'summary' }) }}
                 >
                   <option value="summary">{t('routeModeSummary')}</option>
                   <option value="full">{t('routeModeFull')}</option>
@@ -376,10 +368,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <span className={css.fieldLabel}>{t('rulePriority')}</span>
                 <Input
                   value={ruleDraft.priority}
-                  onChange={(event) => {
-                    const priority = event.target.value
-                    setRuleDraft(current => (current === null ? null : { ...current, priority }))
-                  }}
+                  onChange={(event) => { patchRule({ priority: event.target.value }) }}
                 />
               </label>
             </div>
@@ -402,7 +391,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
               <li key={rule.id} className={css.ruleCard}>
                 <div className={css.ruleHead}>
                   <span className={css.rowTitle}>{rule.id}</span>
-                  <Tag tone={rule.mode === 'full' ? 'accent' : 'quiet'}>
+                  <Tag tone={rule.mode === 'full' ? 'info' : 'quiet'}>
                     {rule.mode === 'full' ? t('routeModeFull') : t('routeModeSummary')}
                   </Tag>
                   <Pill

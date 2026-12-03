@@ -570,8 +570,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [askPrompt, setAskPrompt] = useState<string | null>(null)
   const [pageActionBusy, setPageActionBusy] = useState(false)
-  const [schemaText, setSchemaText] = useState<string | null>(null)
-  const [schemaRevision, setSchemaRevision] = useState<string | null>(null)
+  const [schemaDoc, setSchemaDoc] = useState<{ readonly text: string; readonly revision: string } | null>(null)
   const [schemaSaving, setSchemaSaving] = useState(false)
 
   /** Re-read the whole vault tree. */
@@ -612,16 +611,15 @@ export function WikiPage(props: WikiPageProps): ReactNode {
   const loadSchema = useCallback(async (): Promise<void> => {
     try {
       const doc = await schemaGet()
-      setSchemaText(doc.text)
-      setSchemaRevision(doc.revision)
+      setSchemaDoc({ text: doc.text, revision: doc.revision })
     } catch (error) {
       setFailure(t('loadFailed', { reason: reasonOf(error) }))
     }
   }, [schemaGet, t])
 
   useEffect(() => {
-    if (tab === 'health' && schemaText === null) void loadSchema()
-  }, [tab, schemaText, loadSchema])
+    if (tab === 'health' && schemaDoc === null) void loadSchema()
+  }, [tab, schemaDoc, loadSchema])
 
   const onConfirmRename = async (): Promise<void> => {
     /* v8 ignore next -- rename form renders only while a page is open and renameTarget is active. */
@@ -698,17 +696,13 @@ export function WikiPage(props: WikiPageProps): ReactNode {
   }
 
   const onSaveSchema = async (): Promise<void> => {
-    /* v8 ignore next -- schema save button renders only while schemaText is loaded. */
-    if (schemaText === null) return
+    /* v8 ignore next -- schema save button renders only while schemaDoc is loaded. */
+    if (schemaDoc === null) return
     setSchemaSaving(true)
     setFailure(null)
     try {
-      const saved = await schemaSave({
-        text: schemaText,
-        ...(schemaRevision === null ? {} : { expectedRevision: schemaRevision }),
-      })
-      setSchemaText(saved.text)
-      setSchemaRevision(saved.revision)
+      const saved = await schemaSave({ text: schemaDoc.text, expectedRevision: schemaDoc.revision })
+      setSchemaDoc({ text: saved.text, revision: saved.revision })
       notify(t('schemaSaved'), 'success')
     } catch (error) {
       if (error instanceof WikiRequestError && error.code === 'prism-wiki/revision-conflict') {
@@ -1545,13 +1539,17 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     </Button>
                   </div>
                   <p className={css.hint}>{t('schemaIntro')}</p>
-                  {schemaText !== null && (
+                  {schemaDoc !== null && (
                     <div className={css.editor}>
                       <textarea
                         className={css.textarea}
                         aria-label={t('schemaTitle')}
-                        value={schemaText}
-                        onChange={(event) => { setSchemaText(event.target.value) }}
+                        value={schemaDoc.text}
+                        onChange={(event) => {
+                          const text = event.target.value
+                          /* v8 ignore next -- textarea renders only while schemaDoc is loaded. */
+                          setSchemaDoc(current => (current === null ? null : { ...current, text }))
+                        }}
                       />
                       <div className={css.actions}>
                         <Button variant="primary" disabled={schemaSaving} onClick={() => { void onSaveSchema() }}>

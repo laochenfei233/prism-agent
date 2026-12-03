@@ -1055,6 +1055,9 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
           reasons: [
             { kind: 'rule', ruleId: 'ws-go', detail: 'ws-go' },
             { kind: 'title', detail: 'title matches "go"' },
+            { kind: 'alias', detail: 'alias matches "go"' },
+            { kind: 'slug', detail: 'path matches "alpha"' },
+            { kind: 'body', detail: 'short term "go" in body' },
             { kind: 'link', from: 'overview.md', detail: 'linked' },
             { kind: 'fts', detail: 'full-text match' },
           ],
@@ -1241,6 +1244,184 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
     await waitFor(() => {
       expect(wikiFace.reviewDispatch).toHaveBeenCalledWith({ kind: 'lint' })
     })
+  })
+
+  it('handles error, cancel, file-load, and empty/conflict paths across routes, sources, page actions, and schema', async () => {
+    const wikiFace = face({
+      routesGet: vi.fn(async () => { throw new Error('routes load boom') }),
+      route: vi.fn(async () => ({ hits: [], previewText: '', truncated: false })),
+      routesSave: vi.fn(async () => { throw new Error('routes save boom') }),
+      candidates: vi.fn(async () => { throw new Error('cands load boom') }),
+      sources: vi.fn(async () => ({ sources: [] })),
+      renamePage: vi.fn(async () => { throw new Error('rename boom') }),
+      deletePage: vi.fn(async () => { throw new Error('delete boom') }),
+      reviewDispatch: vi.fn(async () => { throw new Error('dispatch boom') }),
+      schemaGet: vi.fn(async () => { throw new Error('schema load boom') }),
+      schemaSave: vi.fn(async () => { throw new WikiRequestError('prism-wiki/revision-conflict', 'stale') }),
+    })
+    renderPage(wikiFace)
+    await openPage('Alpha')
+
+    // Page rename empty-path validation, failure, and cancel + toggle-close
+    fireEvent.click(screen.getByRole('button', { name: en.rename }))
+    fireEvent.click(screen.getByRole('button', { name: en.rename }))
+    fireEvent.click(screen.getByRole('button', { name: en.rename }))
+    fireEvent.change(screen.getByLabelText(en.renameTargetLabel), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: en.renameConfirm }))
+    expect((await screen.findByRole('alert')).textContent).toContain(en.invalidPath)
+    fireEvent.change(screen.getByLabelText(en.renameTargetLabel), { target: { value: 'concepts/fail.md' } })
+    fireEvent.click(screen.getByRole('button', { name: en.renameConfirm }))
+    expect((await screen.findByRole('alert')).textContent).toContain('rename boom')
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+
+    // Page ask blank no-op, failure, cancel, and toggle-close
+    fireEvent.click(screen.getByRole('button', { name: en.askAgent }))
+    fireEvent.click(screen.getByRole('button', { name: en.askAgent }))
+    fireEvent.click(screen.getByRole('button', { name: en.askAgent }))
+    fireEvent.click(screen.getByRole('button', { name: en.askAgentSubmit }))
+    fireEvent.change(screen.getByPlaceholderText(en.askAgentPlaceholder), { target: { value: 'Why?' } })
+    fireEvent.click(screen.getByRole('button', { name: en.askAgentSubmit }))
+    expect((await screen.findByRole('alert')).textContent).toContain('dispatch boom')
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+
+    // Page delete failure and cancel
+    fireEvent.click(screen.getByRole('button', { name: en.deletePage }))
+    fireEvent.click(screen.getByRole('button', { name: en.deleteConfirmButton }))
+    expect((await screen.findByRole('alert')).textContent).toContain('delete boom')
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+
+    // Routes tab: load failure, empty route result, non-Enter key, route failure, rule add cancel + save failure
+    fireEvent.click(screen.getByRole('tab', { name: en.tabRoutes }))
+    expect((await screen.findByRole('alert')).textContent).toContain('routes load boom')
+    const routesPanel = screen.getByRole('tabpanel')
+    fireEvent.keyDown(within(routesPanel).getByLabelText(en.routeQueryLabel), { key: 'a' })
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.routeRun }))
+    expect(await within(routesPanel).findByText(en.routeNone)).toBeTruthy()
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.rulesAdd }))
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.rulesSave }))
+    expect((await screen.findByRole('alert')).textContent).toContain('routes save boom')
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.cancel }))
+
+    // Sources tab: load failure, candidate/source form cancels, file upload
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSources }))
+    expect((await screen.findByRole('alert')).textContent).toContain('cands load boom')
+    const sourcesPanel = screen.getByRole('tabpanel')
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.candidateNewToggle }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.cancel }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceAddToggle }))
+    const fileInput = within(sourcesPanel).getByLabelText(en.rawSourceFileLabel)
+    const sampleFile = new File(['loaded from disk'], 'doc.md', { type: 'text/markdown' })
+    Object.defineProperty(sampleFile, 'text', { value: async () => 'loaded from disk' })
+    fireEvent.change(fileInput, { target: { files: [sampleFile] } })
+    await waitFor(() => {
+      expect((within(sourcesPanel).getByLabelText(en.rawSourcePathLabel) as HTMLInputElement).value).toBe('imports/doc.md')
+    })
+    // Loading another file when sourcePath is already filled keeps the typed path
+    fireEvent.change(fileInput, { target: { files: [sampleFile] } })
+    fireEvent.change(fileInput, { target: { files: [] } })
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.cancel }))
+
+    // Health & Schema tab: load failure, reload success, conflict save, generic save failure, lint dispatch failure
+    fireEvent.click(screen.getByRole('tab', { name: en.tabHealth }))
+    expect((await screen.findByRole('alert')).textContent).toContain('schema load boom')
+    const healthPanel = screen.getByRole('tabpanel')
+    fireEvent.click(within(healthPanel).getByRole('button', { name: en.lintDispatch }))
+    expect((await screen.findByRole('alert')).textContent).toContain('dispatch boom')
+
+    vi.mocked(wikiFace.schemaGet).mockResolvedValueOnce({ text: '# Loaded\n', revision: 'rev-s' })
+    fireEvent.click(within(healthPanel).getByRole('button', { name: en.schemaLoad }))
+    await within(healthPanel).findByLabelText(en.schemaTitle)
+    fireEvent.click(within(healthPanel).getByRole('button', { name: en.schemaSave }))
+    expect((await screen.findByRole('alert')).textContent).toContain(en.schemaConflict)
+
+    vi.mocked(wikiFace.schemaSave).mockRejectedValueOnce(new Error('disk full'))
+    fireEvent.click(within(healthPanel).getByRole('button', { name: en.schemaSave }))
+    expect((await screen.findByRole('alert')).textContent).toContain('disk full')
+  })
+
+  it('covers remaining error branches in Routes and Sources panels', async () => {
+    const wikiFace = face({
+      route: vi.fn(async () => { throw new Error('route rpc boom') }),
+      routesGet: vi.fn(async () => ({
+        rules: [{
+          id: 'r-summary', description: '', enabled: false, workspace: [], keywords: [], tags: [],
+          pages: ['overview.md'], mode: 'summary', priority: 0,
+        }, {
+          id: 'r-second', description: 'Second', enabled: true, workspace: [], keywords: [], tags: [],
+          pages: ['concepts/alpha.md'], mode: 'full', priority: 1,
+        }],
+        revision: 'rev-1',
+      })),
+      candidates: vi.fn(async () => ({
+        candidates: [{
+          id: 'cand_p', title: 'P', sourceKind: 'manual', sourceRef: null, workspace: null,
+          summary: 'S', createdAt: '2026-12-02T00:00:00Z', status: 'pending', reviewSessionId: null, note: null,
+        }, {
+          id: 'cand_r', title: 'R', sourceKind: 'manual', sourceRef: null, workspace: null,
+          summary: 'S', createdAt: '2026-12-02T00:00:00Z', status: 'rejected', reviewSessionId: null, note: 'no',
+        }],
+      })),
+      sources: vi.fn(async () => ({
+        sources: [{ path: 'notes/fail.md', integrated: false, pages: [] }],
+      })),
+      candidateAdd: vi.fn(async () => { throw new Error('cand add fail') }),
+      candidateDismiss: vi.fn(async () => { throw new Error('cand dismiss fail') }),
+      sourceAdd: vi.fn(async () => { throw new Error('src add fail') }),
+      source: vi.fn(async () => { throw new Error('src read fail') }),
+      reviewDispatch: vi.fn(async () => { throw new Error('rev dispatch fail') }),
+    })
+    renderPage(wikiFace)
+    await screen.findByRole('button', { name: /Alpha/u })
+
+    fireEvent.click(screen.getByRole('tab', { name: en.tabRoutes }))
+    const routesPanel = screen.getByRole('tabpanel')
+    expect(await within(routesPanel).findByText(en.ruleDisabled)).toBeTruthy()
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.ruleDisabled }))
+    await waitFor(() => { expect(wikiFace.routesSave).toHaveBeenCalled() })
+    fireEvent.click(within(routesPanel).getAllByRole('button', { name: en.edit })[0]!)
+    fireEvent.change(within(routesPanel).getByLabelText(en.ruleMode), { target: { value: 'summary' } })
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.rulesSave }))
+    await waitFor(() => { expect(wikiFace.routesSave).toHaveBeenCalledTimes(2) })
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.routeRun }))
+    expect((await screen.findByRole('alert')).textContent).toContain('route rpc boom')
+
+    // Also render a summary-mode route hit
+    vi.mocked(wikiFace.route).mockResolvedValueOnce({
+      hits: [{
+        path: 'concepts/alpha.md', title: 'Alpha', type: 'concept', status: 'current', updated: '2026-12-02',
+        tags: [], score: 35, mode: 'summary', excerpt: '', reasons: [{ kind: 'tag', detail: 'tag' }],
+        disputed: false, contradicts: [],
+      }],
+      previewText: '',
+      truncated: false,
+    })
+    fireEvent.click(within(routesPanel).getByRole('button', { name: en.routeRun }))
+    expect(await within(routesPanel).findByText(en.routeModeSummary)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('tab', { name: en.tabSources }))
+    const sourcesPanel = screen.getByRole('tabpanel')
+    expect(await within(sourcesPanel).findByText(en.candidateStatusRejected)).toBeTruthy()
+
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.candidateApprove }))
+    expect((await screen.findByRole('alert')).textContent).toContain('rev dispatch fail')
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.candidateDismiss }))
+    expect((await screen.findByRole('alert')).textContent).toContain('cand dismiss fail')
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.candidateNewToggle }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.candidateSubmit }))
+    expect((await screen.findByRole('alert')).textContent).toContain('cand add fail')
+
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceAddToggle }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceSubmit }))
+    expect((await screen.findByRole('alert')).textContent).toContain('src add fail')
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.tabPage }))
+    expect((await screen.findByRole('alert')).textContent).toContain('src read fail')
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceReview }))
+    expect((await screen.findByRole('alert')).textContent).toContain('rev dispatch fail')
+
+    // Truncated source preview in Sources panel
+    vi.mocked(wikiFace.source).mockResolvedValueOnce({ path: 'notes/fail.md', text: 'part', truncated: true })
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.tabPage }))
+    expect(await within(sourcesPanel).findByText(en.sourceTruncated)).toBeTruthy()
   })
 })
 

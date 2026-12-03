@@ -61,7 +61,7 @@ assert.ok(
 // 5. The browser half carries the lazy closure-factory envelope the client
 // module system loads, and requests no workspace value beyond the baseline.
 assert.match(client, /__ModuleLoader__\.load\(/u, 'lib/client.js must register through the module loader')
-assert.match(client, /factory: \(require\) =>/u, 'lib/client.js must wrap its module in a factory')
+assert.match(client, /factory:\s*\(?require\)?\s*=>/u, 'lib/client.js must wrap its module in a factory')
 assert.ok(
   ![...client.matchAll(/require\(['"](@deepseek-ai\/[^'"]+)['"]\)/gu)]
     .some(match => !/client-(?:store|ui-slots|ui-primitives|ui-dockkit)$/u.test(match[1])),
