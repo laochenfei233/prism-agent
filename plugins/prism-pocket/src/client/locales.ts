@@ -88,6 +88,8 @@ export type PocketLocaleKey =
   | 'bots.role.bound'
   | 'bots.role.unbound'
   | 'bots.role.remove'
+  | 'bots.role.add'
+  | 'bots.role.persona'
   | 'status.off'
   | 'status.starting'
   | 'status.online'
@@ -220,6 +222,8 @@ export const en: Record<PocketLocaleKey, string> = {
   'bots.role.bound': 'Bound session: {id}',
   'bots.role.unbound': 'Not claimed yet',
   'bots.role.remove': 'Remove role',
+  'bots.role.add': 'Add role',
+  'bots.role.persona': 'Persona — how this role behaves in its bound session',
   'status.off': 'Off',
   'status.starting': 'Connecting',
   'status.online': 'Online',
@@ -353,6 +357,8 @@ export const zh: Record<PocketLocaleKey, string> = {
   'bots.role.bound': '绑定会话:{id}',
   'bots.role.unbound': '尚未认领',
   'bots.role.remove': '删除角色',
+  'bots.role.add': '新建角色',
+  'bots.role.persona': '人设——该角色在绑定会话中的行为设定',
   'status.off': '未连接',
   'status.starting': '连接中',
   'status.online': '在线',

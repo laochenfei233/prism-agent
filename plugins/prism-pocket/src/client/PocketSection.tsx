@@ -477,6 +477,7 @@ function ChannelCard(props: {
   const { meta, view, t, copied, onCopy, act, publicOrigin } = props
   const [expanded, setExpanded] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
+  const [personas, setPersonas] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
@@ -517,6 +518,22 @@ function ChannelCard(props: {
         setValues({})
         setNote(t('bots.saved'))
       })
+      .catch((cause: unknown) => { setNote(cause instanceof Error ? cause.message : String(cause)) })
+      .finally(() => { setBusy(false) })
+  }
+
+  /** Save one role's persona draft; an unchanged draft is a no-op, empty clears. */
+  const savePersona = (role: BotRoleView): void => {
+    if (busy) return
+    const draft = (personas[role.id] ?? role.persona ?? '').trim()
+    if (draft === (role.persona ?? '').trim()) {
+      setNote(null)
+      return
+    }
+    setBusy(true)
+    setNote(null)
+    void act(meta.id, 'roleUpdate', { roleId: role.id, persona: draft })
+      .then(() => { setNote(t('bots.saved')) })
       .catch((cause: unknown) => { setNote(cause instanceof Error ? cause.message : String(cause)) })
       .finally(() => { setBusy(false) })
   }
@@ -568,13 +585,40 @@ function ChannelCard(props: {
                 <button type='button' className='prism-button prism-button-quiet' disabled={busy} onClick={() => { run('rotatePairing', { roleId: role.id }) }}>
                   {t('phone.pairing.rotate')}
                 </button>
+                <button
+                  type='button'
+                  className='prism-button prism-button-quiet'
+                  disabled={busy || view.roles.length <= 1}
+                  onClick={() => { run('roleRemove', { roleId: role.id }) }}
+                >
+                  {t('bots.role.remove')}
+                </button>
               </div>
               {role.sessionId !== undefined
                 ? <span className='prism-step-hint'>{t('bots.role.bound').replace('{id}', role.sessionId)}</span>
                 : <span className='prism-step-hint'>{t('bots.role.unbound')}</span>}
               <span className='prism-step-hint'>{t('phone.pairing.hint')}</span>
+              <label className='prism-field'>
+                <span className='prism-field-label'>{t('bots.role.persona')}</span>
+                <textarea
+                  className='prism-input'
+                  rows={3}
+                  value={personas[role.id] ?? role.persona ?? ''}
+                  onChange={(event) => { setPersonas(previous => ({ ...previous, [role.id]: event.target.value })) }}
+                />
+              </label>
+              <div className='prism-actions'>
+                <button type='button' className='prism-button prism-button-primary' disabled={busy} onClick={() => { savePersona(role) }}>
+                  {t('bots.save')}
+                </button>
+              </div>
             </div>
           ))}
+          <div className='prism-actions'>
+            <button type='button' className='prism-button prism-button-quiet' disabled={busy} onClick={() => { run('roleAdd') }}>
+              {t('bots.role.add')}
+            </button>
+          </div>
         </div>
       )}
       {expanded && (

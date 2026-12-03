@@ -36,6 +36,7 @@ import { BotConversations, operatorAuthorized, readBotHostServices } from './bot
 import { BotOutbox, assistantImageRefsOf, assistantTextOf } from './bots/outbox.ts'
 import { BotAskRelay } from './bots/asks.ts'
 import { mediaFromFile } from './bots/media.ts'
+import { installPersona } from './bots/persona.ts'
 import { InboundDedup } from './bots/shared/dedup.ts'
 import { connectorAccountsOf, trackConnectorStatus } from './bots/connectors.ts'
 import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, runBotAction, type BotRouteDeps } from './bots/routes.ts'
@@ -211,6 +212,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 /** Everything the bots wiring needs, resolved once at apply time. */
 function installBots(ctx: Context, runtime: PocketRuntime): void {
   const store = new BotStore(join(homeOf(ctx), 'pocket', 'bots.json'))
+  installPersona(ctx, store)
   const supervisor = new BotSupervisor({
     onInbound: (channel, message) => { void deliverInbound(channel, message) },
     onStatus: () => { /* the status lives on the supervisor; the routes read it there. */ },
