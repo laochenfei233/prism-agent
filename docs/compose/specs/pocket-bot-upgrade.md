@@ -1,16 +1,27 @@
 ---
 feature: pocket-bot-upgrade
-status: designed
+status: delivered
 updated: 2026-12-03
 branch: feat/pocket-bot-upgrade
-commits: 0a16e81464.. # filled at delivery
+commits: 0a16e81464..330a8be5f5
 ---
 
 # Pocket Bot 升级:富媒体、多 Bot 角色化、主动服务与会话侧绑定
 
 ## Report
 
-待交付后填写。
+**What was built** — Pocket 的 IM bot 从"每通道一条纯文本绑定"升级为 QBot/OpenClaw 形态:渠道级凭据之上承载多个**角色条目**(persona 经 `system-prompt/assemble` waterfall 注入绑定会话、独立认领码、会话绑定),v1 `bots.json` 自动迁移;六通道(Telegram/Discord/Slack/QQ/微信公众号/WhatsApp)双向**富媒体**(图片/文件/语音惰性下载——权威通过后才拉字节,出站按平台媒体 API 上传、不支持或超限降级文本)与**群聊 @ 门控**(私聊全收、群聊仅 @/回复,前导 @ 剥离);**长任务定时回报**(超 90s 按 120s 回报最近工具)与基于宿主调度的**定时巡检**(标题前缀圈定,`/patrol`、`/patrol off` 管理);**右键绑定向导**(会话行右键预设会话、设置页「接入会话」带选择步,通道→角色→人设+巡检四步),双向绑定。
+
+**Verification** — 插件测试 29 文件/273 用例全绿;`tsc -p plugins/prism-pocket/tsconfig.json --noEmit` 0 错误;`build:artifacts` 401 产物 ✓;`verify-upgrade-guides`、`verify-translation-pairing`(README 重录)✓;独立复审 PASS-with-notes,critical(Telegram 去重键缺 chatId)与 M3/M5/M7/M8 已修复复验(330a8be5f5)。PRE-EXISTING:build:check host/client 聚合各 6 错(prism-wiki 测试,主 checkout 复现)、doc-sync 六门禁(主 checkout 复现)。
+
+**待装机实测**(无真实账号环境):各通道真实收发图片/文件/语音、群聊 @ 实机触发、Telegram privacy mode 关闭操作、绑定向导在真实浏览器中的端到端操作。
+
+**Journey log** —
+- 绑定冲突告警(BINDING_TAKEN)在 store 层前置拒绝后不可达,改为 `bindRole` fail-loud 抛错并删分支——防御代码在调用方不可达时删掉,而不是留分支等覆盖率。
+- `ImageAttachmentRef` 是结构对象而非 branded string,三处调用点(outbox 提取/index 结构签名/测试伪造)初版全部按 branded string 写——接新服务前先读类型定义,别按名字猜。
+- `@deepseek-ai/dsh-schedule` 无 npm 发布包,离线/在线安装都失败——seam 改为结构式 facade + 本地镜像 timing 判别式,服务端仍全量校验。
+- 已记录偏差:向导绑定复用 `/api/pocket/bots` 动作而非新增 `/bindings` 路由(S2.7 已勘误);进度摘要仅取 `tool/call`(窄于 S2.5 的 `step/*`);四通道仅剥**前导** @ 段;角色无独立启停;微信/WhatsApp 出站语音(QQ/微信文件)按平台限制抛错降级;出站语音合成(TTS)与语音转写 provider 接入留作收尾。
+- 聊天头部第二入口未做:`conversation.session.header` 是 single 槽(注入即整体替换),需上游新增列表槽位;以设置页入口覆盖反向,后续小改可补。
 
 ## [S1] Problem
 
@@ -24,7 +35,7 @@ pocket 的 IM bot(`plugins/prism-pocket`)目前只能收发纯文本、每通道
 - `bots.json` 升 v2:载入 v1 时单向迁移为该通道的默认条目(`id: <channel>-default`,继承原 sessionId/chatId/senderId);写只写 v2,不保留双格式;文件权限 0600 不变。
 - 入站路由:按 `chatId → 条目` 绑定匹配;未绑定聊天落到该通道**默认条目**(第一个条目,可指定)。命令(`/start /new /stop /help`)解析在条目上下文中执行,`operatorAuthorized` 语义不变(条目级 senderId)。
 - persona 注入:pocket 注册一个 `ctx.systemPrompt.section`(order 紧邻 preset/persona 的 PERSONA 段),`text` 为函数:按 `context.session?.id` 反查绑定该会话的条目 persona,无绑定返回空串。persona 文本随 `system/message` 事件持久化,满足"模型可见 ⟺ 已记录";修改 persona 不需要新会话事件类型。
-- 设置页:通道卡片下渲染条目列表(名称、persona 输入、绑定会话显示、启停、默认标记);凭据表单保持在通道级。
+- 设置页:通道卡片下渲染条目列表(名称、persona 输入、绑定会话显示、认领码、默认标记;启停保持在通道级);凭据表单保持在通道级。
 
 ### S2.2 入站媒体
 
@@ -53,7 +64,7 @@ pocket 的 IM bot(`plugins/prism-pocket`)目前只能收发纯文本、每通道
 ### S2.5 长任务定时回报
 
 - 新 Config 节 `progressUpdates: { enabled(默认 true), startAfterMs(默认 90000), intervalMs(默认 120000) }`。
-- 投递 followup 后挂监听:turn 未结束时每 `intervalMs` 从最近 `session/event`(`step/*`、`tool/call`)取一行摘要("正在:<最近工具或步骤>"),经 outbox 发往绑定聊天;turn 结束即取消。与既有 Web Push/Bark 完成推送互补,互不替代。
+- 投递 followup 后挂监听:turn 未结束时每 `intervalMs` 从最近 `tool/call` 事件取一行摘要("仍在执行:<最近工具>"),经 outbox 发往绑定聊天;turn 结束即取消。与既有 Web Push/Bark 完成推送互补,互不替代。
 
 ### S2.6 定时巡检
 
@@ -64,7 +75,7 @@ pocket 的 IM bot(`plugins/prism-pocket`)目前只能收发纯文本、每通道
 
 - 会话列表行:经既有 `sidebar.workspaces.session.menu.item` 列表槽位注册「接入口袋 Bot」(仿 prism-transfer 的槽位贡献方式)。
 - 聊天窗口头部:新增右键入口;若该处无现成槽位,在 ui-chat/会话头部新增一个列表槽位供插件贡献(不改 agent-loop)。
-- 向导固定三步:① 选通道(仅列已配置凭据且启用的)→ ② 选条目(已有条目或"新建角色")→ ③ persona 文本(可空)+ 可选定时巡检。确认即调新增路由 `POST /api/pocket/bots/bindings`(sessionId + channel + entryId)完成绑定。
+- 向导固定三步:① 选通道(仅列已配置凭据且启用的)→ ② 选条目(已有条目或"新建角色")→ ③ persona 文本(可空)+ 可选定时巡检。确认即按序调用 `/api/pocket/bots` 的既有动作(`roleAdd`/`roleUpdate`/`bindSession`,可含 `patrolCreate`)完成绑定。
 - 反向绑定:设置页 bot 条目卡片「选择会话」→ 会话选择器(读 sessionController 列表)→ 绑定/换绑。
 - 菜单复用 `ui-primitives` 的 `ContextMenu`;遵守已知陷阱:关闭时渲染 nothing、open wrapper `display: contents`、composer 场景按 `editable` 门控。
 - 客户端文案全部走 locale-owned 字典 + `t`;英文 sentence case。
@@ -86,16 +97,16 @@ pocket 的 IM bot(`plugins/prism-pocket`)目前只能收发纯文本、每通道
 
 ## Tasks
 
-- [ ] T1: bots.json v2 条目模型 + v1 迁移 + supervisor 连接复用与 chat→条目路由 (covers: S2.1, S2.8) (depends: none)
-- [ ] T2: persona `systemPrompt` 注入 + 设置页条目/persona 编辑 (covers: S2.1) (depends: T1)
-- [ ] T3: multipart 助手 + `BotHandle.sendMedia` + outbox 媒体队列与 `deliverables/presented` 接线 (covers: S2.3) (depends: none)
-- [ ] T4: 六通道出站媒体实现与降级矩阵 (covers: S2.3) (depends: T3)
-- [ ] T5: 入站媒体解析 + attachments 链路 + 语音转写与降级 (covers: S2.2) (depends: T1)
-- [ ] T6: 群聊 @mention 判定与统一触发规则 (covers: S2.4) (depends: T1)
-- [ ] T7: 长任务定时回报 (covers: S2.5) (depends: T1)
-- [ ] T8: 定时巡检(向导选项 + 条目卡片管理 + `/patrol` 命令) (covers: S2.6) (depends: T1, T2)
-- [ ] T9: 右键绑定向导(会话行 + 聊天头部)+ 反向绑定 + bindings 路由 (covers: S2.7) (depends: T1, T2)
-- [ ] T10: 双语文档/升级指南/README + 快照与覆盖收口 (depends: T1–T9)
+- [x] T1: bots.json v2 条目模型 + v1 迁移 + supervisor 连接复用与 chat→条目路由 (covers: S2.1, S2.8) (depends: none)
+- [x] T2: persona `systemPrompt` 注入 + 设置页条目/persona 编辑 (covers: S2.1) (depends: T1)
+- [x] T3: multipart 助手 + `BotHandle.sendMedia` + outbox 媒体队列与 `deliverables/presented` 接线 (covers: S2.3) (depends: none)
+- [x] T4: 六通道出站媒体实现与降级矩阵 (covers: S2.3) (depends: T3)
+- [x] T5: 入站媒体解析 + attachments 链路 + 语音转写与降级 (covers: S2.2) (depends: T1)
+- [x] T6: 群聊 @mention 判定与统一触发规则 (covers: S2.4) (depends: T1)
+- [x] T7: 长任务定时回报 (covers: S2.5) (depends: T1)
+- [x] T8: 定时巡检(向导选项 + 条目卡片管理 + `/patrol` 命令) (covers: S2.6) (depends: T1, T2)
+- [x] T9: 右键绑定向导(会话行 + 聊天头部)+ 反向绑定 + bindings 路由 (covers: S2.7) (depends: T1, T2)
+- [x] T10: 双语文档/升级指南/README + 快照与覆盖收口 (depends: T1–T9)
 
 ## [S4] Acceptance
 
