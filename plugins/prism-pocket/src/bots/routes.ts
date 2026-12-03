@@ -15,8 +15,8 @@ import { BOT_CHANNELS, BOT_CHANNEL_KINDS, BOT_SECRET_FIELDS, botCallbackPath } f
 import type { BotStore } from './store.ts'
 import type { BotSupervisor } from './supervisor.ts'
 import { mergeBotConfig, readBotConfig, summarizeConfig } from './validate.ts'
-import { readWechatCallback, verifyWechatCallback, resolveWechatVerifyEcho } from './adapters/wechat.ts'
-import { readWhatsappMessages, resolveWhatsappVerifyChallenge, verifyWhatsappSignature } from './adapters/whatsapp.ts'
+import { readWechatCallback, toWechatInbound, fetchWechatAccessToken, verifyWechatCallback, resolveWechatVerifyEcho } from './adapters/wechat.ts'
+import { readWhatsappMessages, toWhatsappInbound, resolveWhatsappVerifyChallenge, verifyWhatsappSignature } from './adapters/whatsapp.ts'
 import type { ConnectorStatus } from './connectors.ts'
 import { PATROL_TIMING_KINDS, type PatrolLike, type PatrolTiming } from './patrol.ts'
 import type { BotInbound, WechatConfig, WhatsappConfig } from './types.ts'
@@ -66,7 +66,7 @@ export interface BotListView {
 export interface BotRouteDeps {
   readonly store: BotStore
   readonly supervisor: BotSupervisor
-  readonly deliverInbound: (channel: BotChannelId, message: Pick<BotInbound, 'chatId' | 'senderId' | 'messageId' | 'text'>) => Promise<void>
+  readonly deliverInbound: (channel: BotChannelId, message: BotInbound) => Promise<void>
   readonly warn: (detail: string) => void
   /** The connector channels' current account status; absent without the connector registry. */
   readonly connectorStatus?: () => readonly ConnectorStatus[]
@@ -359,8 +359,14 @@ export function registerBotCallbackRoutes(
     if (!signatureMatches || !timestampFresh(timestamp)) return { status: 403, body: 'signature mismatch' }
     if (!encryptedMode) return { status: 200, body: 'success' }
     const message = readWechatCallback(config, body)
-    if (message?.content !== undefined && message.content.trim().length > 0) {
-      await deps.deliverInbound('wechat', { chatId: message.from, senderId: message.from, messageId: message.msgId ?? '', text: message.content.trim() })
+    if (message !== undefined) {
+      // Media bytes download lazily through a fresh token inside resolve(),
+      // so the callback answers fast and strangers never trigger downloads.
+      const inbound = toWechatInbound(message, async () => {
+        const minted = await fetchWechatAccessToken({ appId: config.appId, appSecret: config.appSecret })
+        return minted.token
+      })
+      if (inbound !== undefined) await deps.deliverInbound('wechat', inbound)
     }
     return { status: 200, body: 'success' }
   })
@@ -378,8 +384,10 @@ export function registerBotCallbackRoutes(
       return { status: 403, body: 'signature mismatch' }
     }
     try {
-      for (const message of readWhatsappMessages(JSON.parse(body))) {
-        await deps.deliverInbound('whatsapp', { chatId: message.from, senderId: message.from, messageId: message.id, text: message.text })
+      // Group messages admit only when the bot's number is among the mentions
+      // (fail-closed without any identity hint), with the @ segment stripped.
+      for (const message of readWhatsappMessages(JSON.parse(body), { phoneNumberId: config.phoneNumberId })) {
+        await deps.deliverInbound('whatsapp', toWhatsappInbound(message, config.accessToken))
       }
     } catch (cause: unknown) {
       // A body that fails to parse is answered 200 so Meta stops retrying; the detail is logged.
