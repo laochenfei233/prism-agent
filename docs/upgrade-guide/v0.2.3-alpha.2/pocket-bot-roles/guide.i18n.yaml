@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.2/pocket-bot-roles/guide.md
+/:
+  en: e7f6b411da2d459e
+  zh: 4fabecda69b5a2a5
+/pocket-bots-pair-per-role-and-the-bots-api-gains-roles:
+  en: dce2acabf081255d
+  zh: 93bf785e5ffb40c2
+/pocket-bots-pair-per-role-and-the-bots-api-gains-roles/change:
+  en: de8dfd0f1082a050
+  zh: 6d5d2809334196cc
+/pocket-bots-pair-per-role-and-the-bots-api-gains-roles/migration:
+  en: 45df0fbfb22c5246
+  zh: 8b9739b388333b7b
