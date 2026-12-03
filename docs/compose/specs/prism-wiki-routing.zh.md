@@ -1,10 +1,10 @@
 ---
 feature: prism-wiki-routing
-status: in-progress
-updated: 2026-12-02
+status: delivered
+updated: 2026-12-03
 branch: feat/prism-wiki-routing
 worktree: .worktrees/prism-wiki-routing
-commits: pending
+commits: 9c633368be..ae1d486437
 ---
 
 # Prism Wiki 知识路由、Agent 运行时自动注入与评审入库闭环
@@ -13,7 +13,24 @@ commits: pending
 
 ## Report
 
-待实现。
+**已构建内容** — 对 `@prism/prism-wiki` 完成全栈增强，覆盖 Vault 核心、Agent 运行时接入、`/wiki` 运维命令、宿主 Fetch API 与 Web 知识库页面，让沉淀下来的 wiki 页面在后续 Agent 运行时真正被自动运用，并在用户显式批准下通过独立评审 Agent 编译回流。`VaultFiles` 新增 `<vaultRoot>/routes.yml` 声明式路由表、`AGENTS.md` 乐观修订读写、页面删除以及页面重命名/移动（自动保留旧别名并改写所有引用页的 `[[wikilinks]]` 与 `contradicts`）。确定性零 LLM 调用的四信号知识路由器（`src/router.ts`）融合 `routes.yml` 规则、结构化元数据与短词（<3 字符）词边界匹配、FTS5 BM25 命中及一跳 `[[wikilinks]]` 邻居，按严格字符预算输出渐进披露的 `<prism-wiki-context>`；`WikiVaultService.search()` 同步复用短词回退。
+
+在 `agent/pre-step` 中，`WikiVaultService` 仅在真实用户消息（`source.kind === 'user'`）进入步骤时于尾部追加单条缓存安全消息，合并每会话一次的 `<prism-wiki-schema>` 与路由命中的 `<prism-wiki-context>`，由已提交的 `prismWiki` `sessionProjections` 折叠去重（在 `compaction/summary` 后重置，无投影服务时回退到进程内记录）。在 `agent/turn-stopping` 中，未直接写库的实质性回合以零 LLM 调用的方式登记为 `<vaultRoot>/.wiki/candidates.json` 中的 `pending` 候选；经用户显式批准（`/wiki review` 或 `POST /api/prism-wiki/review-dispatch`）后，原子占坑候选并经 `ctx.agents.create` 启动独立评审编译 Agent（失败自动回滚）。新增 13 条 `/api/prism-wiki/*` 路由支撑五标签 Web 知识库页面（`页面`、`路由`工作台含可折叠注入预览与规则编辑器、`来源与评审`、`搜索`、`健康与规范`），并将最新 `0.2.3-alpha.2` 构建产物同步镜像至 `plugins/prism-wiki`。
+
+**验证** —
+- `npx vitest run packages/prism/prism-wiki --coverage --coverage.include="packages/prism/prism-wiki/src/**"`: PASS（11 个测试文件、328 条测试，全部 13 个可执行 `src/` 文件 100/100/100/100 覆盖率）。
+- `pnpm run typecheck`: PASS（全仓 5 个编译面退出码 0）；`npx tsc -b packages/prism/prism-wiki/tsconfig.host.json packages/prism/prism-wiki/tsconfig.client.json`: PASS（0 错误）。
+- `cd packages/prism/prism-wiki && npx tsdown --env.DSH_BUILD_FACE host && npx tsdown --env.DSH_BUILD_FACE client && node scripts/smoke.mjs`: PASS（`prism-wiki smoke: ok`，host 149.53 kB、client 108.91 kB）。
+- `npx oxlint packages/prism/prism-wiki/src`: PASS（18 个文件 0 警告 0 错误）。
+- `npx tsx scripts/verify-client-ui-i18n.ts`: PASS（`prism-wiki` 零违规）；`verify-export-jsdoc`、`verify-package-dependencies`、`verify-doc-budgets`、`verify-translation-pairing`（3 组配对一致）全过。
+- 针对 `9c633368be..ae1d486437` 的独立评审与复审：**Approve（通过）**（初审发现的 7 项严重问题全部修复并复验通过）。
+
+**历程记录** —
+1. ASCII 短词若直接子串匹配会让 `in` 误中 `routing`，改为 ASCII 词边界匹配 + 中文子串匹配后误命中消除且一跳链接扩展恢复准确。
+2. 独立评审抓出 `latestHumanPromptText` 会选中 `agent-loop` 尾部追加的 `runtime-context` 且空步也会触发工作区注入，改为严格过滤 `source.kind === 'user'` 后一并根除。
+3. `formatRouteFrame` 用精确包装开销替代固定 80 字符估算，保证 `previewText.length <= maxChars` 严格成立且零命中预算下不输出空 `<prism-wiki-context paths="">` 包装。
+4. `dispatchReview` 改为先串行 `markDispatched` 占坑再 `ctx.agents.create`、失败时 `revertDispatch` 回滚，堵住并发双击的 TOCTOU 重复拉起竞态。
+5. `tsdown` 0.22 会把 `factory: (require) =>` 压缩成 `factory:require=>`，同步放宽 `scripts/smoke.mjs` 正则以兼容压缩产物。
 
 ## [S1] Problem
 
@@ -129,23 +146,23 @@ commits: pending
 
 ## Tasks
 
-- [ ] T1: 共享类型与 Vault 核心扩展（`routes.yml` 解析/序列化、`deletePage`、`renamePage` 含 wikilink 改写、`readSchemaWithRevision`/`writeSchema`）与单元测试 (covers: S2.1; depends: none)
-- [ ] T2: 确定性多信号知识路由器（`src/router.ts`）与 `WikiVaultService.search()` 短词回退 + 单元测试 (covers: S2.2; depends: T1)
-- [ ] T3: 评审候选存储（`src/candidates.ts`）与 `WikiVaultService` 运行时接线（`sessionProjections` 去重、`agent/pre-step` 渐进披露自动注入、`agent/turn-stopping` 零 LLM 候选捕获、`dispatchReview` 评审 Agent 启动）+ `cordis.patch.yml` 默认值 + 单元测试 (covers: S2.3, S2.4; depends: T1, T2)
-- [ ] T4: 工具回合写入追踪（`src/tools.ts`）与 `/wiki` 新子命令（`route`、`candidates`、`review`、`delete`、`rename`）+ 单元测试 (covers: S2.5; depends: T3)
-- [ ] T5: 宿主 Fetch 路由（`src/web-contract.ts`、`src/web.ts`）覆盖路由测试、路由表读写、来源列表与新增、候选管理、评审派发、页面删改重命名与 `AGENTS.md` 编辑 + 路由与真实 Loader 组合测试 (covers: S2.6; depends: T3)
-- [ ] T6: Web 知识库页面升级（`src/client/api.ts`、`locales.ts`、`WikiPage.tsx`、`WikiPage.module.css`、`index.tsx`）：路由工作台、来源与待审队列、页面删改重命名与问答派发、规范编辑器 + 客户端组件测试 (covers: S2.7; depends: T5)
-- [ ] T7: `packages/prism/prism-wiki/src` 100% 逐文件覆盖率清零、双面构建与烟测、镜像同步到 `plugins/prism-wiki`、更新双语 README 与配对记录 (covers: S2.8; depends: T4, T6)
+- [x] T1: 共享类型与 Vault 核心扩展（`routes.yml` 解析/序列化、`deletePage`、`renamePage` 含 wikilink 改写、`readSchemaWithRevision`/`writeSchema`）与单元测试 (covers: S2.1; depends: none)
+- [x] T2: 确定性多信号知识路由器（`src/router.ts`）与 `WikiVaultService.search()` 短词回退 + 单元测试 (covers: S2.2; depends: T1)
+- [x] T3: 评审候选存储（`src/candidates.ts`）与 `WikiVaultService` 运行时接线（`sessionProjections` 去重、`agent/pre-step` 渐进披露自动注入、`agent/turn-stopping` 零 LLM 候选捕获、`dispatchReview` 评审 Agent 启动）+ `cordis.patch.yml` 默认值 + 单元测试 (covers: S2.3, S2.4; depends: T1, T2)
+- [x] T4: 工具回合写入追踪（`src/tools.ts`）与 `/wiki` 新子命令（`route`、`candidates`、`review`、`delete`、`rename`）+ 单元测试 (covers: S2.5; depends: T3)
+- [x] T5: 宿主 Fetch 路由（`src/web-contract.ts`、`src/web.ts`）覆盖路由测试、路由表读写、来源列表与新增、候选管理、评审派发、页面删改重命名与 `AGENTS.md` 编辑 + 路由与真实 Loader 组合测试 (covers: S2.6; depends: T3)
+- [x] T6: Web 知识库页面升级（`src/client/api.ts`、`locales.ts`、`WikiPage.tsx`、`WikiPage.module.css`、`index.tsx`）：路由工作台、来源与待审队列、页面删改重命名与问答派发、规范编辑器 + 客户端组件测试 (covers: S2.7; depends: T5)
+- [x] T7: `packages/prism/prism-wiki/src` 100% 逐文件覆盖率清零、双面构建与烟测、镜像同步到 `plugins/prism-wiki`、更新双语 README 与配对记录 (covers: S2.8; depends: T4, T6)
 
 ## [S4] Acceptance
 
-- [ ] `routes.yml` 规则支持解析、校验、序列化与乐观 `expectedRevision` 保存；损坏的 `routes.yml` 在显式读写时报错，但绝不导致 Agent 回合崩溃。
-- [ ] 知识路由器融合声明式规则、元数据精确/词元匹配（含少于 3 字符的短词）、FTS5 命中与一跳 `[[wikilinks]]`，默认排除 `superseded` 页面（除非规则显式点名），标注 `disputed`/`contradicts` 页面，并在 `autoRouteMaxChars` 预算内输出渐进披露上下文。
-- [ ] `agent/pre-step` 在路由命中时于尾部追加单条缓存安全的 `<prism-wiki-context>` 消息，经 `sessionProjections`（及无投影时的进程内回退）跨步骤/恢复去重，并保持 `DEFAULT_PROTOCOL` 字节跨请求不变。
-- [ ] `agent/turn-stopping` 将符合条件的实质性回合登记为 `pending` 候选，零 LLM 调用且不改写 `wiki/`/`raw/`，跳过本回合已写库或本身为评审会话的对话，并执行 `maxPendingCandidates` 上限。
-- [ ] 用户批准触发的 `dispatchReview` 拉起独立评审编译 Agent 会话，将候选标记为 `dispatched` 并记录 `reviewSessionId`；缺失 `ctx.agents` 时返回 `PRISM_WIKI_AGENTS_UNAVAILABLE`。
-- [ ] `deletePage`、`renamePage`（同步改写所有引用页的 `[[wikilinks]]` 与 `contradicts`）和 `writeSchema` 均校验乐观修订号，并保持 `index.md` 与 `log.md` 一致。
-- [ ] `/wiki` 支持 `route`、`candidates`、`review`、`delete`、`rename` 子命令，且保持五个模型工具上限不变。
-- [ ] 全部新增 `/api/prism-wiki/*` 宿主 Fetch 路由校验请求体、返回 `WikiResponse` 信封，并通过真实 Loader 组合测试。
-- [ ] Web 知识库页面提供页面（含重命名/删除/提问）、路由（实时测试台 + 规则编辑）、来源与评审（待审批准/忽略 + `raw/` 列表/新增/评审）、检索、健康与规范（巡检修复派发 + `AGENTS.md` 编辑），且零硬编码文案（`verify-client-ui-i18n` 通过）。
-- [ ] `packages/prism/prism-wiki` 通过 `vitest` 且达到 100% 逐文件覆盖率，host/client 双面 `tsc -b`、`oxlint`、`node scripts/smoke.mjs` 与双语配对门禁全过，`plugins/prism-wiki` 已同步最新构建产物。
+- [x] `routes.yml` 规则支持解析、校验、序列化与乐观 `expectedRevision` 保存；损坏的 `routes.yml` 在显式读写时报错，但绝不导致 Agent 回合崩溃。
+- [x] 知识路由器融合声明式规则、元数据精确/词元匹配（含少于 3 字符的短词）、FTS5 命中与一跳 `[[wikilinks]]`，默认排除 `superseded` 页面（除非规则显式点名），标注 `disputed`/`contradicts` 页面，并在 `autoRouteMaxChars` 预算内输出渐进披露上下文。
+- [x] `agent/pre-step` 在路由命中时于尾部追加单条缓存安全的 `<prism-wiki-context>` 消息，经 `sessionProjections`（及无投影时的进程内回退）跨步骤/恢复去重，并保持 `DEFAULT_PROTOCOL` 字节跨请求不变。
+- [x] `agent/turn-stopping` 将符合条件的实质性回合登记为 `pending` 候选，零 LLM 调用且不改写 `wiki/`/`raw/`，跳过本回合已写库或本身为评审会话的对话，并执行 `maxPendingCandidates` 上限。
+- [x] 用户批准触发的 `dispatchReview` 拉起独立评审编译 Agent 会话，将候选标记为 `dispatched` 并记录 `reviewSessionId`；缺失 `ctx.agents` 时返回 `PRISM_WIKI_AGENTS_UNAVAILABLE`。
+- [x] `deletePage`、`renamePage`（同步改写所有引用页的 `[[wikilinks]]` 与 `contradicts`）和 `writeSchema` 均校验乐观修订号，并保持 `index.md` 与 `log.md` 一致。
+- [x] `/wiki` 支持 `route`、`candidates`、`review`、`delete`、`rename` 子命令，且保持五个模型工具上限不变。
+- [x] 全部新增 `/api/prism-wiki/*` 宿主 Fetch 路由校验请求体、返回 `WikiResponse` 信封，并通过真实 Loader 组合测试。
+- [x] Web 知识库页面提供页面（含重命名/删除/提问）、路由（实时测试台 + 规则编辑）、来源与评审（待审批准/忽略 + `raw/` 列表/新增/评审）、检索、健康与规范（巡检修复派发 + `AGENTS.md` 编辑），且零硬编码文案（`verify-client-ui-i18n` 通过）。
+- [x] `packages/prism/prism-wiki` 通过 `vitest` 且达到 100% 逐文件覆盖率，host/client 双面 `tsc -b`、`oxlint`、`node scripts/smoke.mjs` 与双语配对门禁全过，`plugins/prism-wiki` 已同步最新构建产物。

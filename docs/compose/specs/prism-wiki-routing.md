@@ -1,10 +1,10 @@
 ---
 feature: prism-wiki-routing
-status: in-progress
-updated: 2026-12-02
+status: delivered
+updated: 2026-12-03
 branch: feat/prism-wiki-routing
 worktree: .worktrees/prism-wiki-routing
-commits: pending
+commits: 9c633368be..ae1d486437
 ---
 
 # Prism Wiki Knowledge Routing, Agent Runtime Injection, and Review-Compiler Loop
@@ -13,7 +13,24 @@ English | [中文](prism-wiki-routing.zh.md)
 
 ## Report
 
-Pending implementation.
+**What was built** — Extended `@prism/prism-wiki` across the vault core, runtime agent integration, `/wiki` commands, Host Fetch API, and Web Knowledge page so accumulated wiki pages are actively routed into agent runs and compiled back under explicit human approval. `VaultFiles` now supports declarative `<vaultRoot>/routes.yml` rules, optimistic-revision `AGENTS.md` schema editing, page deletion, and page rename/move with automatic `[[wikilinks]]` and `contradicts` rewriting across referrers. A deterministic, zero-LLM-call four-signal Knowledge Router (`src/router.ts`) fuses `routes.yml` rules, structured metadata and short-token (<3 char) word-boundary matching, FTS5 BM25 hits, and 1-hop `[[wikilinks]]` neighbors into a strictly budget-bounded progressive-disclosure `<prism-wiki-context>` frame; `WikiVaultService.search()` shares the short-token fallback.
+
+On `agent/pre-step`, `WikiVaultService` injects a single cache-safe tail message containing any owed `<prism-wiki-schema>` and matched `<prism-wiki-context>` when a human prompt (`source.kind === 'user'`) enters the step, deduplicated via the committed `prismWiki` `sessionProjections` fold (resetting on `compaction/summary`, with in-memory fallback when projections are absent). On `agent/turn-stopping`, substantive turns that did not write to the wiki queue as `pending` candidates in `<vaultRoot>/.wiki/candidates.json` without calling any LLM; explicit operator approval (`/wiki review` or `POST /api/prism-wiki/review-dispatch`) atomically claims the candidate and launches an independent Review-Compiler Agent session via `ctx.agents.create`. Thirteen new `POST` routes under `/api/prism-wiki/*` power an upgraded five-tab Web Knowledge UI (`Page`, `Routes` workbench with collapsible injection preview and `routes.yml` editor, `Sources & review`, `Search`, and `Health & schema`), and the freshly built `0.2.3-alpha.2` artifacts are mirrored into `plugins/prism-wiki`.
+
+**Verification** —
+- `npx vitest run packages/prism/prism-wiki --coverage --coverage.include="packages/prism/prism-wiki/src/**"`: PASS (11 test files, 328 tests, 100/100/100/100 per-file coverage across all 13 executable `src/` files).
+- `pnpm run typecheck`: PASS (exit 0 across all 5 repository faces); `npx tsc -b packages/prism/prism-wiki/tsconfig.host.json packages/prism/prism-wiki/tsconfig.client.json`: PASS (0 errors).
+- `cd packages/prism/prism-wiki && npx tsdown --env.DSH_BUILD_FACE host && npx tsdown --env.DSH_BUILD_FACE client && node scripts/smoke.mjs`: PASS (`prism-wiki smoke: ok`, host 149.53 kB, client 108.91 kB).
+- `npx oxlint packages/prism/prism-wiki/src`: PASS (0 warnings, 0 errors across 18 files).
+- `npx tsx scripts/verify-client-ui-i18n.ts`: PASS (0 findings in `prism-wiki`); `npx tsx scripts/verify-export-jsdoc.ts`: PASS; `npx tsx scripts/verify-package-dependencies.ts`: PASS (exit 0); `npx tsx scripts/verify-doc-budgets.ts`: PASS; `npx tsx scripts/verify-translation-pairing.ts`: PASS (3 named pairs consistent).
+- Independent code review + re-review on `9c633368be..ae1d486437`: **Approve** (all 7 critical findings fixed and verified).
+
+**Journey log** —
+1. Short ASCII tokens using plain substring matching caused `"in"` to match `"routing"`; switching ASCII token matching to alphanumeric word boundaries while keeping substring matching for CJK eliminated false hits and restored clean 1-hop wikilink expansion.
+2. Independent review caught `latestHumanPromptText` selecting `agent-loop`'s trailing `runtime-context` message instead of the human `source.kind === 'user'` message, plus empty-step workspace-only injection; filtering strictly on `source.kind === 'user'` resolved both.
+3. Exact wrapper overhead accounting in `formatRouteFrame` replaced a fixed 80-char estimate so `previewText.length <= maxChars` holds strictly and zero-fit budgets emit an empty string rather than an empty `<prism-wiki-context paths="">` wrapper.
+4. Claiming pending candidates via serialized `markDispatched` before `ctx.agents.create` with `revertDispatch` rollback closed a concurrent double-dispatch TOCTOU race.
+5. `tsdown` 0.22 minifies `factory: (require) =>` to `factory:require=>`, requiring `scripts/smoke.mjs` to accept optional whitespace/parentheses around `require`.
 
 ## [S1] Problem
 
@@ -129,23 +146,23 @@ All product copy lives in `src/client/locales.ts` (`en` and `zh`); no hardcoded 
 
 ## Tasks
 
-- [ ] T1: Shared types and Vault core extensions (`routes.yml` parser/serializer, `deletePage`, `renamePage` with wikilink rewrite, `readSchemaWithRevision`/`writeSchema`) + unit tests (covers: S2.1; depends: none)
-- [ ] T2: Deterministic multi-signal Knowledge Router (`src/router.ts`) + short-token search fallback in `WikiVaultService.search()` + unit tests (covers: S2.2; depends: T1)
-- [ ] T3: Review candidate store (`src/candidates.ts`) + `WikiVaultService` runtime integration (`sessionProjections` dedupe, `agent/pre-step` progressive-disclosure auto-injection, `agent/turn-stopping` zero-LLM candidate capture, `dispatchReview` agent launcher) + config defaults in `cordis.patch.yml` + unit tests (covers: S2.3, S2.4; depends: T1, T2)
-- [ ] T4: Tools turn-write tracking (`src/tools.ts`) and `/wiki` new subcommands (`route`, `candidates`, `review`, `delete`, `rename`) + unit tests (covers: S2.5; depends: T3)
-- [ ] T5: Host Fetch routes (`src/web-contract.ts`, `src/web.ts`) for routing, `routes.yml`, sources, candidates, review dispatch, delete/rename, and `AGENTS.md` editing + route and real-Loader composition tests (covers: S2.6; depends: T3)
-- [ ] T6: Web Knowledge Page upgrade (`src/client/api.ts`, `locales.ts`, `WikiPage.tsx`, `WikiPage.module.css`, `index.tsx`) with Routes Workbench, Sources & Review queue, Page rename/delete/handoff, and Schema editor + client component tests (covers: S2.7; depends: T5)
-- [ ] T7: 100% per-file coverage audit on `packages/prism/prism-wiki/src`, build host/client artifacts, smoke test, mirror to `plugins/prism-wiki`, update bilingual READMEs and pairing records (covers: S2.8; depends: T4, T6)
+- [x] T1: Shared types and Vault core extensions (`routes.yml` parser/serializer, `deletePage`, `renamePage` with wikilink rewrite, `readSchemaWithRevision`/`writeSchema`) + unit tests (covers: S2.1; depends: none)
+- [x] T2: Deterministic multi-signal Knowledge Router (`src/router.ts`) + short-token search fallback in `WikiVaultService.search()` + unit tests (covers: S2.2; depends: T1)
+- [x] T3: Review candidate store (`src/candidates.ts`) + `WikiVaultService` runtime integration (`sessionProjections` dedupe, `agent/pre-step` progressive-disclosure auto-injection, `agent/turn-stopping` zero-LLM candidate capture, `dispatchReview` agent launcher) + config defaults in `cordis.patch.yml` + unit tests (covers: S2.3, S2.4; depends: T1, T2)
+- [x] T4: Tools turn-write tracking (`src/tools.ts`) and `/wiki` new subcommands (`route`, `candidates`, `review`, `delete`, `rename`) + unit tests (covers: S2.5; depends: T3)
+- [x] T5: Host Fetch routes (`src/web-contract.ts`, `src/web.ts`) for routing, `routes.yml`, sources, candidates, review dispatch, delete/rename, and `AGENTS.md` editing + route and real-Loader composition tests (covers: S2.6; depends: T3)
+- [x] T6: Web Knowledge Page upgrade (`src/client/api.ts`, `locales.ts`, `WikiPage.tsx`, `WikiPage.module.css`, `index.tsx`) with Routes Workbench, Sources & Review queue, Page rename/delete/handoff, and Schema editor + client component tests (covers: S2.7; depends: T5)
+- [x] T7: 100% per-file coverage audit on `packages/prism/prism-wiki/src`, build host/client artifacts, smoke test, mirror to `plugins/prism-wiki`, update bilingual READMEs and pairing records (covers: S2.8; depends: T4, T6)
 
 ## [S4] Acceptance
 
-- [ ] `routes.yml` rules parse, validate, serialize, and persist with optimistic `expectedRevision` checks; malformed `routes.yml` is rejected on explicit access without crashing agent turns.
-- [ ] Knowledge Router combines declarative rules, metadata exact/token matches (including <3-char short terms), FTS5 hits, and 1-hop `[[wikilinks]]`, excludes `superseded` pages unless rule-pinned, flags `disputed`/`contradicts` pages, and formats progressive-disclosure output within `autoRouteMaxChars`.
-- [ ] `agent/pre-step` injects a single cache-safe tail `<prism-wiki-context>` message when routes match, deduplicates across steps/resumes via `sessionProjections` (with in-memory fallback), and leaves `DEFAULT_PROTOCOL` byte-stable across requests.
-- [ ] `agent/turn-stopping` records eligible substantive turns as `pending` candidates without calling any LLM or modifying `wiki/`/`raw/`, skips turns that already ran `wiki_write` or are wiki-review sessions, and enforces `maxPendingCandidates`.
-- [ ] User-approved `dispatchReview` launches an independent Agent session with structured review-then-compile instructions, marks candidates `dispatched` with `reviewSessionId`, and fails cleanly with `PRISM_WIKI_AGENTS_UNAVAILABLE` when `ctx.agents` is absent.
-- [ ] `deletePage`, `renamePage` (rewriting incoming `[[wikilinks]]` and `contradicts` across referencing pages), and `writeSchema` enforce optimistic revisions and keep `index.md` and `log.md` consistent.
-- [ ] `/wiki` answers `route`, `candidates`, `review`, `delete`, and `rename` subcommands, and the five-tool cap is preserved.
-- [ ] All new `/api/prism-wiki/*` Host Fetch routes validate bodies, return `WikiResponse` envelopes, and pass real Loader composition tests.
-- [ ] Web Knowledge page provides `Page` (with rename/delete/ask), `Routes` (live tester + rules editor), `Sources & Review` (candidates approval/dismissal + raw source list/add/review), `Search`, and `Health & Schema` (lint dispatch + `AGENTS.md` editor), with zero hardcoded copy (`verify-client-ui-i18n` passes).
-- [ ] `packages/prism/prism-wiki` passes `vitest` with 100% per-file coverage, `tsc -b` on host and client faces, `oxlint`, `node scripts/smoke.mjs`, bilingual pairing checks, and `plugins/prism-wiki` mirrors the freshly built artifacts.
+- [x] `routes.yml` rules parse, validate, serialize, and persist with optimistic `expectedRevision` checks; malformed `routes.yml` is rejected on explicit access without crashing agent turns.
+- [x] Knowledge Router combines declarative rules, metadata exact/token matches (including <3-char short terms), FTS5 hits, and 1-hop `[[wikilinks]]`, excludes `superseded` pages unless rule-pinned, flags `disputed`/`contradicts` pages, and formats progressive-disclosure output within `autoRouteMaxChars`.
+- [x] `agent/pre-step` injects a single cache-safe tail `<prism-wiki-context>` message when routes match, deduplicates across steps/resumes via `sessionProjections` (with in-memory fallback), and leaves `DEFAULT_PROTOCOL` byte-stable across requests.
+- [x] `agent/turn-stopping` records eligible substantive turns as `pending` candidates without calling any LLM or modifying `wiki/`/`raw/`, skips turns that already ran `wiki_write` or are wiki-review sessions, and enforces `maxPendingCandidates`.
+- [x] User-approved `dispatchReview` launches an independent Agent session with structured review-then-compile instructions, marks candidates `dispatched` with `reviewSessionId`, and fails cleanly with `PRISM_WIKI_AGENTS_UNAVAILABLE` when `ctx.agents` is absent.
+- [x] `deletePage`, `renamePage` (rewriting incoming `[[wikilinks]]` and `contradicts` across referencing pages), and `writeSchema` enforce optimistic revisions and keep `index.md` and `log.md` consistent.
+- [x] `/wiki` answers `route`, `candidates`, `review`, `delete`, and `rename` subcommands, and the five-tool cap is preserved.
+- [x] All new `/api/prism-wiki/*` Host Fetch routes validate bodies, return `WikiResponse` envelopes, and pass real Loader composition tests.
+- [x] Web Knowledge page provides `Page` (with rename/delete/ask), `Routes` (live tester + rules editor), `Sources & Review` (candidates approval/dismissal + raw source list/add/review), `Search`, and `Health & Schema` (lint dispatch + `AGENTS.md` editor), with zero hardcoded copy (`verify-client-ui-i18n` passes).
+- [x] `packages/prism/prism-wiki` passes `vitest` with 100% per-file coverage, `tsc -b` on host and client faces, `oxlint`, `node scripts/smoke.mjs`, bilingual pairing checks, and `plugins/prism-wiki` mirrors the freshly built artifacts.

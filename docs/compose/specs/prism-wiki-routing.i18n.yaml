@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/prism-wiki-routing.md
 /:
-  en: 0efcaeca385d9ae2
-  zh: 0efcaeca385d9ae2
+  en: a01a965d2b57747a
+  zh: a01a965d2b57747a
 /prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop:
   en: 3cddff1e3260eff4
   zh: e31871287f451b74
 /prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/report:
-  en: ba51acd4b5fb322c
-  zh: 77714e3ca4bff0a3
+  en: 7ecf60ab0162a722
+  zh: 77210ea14aa14d30
 /prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s1-problem:
   en: f76940867602015a
   zh: 80fd3187061b94e9
@@ -45,8 +45,8 @@
   en: 74feefd6a0f53ff4
   zh: 7cd5b1bcd42476c2
 /prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/tasks:
-  en: e3a9884360586725
-  zh: d77bceec62e68315
+  en: c5b4994ff4f97484
+  zh: 71482a9a9434c3ab
 /prism-wiki-knowledge-routing-agent-runtime-injection-and-review-compiler-loop/s4-acceptance:
-  en: 2fa2b4b033182201
-  zh: dc1ff1f750a93695
+  en: 032ac687456b24a4
+  zh: c3a9d60f1ab7bf7b
