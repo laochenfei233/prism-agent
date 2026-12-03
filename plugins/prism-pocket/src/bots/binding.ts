@@ -17,9 +17,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import type { BotChannelId, BotInbound, BotRole } from './types.ts'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment/types'
+import type { FileAttachmentRef, SaveFileAttachment } from '@deepseek-ai/dsh-attachment/types'
+import type { BotChannelId, BotInbound, BotInboundMedia, BotRole } from './types.ts'
 import type { BotStore } from './store.ts'
 import { HELP_TEXT, decideInbound } from './inbox.ts'
+
+/** The image media types the attachment store accepts as images. */
+const IMAGE_MEDIA_TYPES: readonly ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
 declare module '@deepseek-ai/dsh-llm' {
   // The message source the bot delivery carries; the session log records it.
@@ -53,6 +59,12 @@ export interface PocketAgentsLike {
   withoutInitiator<T>(work: () => Promise<T>): Promise<T>
 }
 
+/** The attachment store view the delivery needs, read structurally. */
+export interface PocketAttachmentsLike {
+  saveImages(images: readonly SaveImageAttachment[]): Promise<readonly { ref: ImageAttachmentRef }[]>
+  saveFile(file: SaveFileAttachment): Promise<{ ref: FileAttachmentRef }>
+}
+
 /** What the conversations module reports upward. */
 export interface BotConversationsHooks {
   /** Deliver one text to one chat. */
@@ -67,6 +79,9 @@ export interface BotConversationsDeps {
   readonly sessionController: PocketSessionControllerLike
   readonly sessions: PocketSessionsLike
   readonly agents: PocketAgentsLike
+  readonly attachments: PocketAttachmentsLike
+  /** Failure reporter for media downloads; optional so tests can omit it. */
+  readonly warn?: (detail: string) => void
   readonly hooks: BotConversationsHooks
 }
 
@@ -297,7 +312,12 @@ export class BotConversations {
     this.deps.hooks.onBound(channel, sessionId, chatId)
   }
 
-  /** Run one followup + flush inside `withoutInitiator`. */
+  /**
+   * Run one followup + flush inside `withoutInitiator`. Media downloads only
+   * now — authority has already passed — and each item lands as a durable
+   * attachment block; a failed download becomes an inline notice, never a
+   * lost turn.
+   */
   private async deliver(sessionId: string, message: BotInbound): Promise<void> {
     const resolved = await this.deps.sessionController.resolveAgent(sessionId)
     const agent = resolved.agent
@@ -305,8 +325,19 @@ export class BotConversations {
       throw resolved.error instanceof Error ? resolved.error : new Error(`agent for session "${sessionId}" did not resolve`)
     }
     const who = message.senderName === undefined ? '' : `${message.senderName}: `
+    const parts: ContentBlock[] = [{ type: 'text', text: `${who}${message.text}` }]
+    for (const item of message.media ?? []) {
+      try {
+        const { bytes } = await item.resolve()
+        parts.push(...await this.mediaParts(item, bytes))
+      } catch (cause: unknown) {
+        const detail = cause instanceof Error ? cause.message : String(cause)
+        parts.push({ type: 'text', text: '[一条媒体未能下载 · one media item failed to download]' })
+        this.deps.warn?.(`media download failed: ${detail}`)
+      }
+    }
     const text = createUserMessage({
-      content: [{ type: 'text', text: `${who}${message.text}` }],
+      content: parts,
       source: { kind: 'pocket-bot' },
     })
     await this.deps.agents.withoutInitiator(async () => {
@@ -315,10 +346,43 @@ export class BotConversations {
       if (!flushed) throw new Error('Session persistence did not acknowledge the bot message')
     })
   }
+
+  /**
+   * Store one inbound media item and produce its content blocks. Images
+   * enter the image store when the declared MIME is one it accepts; voice
+   * and everything else enter the file store, voice under a marker until a
+   * transcriber covers the channel's audio formats.
+   * @param item - the inbound media item.
+   * @param bytes - the downloaded bytes.
+   * @returns the content blocks in message order.
+   */
+  private async mediaParts(item: BotInboundMedia, bytes: Uint8Array): Promise<readonly ContentBlock[]> {
+    const name = item.filename
+    if (item.kind === 'image' && item.mime !== undefined && IMAGE_MEDIA_TYPES.includes(item.mime as ImageMediaType)) {
+      const [image] = await this.deps.attachments.saveImages([{
+        data: bytes,
+        mediaType: item.mime as ImageMediaType,
+        ...(name !== undefined && name.length > 0 ? { name } : {}),
+      }])
+      if (image === undefined) throw new Error('the image store returned no reference')
+      return [{ type: 'image', attachment: image.ref }]
+    }
+    const file = await this.deps.attachments.saveFile({
+      data: bytes,
+      ...(name !== undefined && name.length > 0 ? { name } : {}),
+    })
+    const marker: ContentBlock[] = item.kind === 'voice' ? [{ type: 'text', text: '[语音消息 · voice message]' }] : []
+    return [...marker, { type: 'file', attachment: file.ref }]
+  }
 }
 
 /** Read the host services the conversations module needs off the context. */
-export function readBotHostServices(ctx: Context): { sessionController: PocketSessionControllerLike; sessions: PocketSessionsLike; agents: PocketAgentsLike } {
+export function readBotHostServices(ctx: Context): {
+  sessionController: PocketSessionControllerLike
+  sessions: PocketSessionsLike
+  agents: PocketAgentsLike
+  attachments: PocketAttachmentsLike
+} {
   const read = (name: string): unknown => {
     const value: unknown = ctx.get(name)
     if (value === undefined || typeof value !== 'object') {
@@ -330,5 +394,6 @@ export function readBotHostServices(ctx: Context): { sessionController: PocketSe
     sessionController: read('sessionController') as PocketSessionControllerLike,
     sessions: read('sessions') as PocketSessionsLike,
     agents: read('agents') as PocketAgentsLike,
+    attachments: read('attachments') as PocketAttachmentsLike,
   }
 }

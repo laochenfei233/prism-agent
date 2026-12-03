@@ -77,15 +77,16 @@ describe('BotOutbox', () => {
 
 describe('assistant message extraction', () => {
   it('joins text parts and lists image refs', () => {
+    const ref = { attachmentId: 'img-1', mediaType: 'image/png', bytes: 3, width: 1, height: 1 }
     const message = { content: [
       { type: 'text', text: 'a' },
-      { type: 'image', attachment: 'img-ref-1' },
+      { type: 'image', attachment: ref },
       { type: 'text', text: 'b' },
       { type: 'image', attachment: 42 },
       'not-an-object',
     ] }
     expect(assistantTextOf(message)).toBe('ab')
-    expect(assistantImageRefsOf(message)).toEqual(['img-ref-1'])
+    expect(assistantImageRefsOf(message)).toEqual([ref])
     expect(assistantTextOf({ content: 'not-an-array' })).toBe('')
     expect(assistantTextOf(null)).toBe('')
     expect(assistantImageRefsOf({ content: [] })).toEqual([])

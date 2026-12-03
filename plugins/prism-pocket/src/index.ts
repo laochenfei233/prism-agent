@@ -40,6 +40,7 @@ import { installPersona } from './bots/persona.ts'
 import { InboundDedup } from './bots/shared/dedup.ts'
 import { connectorAccountsOf, trackConnectorStatus } from './bots/connectors.ts'
 import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, runBotAction, type BotRouteDeps } from './bots/routes.ts'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { BotChannelId, BotInbound, BotMedia } from './bots/types.ts'
 
 export { POCKET_ICON_PATH, POCKET_LAN_BIND_PATH, POCKET_MANIFEST_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH, POCKET_SW_PATH } from './routes.ts'
@@ -299,7 +300,7 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
   // deliverables event reads structurally — the plugin ships without the
   // deliverables type dependency.
   const attachments = attachmentsOf(ctx)
-  const deliverImages = async (sessionId: string, refs: readonly string[]): Promise<void> => {
+  const deliverImages = async (sessionId: string, refs: readonly ImageAttachmentRef[]): Promise<void> => {
     if (attachments === undefined) return
     const media = (await Promise.all(refs.map(async ref => {
       // shortcut: the host path's hashed filename ships instead of the original upload name; swap for a ref-to-name lookup when one exists.
@@ -355,11 +356,11 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
 }
 
 /** The attachment store's host-path lookup, read structurally; absent without the store. */
-function attachmentsOf(ctx: Context): { imageHostPath(ref: string): string | undefined } | undefined {
+function attachmentsOf(ctx: Context): { imageHostPath(ref: ImageAttachmentRef): string | undefined } | undefined {
   const value: unknown = ctx.get('attachments')
   if (typeof value !== 'object' || value === null) return undefined
-  const read = (value as { imageHostPath?: (ref: string) => string | undefined }).imageHostPath
-  return typeof read === 'function' ? { imageHostPath: (ref: string) => read(ref) } : undefined
+  const read = (value as { imageHostPath?: (ref: ImageAttachmentRef) => string | undefined }).imageHostPath
+  return typeof read === 'function' ? { imageHostPath: ref => read(ref) } : undefined
 }
 
 /** The session's working directory, read structurally; empty when unrecorded. */

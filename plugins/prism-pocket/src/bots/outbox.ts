@@ -9,6 +9,7 @@
  */
 
 import type { BotChannelId, BotHandle, BotMedia } from './types.ts'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { mediaFallbackText } from './media.ts'
 import type { BotReplyTarget } from './binding.ts'
 
@@ -127,12 +128,12 @@ export function assistantTextOf(message: unknown): string {
 /**
  * Extract the image attachments of one assistant message.
  * @param message - the `assistant/message` event's message value.
- * @returns the image attachment ref strings, in content order; empty when none.
+ * @returns the image attachment refs, in content order; empty when none.
  */
-export function assistantImageRefsOf(message: unknown): readonly string[] {
+export function assistantImageRefsOf(message: unknown): readonly ImageAttachmentRef[] {
   return contentPartsOf(message)
-    .filter((part): part is ContentPart & { readonly attachment: string } =>
-      part.type === 'image' && typeof part.attachment === 'string')
+    .filter((part): part is ContentPart & { readonly attachment: ImageAttachmentRef } =>
+      part.type === 'image' && typeof part.attachment === 'object' && part.attachment !== null)
     .map(part => part.attachment)
 }
 

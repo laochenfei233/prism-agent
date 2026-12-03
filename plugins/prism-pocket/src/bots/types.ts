@@ -130,6 +130,25 @@ export interface BotStoreBody {
   readonly bots: Partial<Record<BotChannelId, BotEntry>>
 }
 
+/**
+ * One inbound media item. Bytes stay behind `resolve` so the binding
+ * downloads only after the chat passes authority — a stranger's message
+ * never pulls media through the platform credentials.
+ */
+export interface BotInboundMedia {
+  /** What the item carries; voice degrades to a file without a transcriber. */
+  readonly kind: 'image' | 'file' | 'voice'
+  /** The declared MIME type, when the platform carries one. */
+  readonly mime?: string
+  /** The declared filename, when the platform carries one. */
+  readonly filename?: string
+  /**
+   * Fetch the bytes through the adapter's platform credentials.
+   * @returns the media bytes.
+   */
+  readonly resolve: () => Promise<{ readonly bytes: Uint8Array }>
+}
+
 /** One inbound chat message, normalized across channels. */
 export interface BotInbound {
   /** Platform chat identity, stable per conversation. */
@@ -149,8 +168,10 @@ export interface BotInbound {
   readonly messageId: string
   /** Display name of the sender, when the platform carries one. */
   readonly senderName?: string
-  /** The message text, trimmed and non-empty. */
+  /** The message text, trimmed and non-empty; empty when the message is media-only. */
   readonly text: string
+  /** The message's media items, when the platform carried any. */
+  readonly media?: readonly BotInboundMedia[]
 }
 
 /** Adapter-facing hooks the supervisor installs. */

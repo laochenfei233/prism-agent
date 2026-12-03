@@ -20,7 +20,18 @@ import {
 } from '../../src/bots/binding.ts'
 import { BotStore } from '../../src/bots/store.ts'
 import { readBotConfig } from '../../src/bots/validate.ts'
-import type { BotInbound, BotRole } from '../../src/bots/types.ts'
+import type { AttachmentId, ImageAttachmentRef, FileAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
+import type { BotInbound, BotInboundMedia, BotRole } from '../../src/bots/types.ts'
+
+/** One fabricated durable image ref with the fields the block carries. */
+function imageRef(name: string): ImageAttachmentRef {
+  return { attachmentId: `id-${name}` as AttachmentId, mediaType: 'image/png', bytes: 3, width: 1, height: 1, name }
+}
+
+/** One fabricated durable file ref. */
+function fileRef(name: string): FileAttachmentRef {
+  return { attachmentId: `id-${name}` as AttachmentId, name, bytes: 3 }
+}
 
 // These tests resolve this checkout's facade of `@deepseek-ai/dsh-llm`, whose
 // target is its built declarations — not executable. The tests stub the one
@@ -47,6 +58,7 @@ interface Harness {
   store: BotStore
   sent: string[]
   bound: string[]
+  saved: string[]
   agents: Map<string, FakeAgent>
   /** Create one session through the fake controller and return its id. */
   createSession(): Promise<string>
@@ -67,6 +79,7 @@ function harness(options: { legacy?: boolean; interruptible?: boolean } = {}): H
   store.setEnabled('telegram', true)
   const sent: string[] = []
   const bound: string[] = []
+  const saved: string[] = []
   const agents = new Map<string, FakeAgent>()
   const spawn = (sessionId: string): FakeAgent => {
     const agent: FakeAgent = {
@@ -98,17 +111,58 @@ function harness(options: { legacy?: boolean; interruptible?: boolean } = {}): H
     },
     sessions: { flush: async () => true },
     agents: { withoutInitiator: async work => work() },
+    attachments: {
+      saveImages: async images => images.map(image => {
+        saved.push(`image:${image.mediaType}:${image.name ?? ''}`)
+        return { ref: imageRef(image.name ?? 'image') }
+      }),
+      saveFile: async file => {
+        saved.push(`file:${file.name ?? ''}`)
+        return { ref: fileRef(file.name ?? 'file') }
+      },
+    },
     hooks: {
       send: async (_channel, chatId, text) => { sent.push(`${chatId}|${text}`) },
       onBound: (channel, sessionId, chatId) => { bound.push(`${channel}:${sessionId}:${chatId}`) },
     },
   })
-  return { conversations, store, sent, bound, agents, createSession: async () => spawn(`session-${agents.size + 1}`).id }
+  return { conversations, store, sent, bound, saved, agents, createSession: async () => spawn(`session-${agents.size + 1}`).id }
 }
 
 /** One inbound message with the defaults a Telegram-like platform carries. */
 function inbound(chatId: string, text: string, senderId = 'op1', messageId = 'm1'): BotInbound {
   return { chatId, senderId, messageId, text }
+}
+
+/** One inbound media item whose downloads the test can observe. */
+function mediaOf(kind: BotInboundMedia['kind'], filename: string, mime?: string, downloads?: string[]): BotInboundMedia {
+  return {
+    kind,
+    ...(mime !== undefined ? { mime } : {}),
+    filename,
+    resolve: async () => {
+      downloads?.push(filename)
+      if (filename === 'broken') throw new Error('download failed')
+      return { bytes: new Uint8Array([1]) }
+    },
+  }
+}
+
+/** The content blocks one delivered message carried. */
+function deliveredParts(h: Harness, sessionId: string): readonly { type: string; text?: string; attachment?: Record<string, unknown> }[] {
+  const call = h.agents.get(sessionId)?.followup.mock.calls[0]?.[0]
+  const content = typeof call === 'object' && call !== null ? (call as { content?: unknown }).content : undefined
+  if (!Array.isArray(content)) return []
+  return content.map(part => {
+    const record = typeof part === 'object' && part !== null ? (part as Record<string, unknown>) : {}
+    return {
+      type: String(record.type),
+      ...(typeof record.text === 'string' ? { text: record.text } : {}),
+      ...(typeof record.attachment === 'object' && record.attachment !== null
+        ? { attachment: record.attachment as Record<string, unknown> }
+        : {}),
+    }
+  })
 }
 
 /** One minimal role for the authority-rule table. */
@@ -234,6 +288,41 @@ describe('BotConversations pairing and authority', () => {
     expect(h.agents.get('session-1')?.followup).not.toHaveBeenCalled()
     await h.conversations.onInbound('telegram', inbound('chat-1', 'hello default', 'op1', 'm3'))
     expect(h.agents.get('session-1')?.followup).toHaveBeenCalledTimes(1)
+  })
+
+  it('delivers an authorized image as an attachment block', async () => {
+    const h = harness()
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
+    const downloads: string[] = []
+    const base = inbound('chat-1', '看这张', 'op1', 'm2')
+    await h.conversations.onInbound('telegram', { ...base, media: [mediaOf('image', 'shot.png', 'image/png', downloads)] })
+    expect(downloads).toEqual(['shot.png'])
+    expect(h.saved).toEqual(['image:image/png:shot.png'])
+    const parts = deliveredParts(h, 'session-1')
+    expect(parts[0]).toMatchObject({ type: 'text', text: '看这张' })
+    expect(parts[1]).toMatchObject({ type: 'image', attachment: { attachmentId: 'id-shot.png', name: 'shot.png' } })
+  })
+
+  it('marks voice, survives a failed download, and never resolves media for a foreign chat', async () => {
+    const h = harness()
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
+    const downloads: string[] = []
+    const base = inbound('chat-1', '', 'op1', 'm2')
+    await h.conversations.onInbound('telegram', {
+      ...base,
+      media: [mediaOf('voice', 'note.ogg', 'audio/ogg', downloads), mediaOf('file', 'broken', undefined, downloads)],
+    })
+    expect(downloads).toEqual(['note.ogg', 'broken'])
+    const parts = deliveredParts(h, 'session-1')
+    expect(parts.some(part => part.type === 'text' && part.text === '[语音消息 · voice message]')).toBe(true)
+    expect(parts.some(part => part.type === 'file' && part.attachment?.attachmentId === 'id-note.ogg')).toBe(true)
+    expect(parts.some(part => part.type === 'text' && part.text?.includes('未能下载'))).toBe(true)
+
+    const foreign = inbound('chat-9', 'yo', 'stranger', 'm3')
+    const foreignDownloads: string[] = []
+    await h.conversations.onInbound('telegram', { ...foreign, media: [mediaOf('image', 'lure.png', 'image/png', foreignDownloads)] })
+    expect(foreignDownloads).toEqual([])
+    expect(h.sent[h.sent.length - 1]).toContain('已绑定其他会话')
   })
 
   it('lets the operator stop the turn from another chat and keeps strangers out', async () => {
