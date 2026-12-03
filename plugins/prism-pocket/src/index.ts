@@ -37,6 +37,8 @@ import { BotOutbox, assistantImageRefsOf, assistantTextOf } from './bots/outbox.
 import { BotAskRelay } from './bots/asks.ts'
 import { mediaFromFile } from './bots/media.ts'
 import { installPersona } from './bots/persona.ts'
+import { TurnProgressReporter } from './bots/progress.ts'
+import { isPatrolTitle, patrolTitle, type PatrolLike, type PatrolTiming } from './bots/patrol.ts'
 import { InboundDedup } from './bots/shared/dedup.ts'
 import { connectorAccountsOf, trackConnectorStatus } from './bots/connectors.ts'
 import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, runBotAction, type BotRouteDeps } from './bots/routes.ts'
@@ -63,6 +65,9 @@ export const name = 'pocket'
 /** Host services this plugin needs (`webServer` is the carrier's service name; the session trio delivers bot chat). */
 export const inject = ['connection', 'webServer', 'webStartup', 'dshHomePath', 'agents', 'sessions', 'sessionController']
 
+/** Defaults of the long-turn progress report policy; the schema defaults to them. */
+const PROGRESS_DEFAULTS = { startAfterMs: 90_000, intervalMs: 120_000 } as const
+
 /** Pocket delivery policy. */
 export interface Config {
   /** Deliver push notifications at all. @default true */
@@ -71,6 +76,15 @@ export interface Config {
   readonly notifyTurnComplete?: boolean
   /** Bark push endpoint (device key included); POSTed on every notification. */
   readonly barkUrl?: string
+  /**
+   * Long-turn progress reports to the bound chat. `startAfterMs` is the
+   * silence threshold, `intervalMs` the spacing once it passed.
+   */
+  readonly progressUpdates?: {
+    readonly enabled?: boolean
+    readonly startAfterMs?: number
+    readonly intervalMs?: number
+  }
 }
 
 /** Validate and default the delivery policy. */
@@ -78,6 +92,11 @@ export const Config: Schema<Config> = Schema.object({
   pushEnabled: Schema.boolean().default(true),
   notifyTurnComplete: Schema.boolean().default(true),
   barkUrl: Schema.string(),
+  progressUpdates: Schema.object({
+    enabled: Schema.boolean().default(true),
+    startAfterMs: Schema.number().default(PROGRESS_DEFAULTS.startAfterMs),
+    intervalMs: Schema.number().default(PROGRESS_DEFAULTS.intervalMs),
+  }),
 })
 
 /** Structural view of the connection route carrier (mirrors `session-import`). */
@@ -125,7 +144,9 @@ interface PocketRuntime {
   requests: PairingRequests
   /** The clean phone address the last status read resolved; the pairing collect mints its login URL. */
   phoneTarget: string | undefined
-  config: Required<Pick<Config, 'pushEnabled' | 'notifyTurnComplete'>> & Pick<Config, 'barkUrl'>
+  config: Required<Pick<Config, 'pushEnabled' | 'notifyTurnComplete'>> & Pick<Config, 'barkUrl'> & {
+    progressUpdates: { readonly enabled: boolean; readonly startAfterMs: number; readonly intervalMs: number }
+  }
 }
 
 /**
@@ -134,7 +155,14 @@ interface PocketRuntime {
  * @param config - delivery policy.
  */
 export function apply(ctx: Context, config: Config = {}): void {
-  const resolved = Config(config) as Required<Pick<Config, 'pushEnabled' | 'notifyTurnComplete'>> & Pick<Config, 'barkUrl'>
+  const resolved = Config(config) as Required<Pick<Config, 'pushEnabled' | 'notifyTurnComplete'>> & Pick<Config, 'barkUrl'> & {
+    progressUpdates?: { readonly enabled?: boolean; readonly startAfterMs?: number; readonly intervalMs?: number }
+  }
+  const progressUpdates = {
+    enabled: resolved.progressUpdates?.enabled ?? true,
+    startAfterMs: resolved.progressUpdates?.startAfterMs ?? PROGRESS_DEFAULTS.startAfterMs,
+    intervalMs: resolved.progressUpdates?.intervalMs ?? PROGRESS_DEFAULTS.intervalMs,
+  }
   // `ctx.get` reads without the inject requirement; the context proxy rejects
   // undeclared `Reflect.get` access since the cordis resync.
   const connection = ctx.get('connection') as ConnectionRoute
@@ -151,7 +179,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     prefs: new RemotePrefsStore(join(homeOf(ctx), 'pocket', 'remote.json')),
     requests: new PairingRequests(),
     phoneTarget: undefined,
-    config: resolved,
+    config: { ...resolved, progressUpdates },
   }
 
   ctx.effect(() => connection.fetch.register({
@@ -224,9 +252,11 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
     await handle.send(chatId, text)
   }
   const warn = (detail: string): void => { ctx.logger.warn(`pocket bots: ${detail}`) }
+  const patrol = patrolFacadeOf(ctx)
   const conversations = new BotConversations({
     store,
     ...readBotHostServices(ctx),
+    ...(patrol !== undefined ? { patrol } : {}),
     hooks: {
       send: async (channel, chatId, text) => {
         try {
@@ -260,6 +290,20 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
     handleOf: channel => supervisor.handle(channel),
     warn,
   })
+  // Long-turn progress reports ride the chat delivery; the latest activity
+  // per open turn comes from the tool-call event stream below.
+  const latestActivity = new Map<string, string>()
+  const reporter = new TurnProgressReporter({
+    targetOf: sessionId => conversations.targetOf(sessionId),
+    send: async (channel, chatId, text) => {
+      try {
+        await send(channel, chatId, text)
+      } catch (cause: unknown) {
+        warn(cause instanceof Error ? cause.message : String(cause))
+      }
+    },
+    latestActivityOf: sessionId => latestActivity.get(sessionId) ?? '',
+  }, runtime.config.progressUpdates)
 
   // One replay filter for both entry paths (adapter hooks and callback routes).
   const dedup = new InboundDedup()
@@ -284,7 +328,7 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
   // registry is optional (the web-app bundle's connector-account row).
   const accounts = connectorAccountsOf(ctx)
   const connectorStatus = accounts === undefined ? undefined : trackConnectorStatus(ctx, accounts)
-  const routeDeps: BotRouteDeps = { store, supervisor, deliverInbound, warn, ...(connectorStatus !== undefined ? { connectorStatus } : {}) }
+  const routeDeps: BotRouteDeps = { store, supervisor, deliverInbound, warn, ...(patrol !== undefined ? { patrol } : {}), ...(connectorStatus !== undefined ? { connectorStatus } : {}) }
   ctx.effect(() => runtime.connection.fetch.register({
     path: POCKET_BOTS_PATH,
     methods: ['GET', 'POST'],
@@ -320,6 +364,19 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
     outbox.onAssistantMedia(sessionId, media)
   }
   ctx.effect(() => ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') {
+      reporter.turnStarted(session.id)
+      return
+    }
+    if (event.type === 'turn/end') {
+      reporter.turnEnded(session.id)
+      latestActivity.delete(session.id)
+      return
+    }
+    if (event.type === 'tool/call') {
+      latestActivity.set(session.id, event.data.name)
+      return
+    }
     if (event.type === 'assistant/message') {
       outbox.onAssistantText(session.id, assistantTextOf(event.data.message))
       void deliverImages(session.id, assistantImageRefsOf(event.data.message))
@@ -350,6 +407,7 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
   })
 
   ctx.effect(() => async () => {
+    reporter.dispose()
     relay.dispose()
     await supervisor.dispose()
   }, 'pocket: bots disposal')
@@ -367,6 +425,41 @@ function attachmentsOf(ctx: Context): { imageHostPath(ref: ImageAttachmentRef): 
 function cwdOf(session: unknown): string | undefined {
   const cwd = typeof session === 'object' && session !== null ? (session as { cwd?: unknown }).cwd : undefined
   return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
+}
+
+/**
+ * The patrol scheduler over the host ScheduleService, read structurally;
+ * absent when the host provides no schedule service.
+ */
+function patrolFacadeOf(ctx: Context): PatrolLike | undefined {
+  const schedule = ctx.get('schedule') as {
+    create(request: { title: string; prompt: string; timing: PatrolTiming; target?: { kind: 'session'; sessionId: string } }): Promise<{ id: string }>
+    catalog(): Promise<readonly { id: string; title: string; target: { sessionId: string } }[]>
+    edit(request: { id: string; action: 'delete' }): Promise<unknown>
+  } | undefined
+  if (schedule === undefined || typeof schedule.create !== 'function' || typeof schedule.catalog !== 'function' || typeof schedule.edit !== 'function') {
+    return undefined
+  }
+  return {
+    async createForSession(sessionId: string, prompt: string, timing: PatrolTiming) {
+      const entry = await schedule.create({
+        title: patrolTitle(prompt),
+        prompt,
+        timing,
+        target: { kind: 'session', sessionId },
+      })
+      return { id: entry.id }
+    },
+    async listForSession(sessionId: string) {
+      const entries = await schedule.catalog()
+      return entries
+        .filter(entry => isPatrolTitle(entry.title) && entry.target.sessionId === sessionId)
+        .map(entry => ({ id: entry.id, title: entry.title }))
+    },
+    async remove(id: string) {
+      await schedule.edit({ id, action: 'delete' })
+    },
+  }
 }
 
 /** Answer one authenticated bots request: GET lists, POST acts. */

@@ -18,7 +18,11 @@ import { mergeBotConfig, readBotConfig, summarizeConfig } from './validate.ts'
 import { readWechatCallback, verifyWechatCallback, resolveWechatVerifyEcho } from './adapters/wechat.ts'
 import { readWhatsappMessages, resolveWhatsappVerifyChallenge, verifyWhatsappSignature } from './adapters/whatsapp.ts'
 import type { ConnectorStatus } from './connectors.ts'
+import { PATROL_TIMING_KINDS, type PatrolLike, type PatrolTiming } from './patrol.ts'
 import type { BotInbound, WechatConfig, WhatsappConfig } from './types.ts'
+
+/** The longest prompt one patrol task may carry. */
+const PATROL_PROMPT_MAX_CHARS = 2000
 import { callbackSignature, timestampFresh, timingSafeStringEquals } from './shared/sign.ts'
 import { readXmlField } from './shared/xml.ts'
 
@@ -66,6 +70,8 @@ export interface BotRouteDeps {
   readonly warn: (detail: string) => void
   /** The connector channels' current account status; absent without the connector registry. */
   readonly connectorStatus?: () => readonly ConnectorStatus[]
+  /** The patrol scheduler; absent when the host provides no schedule service. */
+  readonly patrol?: PatrolLike
 }
 
 /** Build every channel's view for the list route. */
@@ -127,6 +133,7 @@ export type BotActionRequest =
   | { readonly action: 'roleRemove'; readonly channel: BotChannelId; readonly roleId: string }
   | { readonly action: 'rotatePairing'; readonly channel: BotChannelId; readonly roleId: string }
   | { readonly action: 'bindSession'; readonly channel: BotChannelId; readonly roleId: string; readonly sessionId: string }
+  | { readonly action: 'patrolCreate'; readonly channel: BotChannelId; readonly roleId: string; readonly prompt: string; readonly timing: PatrolTiming }
 
 /** Read one optional bounded text field; absent and non-string both read as unset. */
 function optionalText(source: Record<string, unknown>, field: string, cap: number): string | undefined {
@@ -147,7 +154,7 @@ function requiredId(source: Record<string, unknown>, field: string): string {
 /** Read one action request; anything else is a 400. */
 export function readBotAction(value: unknown): BotActionRequest {
   if (typeof value !== 'object' || value === null) throw new Error('expected a JSON body')
-  const record = value as { channel?: unknown; action?: unknown; config?: unknown; enabled?: unknown; roleId?: unknown; sessionId?: unknown; name?: unknown; persona?: unknown }
+  const record = value as { channel?: unknown; action?: unknown; config?: unknown; enabled?: unknown; roleId?: unknown; sessionId?: unknown; name?: unknown; persona?: unknown; timing?: unknown }
   if (typeof record.channel !== 'string' || !BOT_CHANNELS.includes(record.channel as BotChannelId)) {
     throw new Error(`unknown channel: ${String(record.channel)}`)
   }
@@ -190,6 +197,17 @@ export function readBotAction(value: unknown): BotActionRequest {
     const sessionId = record.sessionId
     if (typeof sessionId !== 'string') throw new Error('"sessionId" is required')
     return { action: 'bindSession', channel, roleId: requiredId(record, 'roleId'), sessionId: sessionId.trim() }
+  }
+  if (record.action === 'patrolCreate') {
+    const prompt = optionalText(record, 'prompt', PATROL_PROMPT_MAX_CHARS)
+    if (prompt === undefined || prompt.length === 0) throw new Error('"prompt" is required')
+    const timing = record.timing
+    if (typeof timing !== 'object' || timing === null) throw new Error('"timing" must be a timing object')
+    const kind = (timing as { kind?: unknown }).kind
+    if (typeof kind !== 'string' || !PATROL_TIMING_KINDS.includes(kind as PatrolTiming['kind'])) {
+      throw new Error('"timing.kind" must be one of after/at/every/daily/weekly/cron/rrule')
+    }
+    return { action: 'patrolCreate', channel, roleId: requiredId(record, 'roleId'), prompt, timing: timing as PatrolTiming }
   }
   throw new Error(`unknown action: ${String(record.action)}`)
 }
@@ -235,6 +253,13 @@ export async function runBotAction(request: BotActionRequest, deps: BotRouteDeps
     // The store fails loud on an unknown role and on a held session.
     deps.store.bindRole(channel, request.roleId, request.sessionId)
     return listView(deps)
+  }
+  if (action === 'patrolCreate') {
+    if (deps.patrol === undefined) throw new Error('the host provides no scheduler')
+    const sessionId = deps.store.role(channel, request.roleId)?.sessionId
+    if (sessionId === undefined) throw new Error(`role ${request.roleId} has no bound session`)
+    const created = await deps.patrol.createForSession(sessionId, request.prompt, request.timing)
+    return { ...listView(deps), created: created.id }
   }
   if (action === 'config') {
     const stored = deps.store.config(channel)

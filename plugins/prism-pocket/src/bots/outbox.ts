@@ -93,8 +93,16 @@ export class BotOutbox {
           return
         }
         if (piece.kind === 'text') await handle.send(queue.chatId, piece.text)
-        else if (handle.sendMedia !== undefined) await handle.sendMedia(queue.chatId, piece.media)
-        else await handle.send(queue.chatId, mediaFallbackText(piece.media))
+        else if (handle.sendMedia !== undefined) {
+          try {
+            await handle.sendMedia(queue.chatId, piece.media)
+          } catch (cause: unknown) {
+            // The channel refused the item (unsupported type or over its cap):
+            // degrade to the text notice, matching a channel without sendMedia.
+            this.deps.warn(cause instanceof Error ? cause.message : String(cause))
+            await handle.send(queue.chatId, mediaFallbackText(piece.media))
+          }
+        } else await handle.send(queue.chatId, mediaFallbackText(piece.media))
       }
     } catch (cause: unknown) {
       this.deps.warn(cause instanceof Error ? cause.message : String(cause))

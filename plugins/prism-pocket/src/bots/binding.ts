@@ -22,6 +22,8 @@ import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@d
 import type { FileAttachmentRef, SaveFileAttachment } from '@deepseek-ai/dsh-attachment/types'
 import type { BotChannelId, BotInbound, BotInboundMedia, BotRole } from './types.ts'
 import type { BotStore } from './store.ts'
+import type { PatrolLike } from './patrol.ts'
+import { patrolListText } from './patrol.ts'
 import { HELP_TEXT, decideInbound } from './inbox.ts'
 
 /** The image media types the attachment store accepts as images. */
@@ -80,6 +82,8 @@ export interface BotConversationsDeps {
   readonly sessions: PocketSessionsLike
   readonly agents: PocketAgentsLike
   readonly attachments: PocketAttachmentsLike
+  /** The patrol scheduler; absent when the host provides no schedule service. */
+  readonly patrol?: PatrolLike
   /** Failure reporter for media downloads; optional so tests can omit it. */
   readonly warn?: (detail: string) => void
   readonly hooks: BotConversationsHooks
@@ -158,6 +162,14 @@ export class BotConversations {
     }
     if (decision.kind === 'pair') {
       await this.pair(channel, message, decision.code)
+      return true
+    }
+    if (decision.kind === 'patrolList') {
+      await this.patrol(channel, message, 'list')
+      return true
+    }
+    if (decision.kind === 'patrolOff') {
+      await this.patrol(channel, message, 'clear')
       return true
     }
     await this.forward(channel, message)
@@ -297,6 +309,35 @@ export class BotConversations {
       return
     }
     await this.deliver(role.sessionId, message)
+  }
+
+  /**
+   * `/patrol` and `/patrol off`: list or clear the bound session's patrol
+   * tasks. Only the operator may; a host without the scheduler says so.
+   * @param channel - the channel the command arrived on.
+   * @param message - the inbound message carrying the sender identity.
+   * @param action - whether to list or clear.
+   */
+  private async patrol(channel: BotChannelId, message: BotInbound, action: 'list' | 'clear'): Promise<void> {
+    const role = this.resolveRole(channel, message)
+    if (!operatorAuthorized(role, message.chatId, message.senderId) || role?.sessionId === undefined) {
+      await this.deps.hooks.send(channel, message.chatId, '当前没有绑定的会话 · No bound session for this chat.')
+      return
+    }
+    if (this.deps.patrol === undefined) {
+      await this.deps.hooks.send(channel, message.chatId, '宿主未提供定时任务服务 · The host provides no scheduler.')
+      return
+    }
+    const tasks = await this.deps.patrol.listForSession(role.sessionId)
+    if (action === 'list') {
+      await this.deps.hooks.send(channel, message.chatId, patrolListText(tasks))
+      return
+    }
+    for (const task of tasks) await this.deps.patrol.remove(task.id)
+    await this.deps.hooks.send(channel, message.chatId,
+      tasks.length === 0
+        ? '当前没有定时巡检 · No patrol tasks.'
+        : `已清除 ${tasks.length} 个巡检任务 · Cleared ${tasks.length} patrol task(s).`)
   }
 
   /** The unbound and the foreign read differently: only a live binding speaks of another chat. */
