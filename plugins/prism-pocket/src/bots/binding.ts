@@ -2,14 +2,13 @@
  * Session binding and delivery: every bot role drives one bound session, and
  * the binding records the operator's sender identity — only that identity
  * (or, on legacy alpha bindings without one, the bound chat) may drive the
- * session, rebind it with `/new`, or answer asks. The sender match also
- * recovers across chats, replacing the old open `/new` recovery path.
- * First binding is explicit: an unbound chat pairs through `/start <code>`
- * with the claim code of one role the Pocket page displays; a role the
- * client pre-bound to a session keeps that session when the chat claims it.
- * Inbound chat text reaches the agent as a `pocket-bot`-sourced user message
- * through the schedule delivery pattern (followup + flush inside
- * `withoutInitiator`).
+ * session or rebind it with `/new`. The sender match also recovers across
+ * chats, replacing the old open `/new` recovery path. First binding is
+ * explicit: an unbound chat pairs through `/start <code>` with the claim
+ * code of one role the Pocket page displays; a role the client pre-bound to
+ * a session keeps that session when the chat claims it. Inbound chat text
+ * reaches the agent as a `pocket-bot`-sourced user message through the
+ * schedule delivery pattern (followup + flush inside `withoutInitiator`).
  *
  * @module @prism/prism-pocket/bots
  */

@@ -360,12 +360,19 @@ export function registerBotCallbackRoutes(
     if (!encryptedMode) return { status: 200, body: 'success' }
     const message = readWechatCallback(config, body)
     if (message !== undefined) {
-      // Media bytes download lazily through a fresh token inside resolve(),
-      // so the callback answers fast and strangers never trigger downloads.
-      const inbound = toWechatInbound(message, async () => {
+      // Media bytes download lazily through a cached token inside resolve(),
+      // so the callback answers fast, strangers never trigger downloads, and
+      // a multi-image burst does not hammer the token endpoint.
+      const tokenCache: { token: string; expiresAt: number } = { token: '', expiresAt: 0 }
+      const getToken = async (): Promise<string> => {
+        if (tokenCache.token !== '' && Date.now() < tokenCache.expiresAt) return tokenCache.token
         const minted = await fetchWechatAccessToken({ appId: config.appId, appSecret: config.appSecret })
-        return minted.token
-      })
+        tokenCache.token = minted.token
+        // Refresh a minute early so an in-flight download never rides an expired token.
+        tokenCache.expiresAt = Date.now() + Math.max(60, minted.expiresIn - 60) * 1000
+        return tokenCache.token
+      }
+      const inbound = toWechatInbound(message, getToken)
       if (inbound !== undefined) await deps.deliverInbound('wechat', inbound)
     }
     return { status: 200, body: 'success' }

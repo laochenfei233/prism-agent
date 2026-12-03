@@ -315,7 +315,8 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
       // adapter whose start failed can outlive its handle and redeliver later.
       if (supervisor.handle(channel) === undefined || !store.enabled(channel)) return
       // An empty messageId skips dedup: the platform gave nothing to key on.
-      if (message.messageId.length > 0 && !dedup.first(`${channel}:${message.messageId}`)) return
+      // The chat belongs in the key — Telegram's message_id is a per-chat counter.
+      if (message.messageId.length > 0 && !dedup.first(`${channel}:${message.chatId}:${message.messageId}`)) return
       const bound = store.roleByChat(channel, message.chatId)
       if (bound?.sessionId !== undefined && relay.consume(channel, message.chatId, bound.sessionId, message.senderId, message.text)) return
       await conversations.onInbound(channel, message)
@@ -354,14 +355,20 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
     outbox.onAssistantMedia(sessionId, media)
   }
   const deliverPresented = async (sessionId: string, cwd: string | undefined, files: readonly unknown[]): Promise<void> => {
-    const media = (await Promise.all(files.map(async file => {
+    const media: BotMedia[] = []
+    const fallbacks: string[] = []
+    await Promise.all(files.map(async file => {
       const record = typeof file === 'object' && file !== null ? (file as { path?: unknown; description?: unknown }) : undefined
       const path = typeof record?.path === 'string' && record.path.length > 0 ? record.path : undefined
-      if (path === undefined) return undefined
+      if (path === undefined) return
       const description = typeof record?.description === 'string' && record.description.length > 0 ? record.description : undefined
-      return await mediaFromFile(resolve(cwd ?? '.', path), undefined, description)
-    }))).filter((item): item is BotMedia => item !== undefined)
+      const item = await mediaFromFile(resolve(cwd ?? '.', path), undefined, description)
+      // Unreadable, empty, or over-cap files still tell the chat what did not arrive.
+      if (item === undefined) fallbacks.push(`文件 · File: ${path.split(/[\\/]/u).pop() ?? path}`)
+      else media.push(item)
+    }))
     outbox.onAssistantMedia(sessionId, media)
+    for (const line of fallbacks) outbox.onAssistantText(sessionId, line)
   }
   ctx.effect(() => ctx.on('session/event', (session, event) => {
     if (event.type === 'turn/start') {

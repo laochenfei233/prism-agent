@@ -2,8 +2,10 @@
  * Inbound callback replay dedup: platforms redeliver callbacks (WeChat's own
  * freshness window is 300s, so the TTL here covers redelivery with headroom),
  * and one replayed message must not double-fire binding, asks, or delivery.
- * A bounded in-memory map keyed by `(channel, messageId)`; state lives per
- * process, matching where the inbound pipeline runs.
+ * A bounded in-memory map keyed by `(channel, chatId, messageId)` — message
+ * ids are per-chat counters on several platforms, so the chat belongs in the
+ * key once a channel carries multiple bound chats; state lives per process,
+ * matching where the inbound pipeline runs.
  *
  * @module @prism/prism-pocket/bots/shared
  */
@@ -25,7 +27,7 @@ export class InboundDedup {
 
   /**
    * Record one message id and report whether it was already seen inside the window.
-   * @param key - the dedup key, `${channel}:${messageId}`.
+   * @param key - the dedup key, `${channel}:${chatId}:${messageId}`.
    * @param now - wall-clock ms; injectable for tests.
    * @returns whether the key is new and should process; `false` marks a replay.
    */
