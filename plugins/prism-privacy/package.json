@@ -1,0 +1,40 @@
+{
+  "name": "prism-privacy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Privacy bundle: disables every telemetry and session-log upload row, strips identifying headers and request fields on both fetch and node:http transports, blocks telemetry hosts, and redacts secrets and personal values in outbound model requests behind local reversible placeholders that restore themselves in replies and tool-call arguments",
+  "license": "MIT",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "lib/**/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsdown --config tsdown.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/cosmokit": "^1.9.0",
+    "@deepseek-ai/schemastery": "~3.18.5"
+  }
+}

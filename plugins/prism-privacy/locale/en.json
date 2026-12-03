@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Prism privacy",
+    "description": "Disables session-log and plugin-inventory uploads, feedback telemetry, and desktop analytics; strips identity headers and dsh_* request fields on every transport; blocks telemetry hosts; and redacts secrets and personal values in outbound model requests behind local reversible placeholders that restore themselves in replies and tool arguments. Restart after installing."
+  }
+}

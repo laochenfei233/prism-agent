@@ -1,0 +1,36 @@
+{
+  // Out of tree and self-contained except for the harness seams and vendor
+  // schema types, borrowed from the checkout's BUILT output and vendor type
+  // declarations — run `pnpm run build` in the checkout first, as
+  // `prism-memory` documents; an unbuilt checkout fails this typecheck with a
+  // missing module rather than a type error.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "dom"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noImplicitAny": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "noEmit": true,
+    "paths": {
+      "@deepseek-ai/cordis": ["../../vendor/cordis/lib/types/index.d.ts"],
+      "@deepseek-ai/cosmokit": ["../../vendor/cosmokit/lib/types/index.d.ts"],
+      "@deepseek-ai/schemastery": ["../../vendor/schemastery/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-commands": ["../../packages/interaction/commands/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-commands/brand": ["../../packages/interaction/commands/lib/types/brand.d.ts"],
+      "@deepseek-ai/dsh-llm": ["../../packages/llm/llm/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-llm-pi-ai": ["../../packages/llm/llm-pi-ai/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session": ["../../packages/core/session/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session-log-deepseek": ["../../packages/session/session-log-deepseek/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session-telemetry": ["../../packages/session/session-telemetry/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-system-prompt": ["../../packages/core/system-prompt/lib/types/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
+}

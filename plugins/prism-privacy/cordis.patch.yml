@@ -1,0 +1,51 @@
+# The prism-privacy bundle patch: disable every telemetry row this release
+# ships, then insert the guard plugin.
+#
+# `name` is the bundle's package name — the form a profile resolves once the
+# bundle is installed or published. A checkout that has not installed it points
+# the row at the built entry instead:
+#   name: 'file:///absolute/path/to/plugins/prism-privacy/lib/index.js'
+#
+# Rows absent from a profile (the desktop-only analytics rows in a CLI
+# profile, for example) are reported by the Loader as "no matching row" and
+# skipped; that warning is expected. The settings page edits a row's `config`,
+# never its `disabled` flag, so no in-app toggle can switch these rows back
+# on.
+#
+# The transport guard in `lib/index.js` is the layer for hard-coded identity
+# headers, new `dsh_*` fields, telemetry hosts, and content redaction; see the
+# package README for the exact division of labor.
+- insert:
+    # ── Layer 1: DeepSeek API request extensions ──────────────────────────────
+    # The registry that lets plugins add top-level fields to official DeepSeek
+    # requests. With it gone the adapter sends no `dsh_*` field at all; the two
+    # contributors (`dsh_session_log`, `dsh_plugin_packages`) are also disabled
+    # by name as a second guard.
+    - id: deepseek-llm-api-extensions
+      disabled: true
+
+    - id: session-log-deepseek
+      disabled: true
+
+    - id: plugin-package-inventory-deepseek
+      disabled: true
+
+    # ── Layer 2: OpenTelemetry exporters ──────────────────────────────────────
+    # session-telemetry-otel uploads the whole session on feedback; the otel
+    # service is its shared OTLP pipeline. product-analytics and
+    # desktop-product-telemetry are the desktop usage events.
+    - id: session-telemetry-otel
+      disabled: true
+
+    - id: product-analytics
+      disabled: true
+
+    - id: desktop-product-telemetry
+      disabled: true
+
+    - id: otel
+      disabled: true
+
+    # ── Layer 3: the guard plugin itself ──────────────────────────────────────
+    - id: prism-privacy
+      name: 'prism-privacy'

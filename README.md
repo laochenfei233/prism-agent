@@ -16,7 +16,7 @@ English | [中文](README.zh.md)
 **Prism Agent** is an out-of-the-box distribution of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`), the everything-is-a-plugin agent harness built on [Cordis](https://github.com/cordiverse/cordis): the harness stays the engine, and Prism turns it into a finished product — a native desktop shell, a curated set of plugins preinstalled and wired on first launch, and an install identity isolated from every other harness build on the machine.
 
 <p align="center">
-  <img src="./design-assets/readme/demo-getting-started.gif" width="49%" alt="First launch: the preview notice, an empty session, the model picker, and the settings dialog.">
+  <img src="./design-assets/readme/demo-getting-started.gif" width="49%" alt="First launch: the welcome notice, an empty session, the model picker, and the settings dialog.">
   <img src="./design-assets/readme/demo-in-use.gif" width="49%" alt="Daily use: the session list, an opened conversation, and a live agent round reading todo.txt.">
 </p>
 

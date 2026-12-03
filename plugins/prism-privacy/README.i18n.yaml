@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write plugins/prism-privacy/README.md
+/prism-privacy:
+  en: edf94fb11cb1f0cf
+  zh: d49c00ab86fd4f44
+/prism-privacy/what-stock-dsh-sends:
+  en: d299c9b5aca71656
+  zh: 65a73a0488a61cd2
+/prism-privacy/what-this-bundle-does:
+  en: 8c4d4b3eb44f77c0
+  zh: d0cb24c35e70de06
+/prism-privacy/install:
+  en: 75488c85f54c7ab9
+  zh: cdde96ace402ffd9
+/prism-privacy/configuration:
+  en: db181fda264839b2
+  zh: b98b83cafac3ed54
+/prism-privacy/not-covered:
+  en: 01dd55ed26c3fa91
+  zh: 16e0626a7d5d3dd5
+/prism-privacy/uninstall:
+  en: 4e65aa4bdd50da03
+  zh: f14e0d8e32df62f4
+/prism-privacy/license:
+  en: aad9b93c8b488fac
+  zh: 638cdf869e61d139
