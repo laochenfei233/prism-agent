@@ -1,7 +1,8 @@
 /**
  * The binding authority rule and the pairing flow: who may rebind, who may
- * drive, how `/start <code>` pairs, and how the legacy alpha bindings keep
- * working. The session trio is faked; the store is real (temp file).
+ * drive, how `/start <code>` pairs one role, how a client-pre-bound session
+ * is claimed, and how the legacy alpha bindings keep working. The session
+ * trio is faked; the store is real (temp file).
  *
  * @module @prism/prism-pocket/tests/bots
  */
@@ -19,7 +20,7 @@ import {
 } from '../../src/bots/binding.ts'
 import { BotStore } from '../../src/bots/store.ts'
 import { readBotConfig } from '../../src/bots/validate.ts'
-import type { BotEntry, BotInbound } from '../../src/bots/types.ts'
+import type { BotInbound, BotRole } from '../../src/bots/types.ts'
 
 // These tests resolve this checkout's facade of `@deepseek-ai/dsh-llm`, whose
 // target is its built declarations — not executable. The tests stub the one
@@ -78,10 +79,10 @@ function harness(options: { legacy?: boolean; interruptible?: boolean } = {}): H
     return agent
   }
   if (options.legacy === true) {
-    store.bind('telegram', 'session-1', 'chat-1', 'op1')
+    store.bindRole('telegram', 'telegram-default', 'session-1', 'chat-1', 'op1')
     // Strip the recorded sender identity so the file reads exactly as an alpha build persisted it.
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as { bots: Record<string, { senderId?: string }> }
-    delete raw.bots.telegram?.senderId
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as { bots: Record<string, { roles?: { senderId?: string }[] }> }
+    delete raw.bots.telegram?.roles?.[0]?.senderId
     writeFileSync(file, JSON.stringify(raw), 'utf8')
     store = new BotStore(file)
     spawn('session-1')
@@ -110,11 +111,10 @@ function inbound(chatId: string, text: string, senderId = 'op1', messageId = 'm1
   return { chatId, senderId, messageId, text }
 }
 
-/** One minimal entry for the authority-rule table. */
-function entryOf(chatId?: string, senderId?: string): BotEntry {
+/** One minimal role for the authority-rule table. */
+function roleOf(chatId?: string, senderId?: string): BotRole {
   return {
-    config: readBotConfig('telegram', { botToken: 't' }),
-    enabled: true,
+    id: 'r1',
     ...(chatId !== undefined ? { chatId } : {}),
     ...(senderId !== undefined ? { senderId } : {}),
   }
@@ -123,38 +123,57 @@ function entryOf(chatId?: string, senderId?: string): BotEntry {
 describe('operatorAuthorized', () => {
   it('authorizes the bound chat on legacy and platform-less bindings only', () => {
     expect(operatorAuthorized(undefined, 'c1', 'op1')).toBe(false)
-    expect(operatorAuthorized(entryOf('c1'), 'c1', 'op1')).toBe(true)
-    expect(operatorAuthorized(entryOf('c1', ''), 'c1', 'op1')).toBe(true)
-    expect(operatorAuthorized(entryOf('c1', 'op1'), 'c1', 'op1')).toBe(true)
-    expect(operatorAuthorized(entryOf('c1', 'op1'), 'c1', 'other')).toBe(false)
-    expect(operatorAuthorized(entryOf('c1', 'op1'), 'c2', 'other')).toBe(false)
+    expect(operatorAuthorized(roleOf('c1'), 'c1', 'op1')).toBe(true)
+    expect(operatorAuthorized(roleOf('c1', ''), 'c1', 'op1')).toBe(true)
+    expect(operatorAuthorized(roleOf('c1', 'op1'), 'c1', 'op1')).toBe(true)
+    expect(operatorAuthorized(roleOf('c1', 'op1'), 'c1', 'other')).toBe(false)
+    expect(operatorAuthorized(roleOf('c1', 'op1'), 'c2', 'other')).toBe(false)
   })
 
   it('recovers the operator across chats by sender match', () => {
-    expect(operatorAuthorized(entryOf('c1', 'op1'), 'c2', 'op1')).toBe(true)
-    expect(operatorAuthorized(entryOf('c1'), 'c2', 'op1')).toBe(false)
-    expect(operatorAuthorized(entryOf('c1', 'op1'), 'c2', '')).toBe(false)
+    expect(operatorAuthorized(roleOf('c1', 'op1'), 'c2', 'op1')).toBe(true)
+    expect(operatorAuthorized(roleOf('c1'), 'c2', 'op1')).toBe(false)
+    expect(operatorAuthorized(roleOf('c1', 'op1'), 'c2', '')).toBe(false)
   })
 })
 
 describe('BotConversations pairing and authority', () => {
-  it('pairs with the page code, rotates it, and records the sender', async () => {
+  it('pairs the default role with its own code, rotates it, and records the sender', async () => {
     const h = harness()
-    const code = h.store.pairingCode()
+    const code = h.store.rolePairingCode('telegram', 'telegram-default')
     await h.conversations.onInbound('telegram', inbound('chat-1', `/start ${code}`, 'op1'))
-    expect(h.store.entry('telegram')).toMatchObject({ sessionId: 'session-1', chatId: 'chat-1', senderId: 'op1' })
+    expect(h.store.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 'session-1', chatId: 'chat-1', senderId: 'op1' })
     expect(h.sent).toEqual([expect.stringContaining('已配对新会话')])
-    expect(h.store.pairingCode()).not.toBe(code)
-    expect(h.store.consumePairingCode(code)).toBe(false)
+    expect(h.store.rolePairingCode('telegram', 'telegram-default')).not.toBe(code)
+    expect(h.store.consumeRolePairingCode('telegram', code)).toBeUndefined()
+  })
+
+  it('pairs a second role from its own chat without touching the default role', async () => {
+    const h = harness()
+    const added = h.store.addRole('telegram', { name: 'review', persona: '你是评审。' })
+    const code = h.store.rolePairingCode('telegram', added.id)
+    await h.conversations.onInbound('telegram', inbound('chat-2', `/start ${code}`, 'op2', 'm2'))
+    expect(h.store.role('telegram', added.id)).toMatchObject({ sessionId: 'session-1', chatId: 'chat-2', senderId: 'op2' })
+    expect(h.store.role('telegram', 'telegram-default')?.sessionId).toBeUndefined()
+  })
+
+  it('keeps the client-pre-bound session when the chat claims a never-paired role', async () => {
+    const h = harness()
+    const added = h.store.addRole('telegram', { name: 'review' })
+    h.store.bindRole('telegram', added.id, 'session-0')
+    const code = h.store.rolePairingCode('telegram', added.id)
+    await h.conversations.onInbound('telegram', inbound('chat-2', `/start ${code}`, 'op2', 'm2'))
+    expect(h.store.role('telegram', added.id)).toMatchObject({ sessionId: 'session-0', chatId: 'chat-2', senderId: 'op2' })
+    expect(h.sent).toEqual([expect.stringContaining('已接入绑定会话')])
   })
 
   it('rejects a wrong pairing code and keeps the active one', async () => {
     const h = harness()
-    const code = h.store.pairingCode()
+    const code = h.store.rolePairingCode('telegram', 'telegram-default')
     await h.conversations.onInbound('telegram', inbound('chat-1', '/start wrong-code', 'op1'))
     expect(h.sent).toEqual([expect.stringContaining(PAIRING_REJECTED)])
-    expect(h.store.entry('telegram')?.sessionId).toBeUndefined()
-    expect(h.store.pairingCode()).toBe(code)
+    expect(h.store.role('telegram', 'telegram-default')?.sessionId).toBeUndefined()
+    expect(h.store.rolePairingCode('telegram', 'telegram-default')).toBe(code)
   })
 
   it('answers a bare /start and an ordinary message with the pairing hint, never auto-claiming', async () => {
@@ -164,31 +183,31 @@ describe('BotConversations pairing and authority', () => {
     await h.conversations.onInbound('telegram', inbound('chat-1', 'hello', 'op1'))
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]).toContain(PAIRING_HINT)
-    expect(h.store.entry('telegram')?.sessionId).toBeUndefined()
+    expect(h.store.role('telegram', 'telegram-default')?.sessionId).toBeUndefined()
     expect(h.agents.size).toBe(0)
   })
 
   it('rejects /new from a foreign sender without advertising /new', async () => {
     const h = harness()
     const sessionId = await h.createSession()
-    h.store.bind('telegram', sessionId, 'chat-1', 'op1')
+    h.store.bindRole('telegram', 'telegram-default', sessionId, 'chat-1', 'op1')
     await h.conversations.onInbound('telegram', inbound('chat-1', '/new', 'stranger'))
     expect(h.sent).toEqual([expect.stringContaining('已绑定其他会话')])
     expect(h.sent[0]).not.toContain('/new')
-    expect(h.store.entry('telegram')?.sessionId).toBe(sessionId)
+    expect(h.store.role('telegram', 'telegram-default')?.sessionId).toBe(sessionId)
   })
 
   it('lets the operator rebind from another chat via the sender match', async () => {
     const h = harness()
-    h.store.bind('telegram', await h.createSession(), 'chat-1', 'op1')
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
     await h.conversations.onInbound('telegram', inbound('chat-2', '/new', 'op1'))
-    expect(h.store.entry('telegram')).toMatchObject({ sessionId: 'session-2', chatId: 'chat-2', senderId: 'op1' })
+    expect(h.store.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 'session-2', chatId: 'chat-2', senderId: 'op1' })
     expect(h.sent).toEqual([expect.stringContaining('已开始新会话')])
   })
 
   it('forwards the operator and rejects a same-chat foreign sender', async () => {
     const h = harness()
-    h.store.bind('telegram', await h.createSession(), 'chat-1', 'op1')
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
     await h.conversations.onInbound('telegram', inbound('chat-1', 'hello'))
     expect(h.sent).toEqual([])
     expect(h.agents.get('session-1')?.followup).toHaveBeenCalledTimes(1)
@@ -199,15 +218,27 @@ describe('BotConversations pairing and authority', () => {
 
   it('delivers an authorized cross-chat message into the bound session', async () => {
     const h = harness()
-    h.store.bind('telegram', await h.createSession(), 'chat-1', 'op1')
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
     await h.conversations.onInbound('telegram', inbound('chat-2', 'recover', 'op1'))
     expect(h.agents.get('session-1')?.followup).toHaveBeenCalledTimes(1)
     expect(h.sent).toEqual([])
   })
 
+  it('routes each chat to its own role', async () => {
+    const h = harness()
+    const added = h.store.addRole('telegram', { name: 'review' })
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
+    h.store.bindRole('telegram', added.id, await h.createSession(), 'chat-2', 'op2')
+    await h.conversations.onInbound('telegram', inbound('chat-2', 'hello review', 'op2', 'm2'))
+    expect(h.agents.get('session-2')?.followup).toHaveBeenCalledTimes(1)
+    expect(h.agents.get('session-1')?.followup).not.toHaveBeenCalled()
+    await h.conversations.onInbound('telegram', inbound('chat-1', 'hello default', 'op1', 'm3'))
+    expect(h.agents.get('session-1')?.followup).toHaveBeenCalledTimes(1)
+  })
+
   it('lets the operator stop the turn from another chat and keeps strangers out', async () => {
     const h = harness({ interruptible: true })
-    h.store.bind('telegram', await h.createSession(), 'chat-1', 'op1')
+    h.store.bindRole('telegram', 'telegram-default', await h.createSession(), 'chat-1', 'op1')
     await h.conversations.onInbound('telegram', inbound('chat-2', '/stop', 'op1'))
     expect(h.agents.get('session-1')?.interrupt).toHaveBeenCalled()
     expect(h.sent[0]).toContain('已请求中止')
@@ -218,12 +249,12 @@ describe('BotConversations pairing and authority', () => {
 
   it('keeps chatId-only authority for a legacy binding and tightens it on rebind', async () => {
     const h = harness({ legacy: true })
-    expect(h.store.entry('telegram')?.senderId).toBeUndefined()
+    expect(h.store.role('telegram', 'telegram-default')?.senderId).toBeUndefined()
     await h.conversations.onInbound('telegram', inbound('chat-1', 'hello', 'anyone'))
     expect(h.agents.get('session-1')?.followup).toHaveBeenCalledTimes(1)
     await h.conversations.onInbound('telegram', inbound('chat-2', 'hello', 'anyone'))
     expect(h.sent[0]).toContain('已绑定其他会话')
     await h.conversations.onInbound('telegram', inbound('chat-1', '/new', 'op1'))
-    expect(h.store.entry('telegram')).toMatchObject({ sessionId: 'session-2', chatId: 'chat-1', senderId: 'op1' })
+    expect(h.store.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 'session-2', chatId: 'chat-1', senderId: 'op1' })
   })
 })

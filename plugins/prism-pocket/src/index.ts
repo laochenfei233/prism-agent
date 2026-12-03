@@ -12,7 +12,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { IncomingHttpHeaders } from 'node:http'
 import { POCKET_LAN_BIND_PATH, POCKET_PAIRING_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH } from './routes.ts'
 import { encryptPushPayload } from './push/encrypt.ts'
@@ -33,12 +33,13 @@ import { registerPwaAssets, type WebServerLike } from './pwa.ts'
 import { BotStore } from './bots/store.ts'
 import { BotSupervisor } from './bots/supervisor.ts'
 import { BotConversations, operatorAuthorized, readBotHostServices } from './bots/binding.ts'
-import { BotOutbox, assistantTextOf } from './bots/outbox.ts'
+import { BotOutbox, assistantImageRefsOf, assistantTextOf } from './bots/outbox.ts'
 import { BotAskRelay } from './bots/asks.ts'
+import { mediaFromFile } from './bots/media.ts'
 import { InboundDedup } from './bots/shared/dedup.ts'
 import { connectorAccountsOf, trackConnectorStatus } from './bots/connectors.ts'
 import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, runBotAction, type BotRouteDeps } from './bots/routes.ts'
-import type { BotChannelId, BotInbound } from './bots/types.ts'
+import type { BotChannelId, BotInbound, BotMedia } from './bots/types.ts'
 
 export { POCKET_ICON_PATH, POCKET_LAN_BIND_PATH, POCKET_MANIFEST_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH, POCKET_SW_PATH } from './routes.ts'
 export { isOriginTrusted, lanAccess, lanCommands, phoneAccess, phoneTarget, remoteCommands, tunnelAccess, tunnelCommands } from './remote-status.ts'
@@ -239,7 +240,10 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
   // harness's fail-loud policy would exit the process).
   const relay = new BotAskRelay({
     targetOf: sessionId => conversations.targetOf(sessionId),
-    authorized: (channel, chatId, senderId) => operatorAuthorized(store.entry(channel), chatId, senderId),
+    authorized: (sessionId, channel, chatId, senderId) => {
+      const bound = store.roleBySession(sessionId)
+      return bound !== undefined && bound.channel === channel && operatorAuthorized(bound.role, chatId, senderId)
+    },
     send: async (channel, chatId, text) => {
       try {
         await send(channel, chatId, text)
@@ -265,8 +269,8 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
       if (supervisor.handle(channel) === undefined || !store.enabled(channel)) return
       // An empty messageId skips dedup: the platform gave nothing to key on.
       if (message.messageId.length > 0 && !dedup.first(`${channel}:${message.messageId}`)) return
-      const entry = store.entry(channel)
-      if (entry?.sessionId !== undefined && relay.consume(channel, message.chatId, entry.sessionId, message.senderId, message.text)) return
+      const bound = store.roleByChat(channel, message.chatId)
+      if (bound?.sessionId !== undefined && relay.consume(channel, message.chatId, bound.sessionId, message.senderId, message.text)) return
       await conversations.onInbound(channel, message)
     } catch (cause: unknown) {
       warn(cause instanceof Error ? cause.message : String(cause))
@@ -287,10 +291,41 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
 
   registerBotCallbackRoutes(ctx, runtime.webserver, routeDeps)
 
-  // Replies ride the session event stream; only bound sessions relay.
+  // Replies ride the session event stream; only bound sessions relay. Text
+  // chunks through the adapter; image refs and presented files upload as
+  // media through `sendMedia`, degrading to a text notice without it. The
+  // deliverables event reads structurally — the plugin ships without the
+  // deliverables type dependency.
+  const attachments = attachmentsOf(ctx)
+  const deliverImages = async (sessionId: string, refs: readonly string[]): Promise<void> => {
+    if (attachments === undefined) return
+    const media = (await Promise.all(refs.map(async ref => {
+      // shortcut: the host path's hashed filename ships instead of the original upload name; swap for a ref-to-name lookup when one exists.
+      const path = attachments.imageHostPath(ref)
+      return path === undefined ? undefined : await mediaFromFile(path)
+    }))).filter((item): item is BotMedia => item !== undefined)
+    outbox.onAssistantMedia(sessionId, media)
+  }
+  const deliverPresented = async (sessionId: string, cwd: string | undefined, files: readonly unknown[]): Promise<void> => {
+    const media = (await Promise.all(files.map(async file => {
+      const record = typeof file === 'object' && file !== null ? (file as { path?: unknown; description?: unknown }) : undefined
+      const path = typeof record?.path === 'string' && record.path.length > 0 ? record.path : undefined
+      if (path === undefined) return undefined
+      const description = typeof record?.description === 'string' && record.description.length > 0 ? record.description : undefined
+      return await mediaFromFile(resolve(cwd ?? '.', path), undefined, description)
+    }))).filter((item): item is BotMedia => item !== undefined)
+    outbox.onAssistantMedia(sessionId, media)
+  }
   ctx.effect(() => ctx.on('session/event', (session, event) => {
-    if (event.type !== 'assistant/message') return
-    outbox.onAssistantText(session.id, assistantTextOf(event.data.message))
+    if (event.type === 'assistant/message') {
+      outbox.onAssistantText(session.id, assistantTextOf(event.data.message))
+      void deliverImages(session.id, assistantImageRefsOf(event.data.message))
+      return
+    }
+    const widened = event as { type?: unknown; data?: unknown }
+    if (widened.type !== 'deliverables/presented') return
+    const files = (typeof widened.data === 'object' && widened.data !== null ? (widened.data as { files?: unknown }).files : undefined)
+    void deliverPresented(session.id, cwdOf(session), Array.isArray(files) ? files : [])
   }), 'pocket: bot replies')
 
   // The ask relays observe the two answerer waterfalls and always delegate when not claiming.
@@ -315,6 +350,20 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
     relay.dispose()
     await supervisor.dispose()
   }, 'pocket: bots disposal')
+}
+
+/** The attachment store's host-path lookup, read structurally; absent without the store. */
+function attachmentsOf(ctx: Context): { imageHostPath(ref: string): string | undefined } | undefined {
+  const value: unknown = ctx.get('attachments')
+  if (typeof value !== 'object' || value === null) return undefined
+  const read = (value as { imageHostPath?: (ref: string) => string | undefined }).imageHostPath
+  return typeof read === 'function' ? { imageHostPath: (ref: string) => read(ref) } : undefined
+}
+
+/** The session's working directory, read structurally; empty when unrecorded. */
+function cwdOf(session: unknown): string | undefined {
+  const cwd = typeof session === 'object' && session !== null ? (session as { cwd?: unknown }).cwd : undefined
+  return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
 }
 
 /** Answer one authenticated bots request: GET lists, POST acts. */

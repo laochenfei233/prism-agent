@@ -89,13 +89,21 @@ export const BOT_SECRET_FIELDS: Readonly<Record<BotChannelId, readonly string[]>
 /** Connection state of one channel, as the page renders it. */
 export type BotStatus = 'off' | 'starting' | 'online' | 'error'
 
-/** One persisted bot entry: credentials, the switch, and the session binding. */
-export interface BotEntry {
-  readonly config: BotConfig
-  readonly enabled: boolean
-  /** The bound session, when one has been created. */
+/**
+ * One role under a channel: a persona plus the session binding that role
+ * drives. Credentials stay channel-level, so several roles share one
+ * connection and differ only in persona and binding.
+ */
+export interface BotRole {
+  /** Stable role id, unique within its channel. */
+  readonly id: string
+  /** Display name, when the operator set one. */
+  readonly name?: string
+  /** Persona text injected into the bound session's system prompt; `''` clears. */
+  readonly persona?: string
+  /** The bound session, when one exists. */
   readonly sessionId?: string
-  /** The chat the session is bound to, when a chat earned the binding. */
+  /** The chat the role answers in, when a chat claimed it. */
   readonly chatId?: string
   /**
    * The operator sender identity the binding answers to. Bindings recorded by
@@ -104,14 +112,22 @@ export interface BotEntry {
    * platform supplied no sender id and behaves like legacy.
    */
   readonly senderId?: string
+  /** The active claim code of this role; rotated on every successful pairing. */
+  readonly pairingCode?: string
+}
+
+/** One persisted bot entry: credentials, the switch, and the channel's roles. */
+export interface BotEntry {
+  readonly config: BotConfig
+  readonly enabled: boolean
+  /** The channel's roles; the first one receives unbound `/start` pairings. */
+  readonly roles: readonly BotRole[]
 }
 
 /** The `pocket/bots.json` body. */
 export interface BotStoreBody {
-  readonly version: 1
+  readonly version: 2
   readonly bots: Partial<Record<BotChannelId, BotEntry>>
-  /** The active pairing code the page displays; generated on first read and rotated on every successful pairing. */
-  readonly pairingCode?: string
 }
 
 /** One inbound chat message, normalized across channels. */
@@ -145,6 +161,20 @@ export interface BotAdapterHooks {
   onStatus(status: BotStatus, detail?: string): void
 }
 
+/** One outbound media item, fully materialized for upload. */
+export interface BotMedia {
+  /** Whether the platform should render it as a picture. */
+  readonly kind: 'image' | 'file'
+  /** The filename the platform shows. */
+  readonly filename: string
+  /** The MIME type the upload carries. */
+  readonly mime: string
+  /** The file bytes. */
+  readonly bytes: Uint8Array
+  /** The caption text, when the caller supplied one. */
+  readonly caption?: string
+}
+
 /** One running channel connection. */
 export interface BotHandle {
   /** Open the connection; resolves online or throws the failure detail. */
@@ -158,6 +188,13 @@ export interface BotHandle {
    * @param text - the text to deliver.
    */
   send(chatId: string, text: string): Promise<void>
+  /**
+   * Deliver one media item to one chat. Adapters without the affordance
+   * leave it undefined; the outbox then degrades to a text notice.
+   * @param chatId - the platform chat identity from an inbound message.
+   * @param media - the item to upload.
+   */
+  sendMedia?(chatId: string, media: BotMedia): Promise<void>
   /** Probe the credentials without sending; rejects with the failure detail. */
   probe(): Promise<void>
 }

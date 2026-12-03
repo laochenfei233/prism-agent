@@ -1,7 +1,7 @@
 /**
  * The bots list/action route: no secret value — including the callback-signing
- * tokens — ever appears in a list response, and the pairing code rotates
- * through the channel-less action.
+ * tokens — ever appears in a list response, and role management acts through
+ * the channel-scoped actions.
  *
  * @module @prism/prism-pocket/tests/bots
  */
@@ -30,10 +30,27 @@ function routeDeps(): BotRouteDeps {
   return { store, supervisor, deliverInbound: async () => undefined, warn: () => undefined }
 }
 
-/** Read the pairing code out of an action response without trusting it. */
-function pairingCodeOf(value: unknown): string {
-  const code = typeof value === 'object' && value !== null ? (value as { pairingCode?: unknown }).pairingCode : undefined
-  return typeof code === 'string' ? code : ''
+/** Read one channel's role views out of an action response without trusting it. */
+function rolesOf(value: unknown, channel: string): readonly { id: string; pairingCode: string; persona?: string; sessionId?: string }[] {
+  const bots = typeof value === 'object' && value !== null ? (value as { bots?: unknown }).bots : undefined
+  if (!Array.isArray(bots)) return []
+  const record = bots.find(entry => typeof entry === 'object' && entry !== null && (entry as { channel?: unknown }).channel === channel)
+  const roles = typeof record === 'object' && record !== null ? (record as { roles?: unknown }).roles : undefined
+  if (!Array.isArray(roles)) return []
+  return roles.flatMap(role => {
+    const entry = typeof role === 'object' && role !== null ? (role as Record<string, unknown>) : {}
+    const id = typeof entry.id === 'string' ? entry.id : undefined
+    const pairingCode = typeof entry.pairingCode === 'string' ? entry.pairingCode : undefined
+    if (id === undefined || pairingCode === undefined) return []
+    const persona = typeof entry.persona === 'string' ? entry.persona : undefined
+    const sessionId = typeof entry.sessionId === 'string' ? entry.sessionId : undefined
+    return [{
+      id,
+      pairingCode,
+      ...(persona !== undefined ? { persona } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
+    }]
+  })
 }
 
 describe('listView', () => {
@@ -68,27 +85,61 @@ describe('listView', () => {
     expect(listView(deps).bots.find(bot => bot.channel === 'whatsapp')?.values).toEqual({ phoneNumberId: '1' })
   })
 
-  it('exposes the active pairing code for the page to display', () => {
+  it('exposes each role with a generated claim code for the page to display', () => {
     const deps = routeDeps()
-    const code = listView(deps).pairingCode
-    expect(code).toMatch(/^[23456789abcdefghjkmnpqrstuvwxyz]{8}$/u)
-    expect(deps.store.pairingCode()).toBe(code)
+    deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
+    const view = listView(deps).bots.find(bot => bot.channel === 'telegram')
+    const roles = view?.roles ?? []
+    expect(roles).toHaveLength(1)
+    expect(roles[0]?.id).toBe('telegram-default')
+    expect(roles[0]?.pairingCode).toMatch(/^[23456789abcdefghjkmnpqrstuvwxyz]{8}$/u)
+    // An unconfigured channel carries no roles at all.
+    expect(listView(deps).bots.find(bot => bot.channel === 'discord')?.roles).toEqual([])
   })
 })
 
-describe('rotatePairing action', () => {
-  it('is channel-less and rotates the code the list route exposes', async () => {
+describe('role actions', () => {
+  it('adds a role with persona, updates and clears it, and lists the values', async () => {
     const deps = routeDeps()
-    const before = listView(deps).pairingCode
-    const response = await runBotAction(readBotAction({ action: 'rotatePairing' }), deps)
-    const next = pairingCodeOf(response)
-    expect(next).not.toBe(before)
-    expect(deps.store.pairingCode()).toBe(next)
+    deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'roleAdd', name: '评审', persona: '你是严格的评审。' }), deps)
+    const roles = rolesOf(await runBotAction(readBotAction({ channel: 'telegram', action: 'roleUpdate', roleId: 'telegram-default', persona: '' }), deps), 'telegram')
+    const added = roles.find(role => role.id !== 'telegram-default')
+    expect(added?.persona).toBe('你是严格的评审。')
+    expect(roles.find(role => role.id === 'telegram-default')?.persona).toBeUndefined()
+  })
+
+  it('binds and unbinds a session, refusing one another role already holds', async () => {
+    const deps = routeDeps()
+    deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'roleAdd' }), deps)
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'bindSession', roleId: 'telegram-default', sessionId: 's1' }), deps)
+    const unbound = rolesOf(await runBotAction(readBotAction({ channel: 'telegram', action: 'bindSession', roleId: 'telegram-default', sessionId: '' }), deps), 'telegram')
+    expect(unbound.find(role => role.id === 'telegram-default')?.sessionId).toBeUndefined()
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'bindSession', roleId: 'telegram-default', sessionId: 's2' }), deps)
+    // A second role cannot bind the session the default role now holds.
+    const roles = rolesOf(listView(deps), 'telegram')
+    const second = roles.find(role => role.id !== 'telegram-default')
+    expect(second).toBeDefined()
+    await expect(runBotAction(readBotAction({ channel: 'telegram', action: 'bindSession', roleId: second?.id, sessionId: 's2' }), deps))
+      .rejects.toThrow(/already bound/)
+  })
+
+  it('rotates one role claim code and refuses to remove the last role', async () => {
+    const deps = routeDeps()
+    deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
+    const before = rolesOf(listView(deps), 'telegram')[0]?.pairingCode ?? ''
+    const after = rolesOf(await runBotAction(readBotAction({ channel: 'telegram', action: 'rotatePairing', roleId: 'telegram-default' }), deps), 'telegram')[0]?.pairingCode ?? ''
+    expect(after).not.toBe(before)
+    await expect(runBotAction(readBotAction({ channel: 'telegram', action: 'roleRemove', roleId: 'telegram-default' }), deps))
+      .rejects.toThrow(/last role/)
   })
 
   it('still rejects unknown channels, unknown actions, and non-object bodies', () => {
     expect(() => readBotAction({ channel: 'nope', action: 'start' })).toThrow(/unknown channel/)
     expect(() => readBotAction({ channel: 'telegram', action: 'boom' })).toThrow(/unknown action/)
     expect(() => readBotAction('x')).toThrow(/JSON body/)
+    expect(() => readBotAction({ channel: 'telegram', action: 'roleUpdate' })).toThrow(/roleId/)
+    expect(() => readBotAction({ channel: 'telegram', action: 'roleAdd', persona: 'x'.repeat(4001) })).toThrow(/4000/)
   })
 })

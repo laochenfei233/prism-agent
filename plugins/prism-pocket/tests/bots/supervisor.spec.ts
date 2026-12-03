@@ -144,14 +144,14 @@ describe('BotAskRelay', () => {
   const target = { channel: 'telegram' as const, chatId: 'c1' }
 
   /** The operator rule under test: only this sender id resolves an ask. */
-  function onlyOperator(senderId: string): (channel: BotChannelId, chatId: string, from: string) => boolean {
-    return (_channel, _chatId, from) => from === senderId
+  function onlyOperator(senderId: string): (sessionId: string, channel: BotChannelId, chatId: string, from: string) => boolean {
+    return (_sessionId, _channel, _chatId, from) => from === senderId
   }
 
   function relayOf(
     sent: string[],
     targetOf: (sessionId: string) => typeof target | undefined = () => target,
-    authorized: (channel: BotChannelId, chatId: string, senderId: string) => boolean = () => true,
+    authorized: (sessionId: string, channel: BotChannelId, chatId: string, senderId: string) => boolean = () => true,
   ): BotAskRelay {
     return new BotAskRelay({
       targetOf,

@@ -46,6 +46,28 @@ export async function postBotJson(url: string, body: unknown, headers?: Record<s
 }
 
 /**
+ * POST one multipart form carrying text fields and one binary file part.
+ * The Content-Type header is left to the fetch stack so the boundary is set.
+ * @param url - the absolute API URL.
+ * @param fields - the text form fields.
+ * @param file - the binary part: form field name, filename, MIME, bytes.
+ * @param headers - extra headers, typically the authorization.
+ * @returns the parsed JSON body.
+ */
+export async function postBotMultipart(
+  url: string,
+  fields: Readonly<Record<string, string>>,
+  file: { readonly field: string; readonly filename: string; readonly mime: string; readonly bytes: Uint8Array },
+  headers?: Record<string, string>,
+): Promise<unknown> {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(fields)) form.append(name, value)
+  // The bytes come from readFile, so the buffer is a plain ArrayBuffer.
+  form.append(file.field, new Blob([file.bytes as BlobPart], { type: file.mime }), file.filename)
+  return await fetchBotJson(url, { method: 'POST', ...(headers !== undefined ? { headers } : {}), body: form })
+}
+
+/**
  * Read one string field from a JSON object response.
  * @param body - the parsed response.
  * @param field - the field name.

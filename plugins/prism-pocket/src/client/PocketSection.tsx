@@ -25,6 +25,16 @@ interface Step {
   code: string
 }
 
+/** One role's wire view, narrowed by {@link readBots}. */
+interface BotRoleView {
+  readonly id: string
+  readonly name?: string
+  readonly persona?: string
+  readonly sessionId?: string
+  readonly chatId?: string
+  readonly pairingCode: string
+}
+
 /** One channel's wire view, narrowed by {@link readBots}. */
 interface BotView {
   readonly channel: string
@@ -33,6 +43,7 @@ interface BotView {
   readonly detail?: string
   readonly setFields: ReadonlySet<string>
   readonly values: Readonly<Record<string, string>>
+  readonly roles: readonly BotRoleView[]
   readonly callback?: boolean
 }
 
@@ -54,8 +65,6 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
   const [status, setStatus] = useState<PocketRemoteStatus | null>(null)
   const [bots, setBots] = useState<readonly BotView[]>([])
   const [connectorPhases, setConnectorPhases] = useState<Readonly<Record<string, string>>>({})
-  const [pairingCode, setPairingCode] = useState('')
-  const [pairingNote, setPairingNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pushNote, setPushNote] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -67,11 +76,10 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
   const [binding, setBinding] = useState(false)
   const requestSeq = useRef(0)
 
-  /** Apply a bots-list response body to the channel list and the pairing code. */
+  /** Apply a bots-list response body to the channel list. */
   const applyList = useCallback((body: unknown): void => {
     setBots(readBots(body))
     setConnectorPhases(readConnectorPhases(body))
-    setPairingCode(readPairingCode(body))
   }, [])
 
   const refresh = useCallback(async (seq: number): Promise<void> => {
@@ -111,23 +119,12 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
     }).catch(() => {})
   }
 
-  const act = (channel: string, action: string, config?: unknown): Promise<void> =>
+  const act = (channel: string, action: string, body?: Record<string, unknown>): Promise<void> =>
     requestJson(POCKET_BOTS_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(config === undefined ? { channel, action } : { channel, action, config, enabled: true }),
+      body: JSON.stringify({ channel, action, ...body }),
     }).then((value) => { applyList(value) })
-
-  const rotatePairing = (): void => {
-    setPairingNote(null)
-    void requestJson(POCKET_BOTS_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'rotatePairing' }),
-    })
-      .then(applyList)
-      .catch((cause: unknown) => { setPairingNote(cause instanceof Error ? cause.message : String(cause)) })
-  }
 
   const subscribe = (): void => {
     if (status === null) return
@@ -307,26 +304,6 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
               : <p className='prism-qr-empty'>{t('phone.qr.unavailable')}</p>}
             <span className='prism-qr-caption'>{t('phone.qr')}</span>
             <span className='prism-step-hint'>{t('phone.qr.credential')}</span>
-            {pairingCode !== '' && (
-              <div className='prism-pairing'>
-                <span className='prism-qr-caption'>{t('phone.pairing')}</span>
-                <code className='prism-code'>{pairingCode}</code>
-                <div className='prism-actions'>
-                  <button
-                    type='button'
-                    className='prism-button prism-button-quiet'
-                    onClick={() => copy('pairing', pairingCode)}
-                  >
-                    {copied === 'pairing' ? t('phone.copied') : t('phone.copy')}
-                  </button>
-                  <button type='button' className='prism-button prism-button-quiet' onClick={rotatePairing}>
-                    {t('phone.pairing.rotate')}
-                  </button>
-                </div>
-                {pairingNote !== null && <p className='prism-note'>{pairingNote}</p>}
-                <span className='prism-step-hint'>{t('phone.pairing.hint')}</span>
-              </div>
-            )}
           </div>
           <div className='prism-phone-side'>
             <div className='prism-verdict' data-tone={verdict}>
@@ -494,7 +471,7 @@ function ChannelCard(props: {
   readonly t: (key: PocketLocaleKey) => string
   readonly copied: string | null
   readonly onCopy: (label: string, text: string) => void
-  readonly act: (channel: string, action: string, config?: unknown) => Promise<void>
+  readonly act: (channel: string, action: string, body?: Record<string, unknown>) => Promise<void>
   readonly publicOrigin: string | undefined
 }): ReactElement {
   const { meta, view, t, copied, onCopy, act, publicOrigin } = props
@@ -503,11 +480,11 @@ function ChannelCard(props: {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
-  const run = (action: string): void => {
+  const run = (action: string, body?: Record<string, unknown>): void => {
     if (busy) return
     setBusy(true)
     setNote(null)
-    void act(meta.id, action)
+    void act(meta.id, action, body)
       .then(() => {
         if (action === 'start') setNote(t('bots.started'))
         if (action === 'stop') setNote(t('bots.stopped'))
@@ -535,7 +512,7 @@ function ChannelCard(props: {
       return
     }
     setBusy(true)
-    void act(meta.id, 'config', config)
+    void act(meta.id, 'config', { config, enabled: true })
       .then(() => {
         setValues({})
         setNote(t('bots.saved'))
@@ -576,6 +553,30 @@ function ChannelCard(props: {
           </button>
         </div>
       </header>
+      {view.roles.length > 0 && (
+        <div className='prism-channel-form'>
+          {view.roles.map((role, index) => (
+            <div key={role.id} className='prism-pairing'>
+              <span className='prism-qr-caption'>
+                {role.name !== undefined && role.name.length > 0 ? role.name : index === 0 ? t('bots.role.default') : role.id}
+              </span>
+              <code className='prism-code'>{role.pairingCode}</code>
+              <div className='prism-actions'>
+                <button type='button' className='prism-button prism-button-quiet' onClick={() => { onCopy(role.id, role.pairingCode) }}>
+                  {copied === role.id ? t('phone.copied') : t('phone.copy')}
+                </button>
+                <button type='button' className='prism-button prism-button-quiet' disabled={busy} onClick={() => { run('rotatePairing', { roleId: role.id }) }}>
+                  {t('phone.pairing.rotate')}
+                </button>
+              </div>
+              {role.sessionId !== undefined
+                ? <span className='prism-step-hint'>{t('bots.role.bound').replace('{id}', role.sessionId)}</span>
+                : <span className='prism-step-hint'>{t('bots.role.unbound')}</span>}
+              <span className='prism-step-hint'>{t('phone.pairing.hint')}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {expanded && (
         <div className='prism-channel-form'>
           <p className='prism-channel-hint'>{t(meta.hint)}</p>
@@ -804,13 +805,29 @@ function readValues(value: unknown): Readonly<Record<string, string>> {
 }
 
 /**
- * Narrow the pairing code out of a bots-list body; a malformed body reads as none.
- * @param value - the list route's response body.
- * @returns the active pairing code, or `''` when the body carries none.
+ * Narrow one channel's roles out of a bots-list body; a malformed body reads
+ * as none, and a role without an id or claim code is dropped.
  */
-function readPairingCode(value: unknown): string {
-  const code = objectOf(value)?.pairingCode
-  return typeof code === 'string' && code.length > 0 ? code : ''
+function readRoles(value: unknown): readonly BotRoleView[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(role => {
+    const record = objectOf(role)
+    const id = stringOf(record?.id)
+    const pairingCode = stringOf(record?.pairingCode)
+    if (id === undefined || pairingCode === undefined) return []
+    const name = stringOf(record?.name)
+    const persona = stringOf(record?.persona)
+    const sessionId = stringOf(record?.sessionId)
+    const chatId = stringOf(record?.chatId)
+    return [{
+      id,
+      pairingCode,
+      ...(name !== undefined ? { name } : {}),
+      ...(persona !== undefined ? { persona } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(chatId !== undefined ? { chatId } : {}),
+    }]
+  })
 }
 
 /**
@@ -857,6 +874,7 @@ function readBots(value: unknown): readonly BotView[] {
       ...(detail !== undefined ? { detail } : {}),
       setFields,
       values: readValues(record?.values),
+      roles: readRoles(record?.roles),
       ...(stringOf(record?.callbackPath) !== undefined ? { callback: true } : {}),
     }]
   })

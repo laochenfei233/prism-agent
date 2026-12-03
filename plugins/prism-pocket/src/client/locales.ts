@@ -83,6 +83,11 @@ export type PocketLocaleKey =
   | 'bots.callback.hint'
   | 'bots.field.stored'
   | 'bots.field.placeholder'
+  | 'bots.role.default'
+  | 'bots.role.code'
+  | 'bots.role.bound'
+  | 'bots.role.unbound'
+  | 'bots.role.remove'
   | 'status.off'
   | 'status.starting'
   | 'status.online'
@@ -151,7 +156,7 @@ export const en: Record<PocketLocaleKey, string> = {
   'phone.qr.credential': 'The code opens the access request page, not the workspace. Approve the phone in this panel before it can sign in.',
   'phone.pairing': 'Bot pairing code',
   'phone.pairing.rotate': 'New code',
-  'phone.pairing.hint': 'Send /start <code> from your chat to bind the bot to you.',
+  'phone.pairing.hint': 'Send /start <code> from your chat to bind that role to you.',
   'access.pending': 'A phone is asking for access',
   'access.from': 'From {ip}',
   'access.unknown': 'an unknown address',
@@ -210,6 +215,11 @@ export const en: Record<PocketLocaleKey, string> = {
   'bots.callback.hint': 'The address must be reachable from the public internet — expose it with Tailscale Funnel or your own reverse proxy.',
   'bots.field.stored': 'stored',
   'bots.field.placeholder': 'Keep empty to keep the stored value',
+  'bots.role.default': 'Default role',
+  'bots.role.code': 'Claim code',
+  'bots.role.bound': 'Bound session: {id}',
+  'bots.role.unbound': 'Not claimed yet',
+  'bots.role.remove': 'Remove role',
   'status.off': 'Off',
   'status.starting': 'Connecting',
   'status.online': 'Online',
@@ -279,7 +289,7 @@ export const zh: Record<PocketLocaleKey, string> = {
   'phone.qr.credential': '二维码打开的是接入申请页，不含登录链接——要在这里点「允许」，手机才能进入。',
   'phone.pairing': 'Bot 配对码',
   'phone.pairing.rotate': '换一个',
-  'phone.pairing.hint': '在你的聊天里发送 /start <配对码>，即可把 bot 绑定到你。',
+  'phone.pairing.hint': '在你的聊天里发送 /start <配对码>，即可把该角色绑定到你。',
   'access.pending': '有手机正在申请接入',
   'access.from': '来自 {ip}',
   'access.unknown': '未知地址',
@@ -338,6 +348,11 @@ export const zh: Record<PocketLocaleKey, string> = {
   'bots.callback.hint': '该地址必须能被公网访问——用 Tailscale Funnel 或你自己的反向代理暴露。',
   'bots.field.stored': '已保存',
   'bots.field.placeholder': '留空保持已保存的值',
+  'bots.role.default': '默认角色',
+  'bots.role.code': '认领码',
+  'bots.role.bound': '绑定会话:{id}',
+  'bots.role.unbound': '尚未认领',
+  'bots.role.remove': '删除角色',
   'status.off': '未连接',
   'status.starting': '连接中',
   'status.online': '在线',

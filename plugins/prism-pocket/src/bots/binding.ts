@@ -1,13 +1,15 @@
 /**
- * Session binding and delivery: every bot drives one bound session, and the
- * binding records the operator's sender identity — only that identity (or,
- * on legacy alpha bindings without one, the bound chat) may drive the
+ * Session binding and delivery: every bot role drives one bound session, and
+ * the binding records the operator's sender identity — only that identity
+ * (or, on legacy alpha bindings without one, the bound chat) may drive the
  * session, rebind it with `/new`, or answer asks. The sender match also
  * recovers across chats, replacing the old open `/new` recovery path.
- * First binding is explicit: an unbound channel pairs through `/start <code>`
- * with the code the Pocket page displays. Inbound chat text reaches the
- * agent as a `pocket-bot`-sourced user message through the schedule delivery
- * pattern (followup + flush inside `withoutInitiator`).
+ * First binding is explicit: an unbound chat pairs through `/start <code>`
+ * with the claim code of one role the Pocket page displays; a role the
+ * client pre-bound to a session keeps that session when the chat claims it.
+ * Inbound chat text reaches the agent as a `pocket-bot`-sourced user message
+ * through the schedule delivery pattern (followup + flush inside
+ * `withoutInitiator`).
  *
  * @module @prism/prism-pocket/bots
  */
@@ -15,7 +17,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import type { BotChannelId, BotEntry, BotInbound } from './types.ts'
+import type { BotChannelId, BotInbound, BotRole } from './types.ts'
 import type { BotStore } from './store.ts'
 import { HELP_TEXT, decideInbound } from './inbox.ts'
 
@@ -75,24 +77,24 @@ export interface BotReplyTarget {
 }
 
 /**
- * The authority rule: a message is operator-authorized against a binding
- * when it comes from the bound chat and the binding carries no sender
- * identity (legacy or platform-less), or when the sender identity matches
- * the recorded one even from a different chat (operator recovery).
- * @param entry - the channel's stored entry, when present.
+ * The authority rule: a message is operator-authorized against a role's
+ * binding when it comes from the bound chat and the binding carries no
+ * sender identity (legacy or platform-less), or when the sender identity
+ * matches the recorded one even from a different chat (operator recovery).
+ * @param role - the role whose binding is in question, when present.
  * @param chatId - the chat the message arrived in.
  * @param senderId - the sender identity the platform carried (`''` = unknown).
  * @returns whether the sender may drive, rebind, or answer for the binding.
  */
-export function operatorAuthorized(entry: BotEntry | undefined, chatId: string, senderId: string): boolean {
-  if (entry === undefined) return false
-  const operatorScoped = entry.senderId !== undefined && entry.senderId.length > 0
-  if (operatorScoped && senderId.length > 0 && entry.senderId === senderId) return true
-  return entry.chatId === chatId && (!operatorScoped || entry.senderId === senderId)
+export function operatorAuthorized(role: BotRole | undefined, chatId: string, senderId: string): boolean {
+  if (role === undefined) return false
+  const operatorScoped = role.senderId !== undefined && role.senderId.length > 0
+  if (operatorScoped && senderId.length > 0 && role.senderId === senderId) return true
+  return role.chatId === chatId && (!operatorScoped || role.senderId === senderId)
 }
 
 /** The bilingual instruction an unbound chat receives: pairing is explicit, never automatic. */
-export const PAIRING_HINT = '请先配对：在口袋页面获取配对码，然后发送 /start <配对码> · Pair first: get the code from the Pocket page, then send /start <code>.'
+export const PAIRING_HINT = '请先配对：在口袋页面对应角色的卡片获取配对码，然后发送 /start <配对码> · Pair first: get one role\'s code from its Pocket card, then send /start <code>.'
 
 /** The bilingual rejection of a wrong or stale pairing code. */
 export const PAIRING_REJECTED = '配对码不正确——请从口袋页面获取最新配对码后重试 · Wrong pairing code — get the current one from the Pocket page and try again.'
@@ -113,13 +115,10 @@ export class BotConversations {
 
   /** The chat a session's replies go to, when a bot bound it. */
   targetOf(sessionId: string): BotReplyTarget | undefined {
-    for (const channel of this.deps.store.enabledChannels()) {
-      const entry = this.deps.store.entry(channel)
-      if (entry?.sessionId === sessionId && entry.chatId !== undefined) {
-        return { channel, chatId: entry.chatId }
-      }
-    }
-    return undefined
+    const found = this.deps.store.roleBySession(sessionId)
+    if (found === undefined || found.role.chatId === undefined) return undefined
+    if (!this.deps.store.enabled(found.channel)) return undefined
+    return { channel: found.channel, chatId: found.role.chatId }
   }
 
   /**
@@ -156,14 +155,25 @@ export class BotConversations {
   }
 
   /**
-   * `/new`: create a fresh blank session and bind it to this chat. Only the
-   * operator may rebind; a channel without a binding is told to pair first.
+   * The role one message targets: its bound chat first, then the operator
+   * sender recovery across chats.
+   */
+  private resolveRole(channel: BotChannelId, message: BotInbound): BotRole | undefined {
+    const byChat = this.deps.store.roleByChat(channel, message.chatId)
+    if (byChat !== undefined) return byChat
+    return this.deps.store.roleBySender(channel, message.senderId)
+  }
+
+  /**
+   * `/new`: create a fresh blank session and bind it to this chat's role.
+   * Only the operator may rebind; a channel without a binding is told to
+   * pair first.
    * @param channel - the channel the command arrived on.
    * @param message - the inbound message carrying the sender identity.
    */
   async rebind(channel: BotChannelId, message: BotInbound): Promise<void> {
-    const entry = this.deps.store.entry(channel)
-    if (!operatorAuthorized(entry, message.chatId, message.senderId)) {
+    const role = this.resolveRole(channel, message)
+    if (role === undefined || !operatorAuthorized(role, message.chatId, message.senderId)) {
       await this.rejectUnboundOrForeign(channel, message.chatId)
       return
     }
@@ -173,14 +183,16 @@ export class BotConversations {
       await this.deps.hooks.send(channel, message.chatId, '创建新会话失败 · Failed to create a new session.')
       return
     }
-    this.bindTo(channel, sessionId, message.chatId, message.senderId)
+    this.bindTo(channel, role, sessionId, message.chatId, message.senderId)
     await this.deps.hooks.send(channel, message.chatId, `已开始新会话 · Started a new session (${sessionId})`)
   }
 
   /**
-   * `/start <code>`: pair this chat explicitly. A code matching the store's
-   * active one binds the channel (replacing any existing binding) and the
-   * store rotates the code; bare `/start` or a wrong code gets the hint.
+   * `/start <code>`: pair this chat explicitly. A code matching one of the
+   * channel's roles binds that role (replacing an existing binding) and the
+   * store rotates the code. A role the client already bound to a session but
+   * whose chat never claimed keeps that session; otherwise a fresh blank
+   * session is created. Bare `/start` or a wrong code gets the hint.
    * @param channel - the channel the command arrived on.
    * @param message - the inbound message carrying the sender identity.
    * @param code - the pairing code argument, when the chat sent one.
@@ -194,8 +206,20 @@ export class BotConversations {
       await this.deps.hooks.send(channel, message.chatId, PAIRING_NEEDS_CONFIG)
       return
     }
-    if (!this.deps.store.consumePairingCode(code)) {
+    const roleId = this.deps.store.consumeRolePairingCode(channel, code)
+    if (roleId === undefined) {
       await this.deps.hooks.send(channel, message.chatId, PAIRING_REJECTED)
+      return
+    }
+    const role = this.deps.store.role(channel, roleId)
+    if (role === undefined) {
+      await this.deps.hooks.send(channel, message.chatId, PAIRING_REJECTED)
+      return
+    }
+    if (role.sessionId !== undefined && role.chatId === undefined) {
+      // The client chose the session; the chat only claims it.
+      this.bindTo(channel, role, role.sessionId, message.chatId, message.senderId)
+      await this.deps.hooks.send(channel, message.chatId, `已接入绑定会话 · Linked to the chosen session (${role.sessionId})`)
       return
     }
     const created = await this.deps.sessionController.create({})
@@ -204,7 +228,7 @@ export class BotConversations {
       await this.deps.hooks.send(channel, message.chatId, '创建会话失败 · Failed to create a session.')
       return
     }
-    this.bindTo(channel, sessionId, message.chatId, message.senderId)
+    this.bindTo(channel, role, sessionId, message.chatId, message.senderId)
     await this.deps.hooks.send(channel, message.chatId, `已配对新会话 · Paired a new session (${sessionId})`)
   }
 
@@ -215,12 +239,12 @@ export class BotConversations {
    * @param message - the inbound message carrying the sender identity.
    */
   async stopTurn(channel: BotChannelId, message: BotInbound): Promise<void> {
-    const entry = this.deps.store.entry(channel)
-    if (!operatorAuthorized(entry, message.chatId, message.senderId) || entry?.sessionId === undefined) {
+    const role = this.resolveRole(channel, message)
+    if (!operatorAuthorized(role, message.chatId, message.senderId) || role?.sessionId === undefined) {
       await this.deps.hooks.send(channel, message.chatId, '当前没有绑定的会话 · No bound session for this chat.')
       return
     }
-    const resolved = await this.deps.sessionController.resolveAgent(entry.sessionId)
+    const resolved = await this.deps.sessionController.resolveAgent(role.sessionId)
     const agent = resolved.agent
     if (agent === undefined || typeof agent.interrupt !== 'function') {
       await this.deps.hooks.send(channel, message.chatId, '请在应用内中止当前回合 · Stop the turn from the app.')
@@ -239,12 +263,12 @@ export class BotConversations {
    * @param message - the normalized inbound message.
    */
   async forward(channel: BotChannelId, message: BotInbound): Promise<void> {
-    const entry = this.deps.store.entry(channel)
-    if (entry?.sessionId === undefined || !operatorAuthorized(entry, message.chatId, message.senderId)) {
+    const role = this.resolveRole(channel, message)
+    if (role?.sessionId === undefined || !operatorAuthorized(role, message.chatId, message.senderId)) {
       await this.rejectUnboundOrForeign(channel, message.chatId)
       return
     }
-    const resolved = await this.deps.sessionController.resolveAgent(entry.sessionId)
+    const resolved = await this.deps.sessionController.resolveAgent(role.sessionId)
     if (resolved.agent === undefined) {
       // The bound session is gone; rebind to the operator's current chat.
       const created = await this.deps.sessionController.create({})
@@ -253,23 +277,23 @@ export class BotConversations {
         await this.deps.hooks.send(channel, message.chatId, '会话已失效且无法重建 · The bound session is gone and could not be recreated.')
         return
       }
-      this.bindTo(channel, fresh, message.chatId, message.senderId)
+      this.bindTo(channel, role, fresh, message.chatId, message.senderId)
       await this.deliver(fresh, message)
       return
     }
-    await this.deliver(entry.sessionId, message)
+    await this.deliver(role.sessionId, message)
   }
 
   /** The unbound and the foreign read differently: only a live binding speaks of another chat. */
   private async rejectUnboundOrForeign(channel: BotChannelId, chatId: string): Promise<void> {
-    const entry = this.deps.store.entry(channel)
-    if (entry?.sessionId !== undefined && entry.chatId !== undefined) await this.rejectForeignChat(channel, chatId)
+    const claimed = this.deps.store.roles(channel).some(role => role.sessionId !== undefined && role.chatId !== undefined)
+    if (claimed) await this.rejectForeignChat(channel, chatId)
     else await this.deps.hooks.send(channel, chatId, PAIRING_HINT)
   }
 
-  /** Persist one binding and report it upward. */
-  private bindTo(channel: BotChannelId, sessionId: string, chatId: string, senderId: string): void {
-    this.deps.store.bind(channel, sessionId, chatId, senderId)
+  /** Persist one binding and report it upward; the store fails loud on conflicts. */
+  private bindTo(channel: BotChannelId, role: BotRole, sessionId: string, chatId: string, senderId: string): void {
+    this.deps.store.bindRole(channel, role.id, sessionId, chatId, senderId)
     this.deps.hooks.onBound(channel, sessionId, chatId)
   }
 
