@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   Button, Input, PathLabel, StateDot, Tag, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { WikiCandidateStatus } from '../types.ts'
+import type { WikiCandidateSourceKind, WikiCandidateStatus } from '../types.ts'
 import type {
   WikiCandidateAddRequest, WikiCandidateDismissRequest, WikiCandidateMutationValue,
   WikiCandidatePayload, WikiCandidatesValue, WikiReviewDispatchApiRequest,
@@ -44,6 +44,12 @@ const CANDIDATE_STATUS_KEYS: Record<WikiCandidateStatus, WikiLocaleKey> = {
   pending: 'candidateStatusPending',
   dispatched: 'candidateStatusDispatched',
   rejected: 'candidateStatusRejected',
+}
+
+const CANDIDATE_ORIGIN_KEYS: Record<WikiCandidateSourceKind, WikiLocaleKey> = {
+  turn: 'candidateOriginTurn',
+  'raw-source': 'candidateOriginRaw',
+  manual: 'candidateOriginManual',
 }
 
 function candidateTone(status: WikiCandidateStatus): TagTone {
@@ -213,7 +219,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                 <div className={css.ruleHead}>
                   <span className={css.rowTitle}>{candidate.title}</span>
                   <Tag tone={candidateTone(candidate.status)}>{t(CANDIDATE_STATUS_KEYS[candidate.status])}</Tag>
-                  <Tag tone="outline">{candidate.sourceKind}</Tag>
+                  <Tag tone="outline">{t(CANDIDATE_ORIGIN_KEYS[candidate.sourceKind])}</Tag>
                 </div>
                 <p className={css.hitExcerpt}>{candidate.summary}</p>
                 {candidate.reviewSessionId !== null && (
@@ -276,6 +282,8 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                     void file.text().then((loaded) => {
                       setSourceText(loaded)
                       if (sourcePath.trim() === '') setSourcePath(`imports/${file.name}`)
+                    }, (error: unknown) => {
+                      onFailure(t('sourceFailed', { reason: errorMessage(error) }))
                     })
                   }}
                 />
@@ -318,7 +326,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                     disabled={busyId !== null}
                     onClick={() => { void inspectSource(src.path) }}
                   >
-                    {t('tabPage')}
+                    {t('rawSourcePreview')}
                   </Button>
                   {!src.integrated && (
                     <Button

@@ -651,21 +651,18 @@ export class WikiVaultService extends Service {
       )
     }
 
+    const sessionId = brandString<SessionId>(`wiki-review-${randomUUID()}`)
     let prompt: string
     let cwd = this.vaultRoot()
     let candidateId: string | undefined
 
     if (request.kind === 'candidate') {
-      const candidate = await this.requireCandidates().get(request.candidateId)
-      if (candidate === null) {
-        throw new WikiCandidateError(`candidate "${request.candidateId}" does not exist`, 'WIKI_CANDIDATE_NOT_FOUND')
-      }
-      if (candidate.status !== 'pending') {
-        throw new WikiCandidateError(`candidate "${request.candidateId}" is already ${candidate.status}`, 'WIKI_CANDIDATE_STATE')
-      }
-      candidateId = candidate.id
-      if (candidate.workspace !== null && candidate.workspace !== '') cwd = candidate.workspace
-      prompt = buildCandidateReviewPrompt(candidate)
+      // Atomically claim the pending candidate before launching the Agent so
+      // concurrent approvals cannot spawn duplicate Review-Compiler sessions.
+      const claimed = await this.requireCandidates().markDispatched(request.candidateId, sessionId)
+      candidateId = claimed.id
+      if (claimed.workspace !== null && claimed.workspace !== '') cwd = claimed.workspace
+      prompt = buildCandidateReviewPrompt(claimed)
     } else if (request.kind === 'source') {
       const slice = await this.readSource(request.path)
       prompt = buildSourceReviewPrompt(request.path, slice.text, slice.truncated)
@@ -678,23 +675,24 @@ export class WikiVaultService extends Service {
       prompt = buildQueryPrompt(query, request.pages ?? [])
     }
 
-    const sessionId = brandString<SessionId>(`wiki-review-${randomUUID()}`)
     this.reviewSessions.add(sessionId)
-    const { agent } = await registry.create({
-      sessionId,
-      agentOptions: this.reviewAgentOptions(),
-      meta: { cwd },
-    })
-    agent.followup(createUserMessage({
-      content: [{ type: 'text', text: prompt }],
-      source: { kind: 'user' },
-    }))
-
-    if (candidateId !== undefined) {
-      await this.requireCandidates().markDispatched(candidateId, sessionId)
-      return { sessionId, candidateId }
+    try {
+      const { agent } = await registry.create({
+        sessionId,
+        agentOptions: this.reviewAgentOptions(),
+        meta: { cwd },
+      })
+      agent.followup(createUserMessage({
+        content: [{ type: 'text', text: prompt }],
+        source: { kind: 'user' },
+      }))
+    } catch (error: unknown) {
+      this.reviewSessions.delete(sessionId)
+      if (candidateId !== undefined) await this.requireCandidates().revertDispatch(candidateId, sessionId)
+      throw error
     }
-    return { sessionId }
+
+    return candidateId === undefined ? { sessionId } : { sessionId, candidateId }
   }
 
   private reviewAgentOptions(): AgentOptions {
@@ -710,6 +708,7 @@ export class WikiVaultService extends Service {
   private sessionTracking(agent: Agent): {
     readonly injectedPages: ReadonlySet<string>
     readonly schemaDelivered: boolean
+    readonly projected: boolean
     readonly local: LocalSessionState
   } {
     let local = this.localState.get(agent)
@@ -724,14 +723,17 @@ export class WikiVaultService extends Service {
         local.schemaDelivered = false
         local.compactions = projected.compactions
       }
-      const injectedPages = new Set<string>([...projected.injectedPages, ...local.injectedPages])
+      // When sessionProjections is active, routed page dedupe comes strictly
+      // from committed session events so an outer rejection or abort never
+      // suppresses un-committed pages on the next attempt.
       return {
-        injectedPages,
+        injectedPages: new Set<string>(projected.injectedPages),
         schemaDelivered: projected.schemaDelivered || local.schemaDelivered,
+        projected: true,
         local,
       }
     }
-    return { injectedPages: local.injectedPages, schemaDelivered: local.schemaDelivered, local }
+    return { injectedPages: local.injectedPages, schemaDelivered: local.schemaDelivered, projected: false, local }
   }
 
   private async buildPreStepFrame(
@@ -745,12 +747,11 @@ export class WikiVaultService extends Service {
 
     if (this.config.autoRouteEnabled.get()) {
       const query = latestHumanPromptText(messages)
-      const workspace = agent.session.header.cwd
-      if (query !== '' || (workspace !== undefined && workspace !== '')) {
-        const routed = await this.routeForTurn(query, workspace, tracking.injectedPages)
-        if (routed !== null && routed.hits.length > 0 && routed.previewText !== '') {
+      if (query !== '') {
+        const routed = await this.routeForTurn(query, agent.session.header.cwd, tracking.injectedPages)
+        if (routed !== null && routed.previewText !== '') {
           routedText = routed.previewText
-          routedPaths = routed.hits.map(hit => hit.path)
+          routedPaths = extractInjectedWikiPaths(routed.previewText)
           if (this.config.schemaDeliveryEnabled.get() && !tracking.schemaDelivered) {
             this.schemaPending.add(agent)
           }
@@ -762,7 +763,9 @@ export class WikiVaultService extends Service {
     if (schemaText !== '') sections.push({ name: 'prism-wiki-schema', text: schemaText })
     if (routedText !== '') {
       sections.push({ name: 'prism-wiki-context', text: routedText })
-      for (const path of routedPaths) tracking.local.injectedPages.add(path)
+      if (!tracking.projected) {
+        for (const path of routedPaths) tracking.local.injectedPages.add(path)
+      }
     }
     if (sections.length === 0) return null
     return { text: sections.map(section => section.text).join('\n\n'), sections }
@@ -796,12 +799,9 @@ export class WikiVaultService extends Service {
       }
       const maxPages = this.config.autoRouteMaxPages.get()
       const maxChars = this.config.autoRouteMaxChars.get()
-      let ftsHits: readonly WikiSearchHit[] = []
-      if (query.trim() !== '') {
-        const index = this.requireIndex()
-        await index.reconcile(toSearchEntries(pageEntries))
-        ftsHits = await index.search(query, { limit: Math.max(maxPages, this.config.maxSearchResults.get()) })
-      }
+      const index = this.requireIndex()
+      await index.reconcile(toSearchEntries(pageEntries))
+      const ftsHits = await index.search(query, { limit: Math.max(maxPages, this.config.maxSearchResults.get()) })
       return routePages(
         pageEntries.map(entry => entry.page),
         rules,
@@ -851,7 +851,7 @@ export class WikiVaultService extends Service {
     const wroteWiki = this.turnWroteWiki.has(agent)
     this.turnWroteWiki.delete(agent)
     if (!this.config.captureCandidatesOnTurnEnd.get()) return
-    if (wroteWiki || this.reviewSessions.has(agent.session.id)) return
+    if (wroteWiki || this.reviewSessions.has(agent.session.id) || agent.session.id.startsWith('wiki-review-')) return
 
     const turn = extractLatestTurnSummary(agent.session.deriveMessages())
     if (turn === null) return
@@ -913,10 +913,10 @@ function messageText(message: Message): string {
   return parts.join('\n').trim()
 }
 
-/** Extract the latest non-plugin user prompt text from candidate step messages. */
+/** Extract the latest human user prompt text from candidate step messages. */
 function latestHumanPromptText(messages: readonly UserMessage[]): string {
   for (const message of [...messages].reverse()) {
-    if (message.source.kind === 'prism-wiki') continue
+    if (message.source.kind !== 'user') continue
     const text = messageText(message)
     if (text !== '') return text
   }

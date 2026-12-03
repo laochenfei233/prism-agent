@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
-  Button, FileTypeIcon, Input, PathLabel, Pill, StateDot, Tag, type TagTone,
+  Button, DisclosureRow, FileTypeIcon, Input, PathLabel, Pill, StateDot, Tag, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { WikiRouteMode, WikiRouteReasonKind } from '../types.ts'
 import type {
@@ -70,9 +70,9 @@ function reasonTone(kind: WikiRouteReasonKind): TagTone {
   return 'outline'
 }
 
-/** Split comma-separated input into trimmed non-empty strings. */
+/** Split comma-separated input (ASCII or CJK commas) into trimmed non-empty strings. */
 function splitList(raw: string): readonly string[] {
-  return raw.split(',').map(item => item.trim()).filter(Boolean)
+  return raw.split(/[,，]/u).map(item => item.trim()).filter(Boolean)
 }
 
 /** Build an empty rule draft for the inline rule creator. */
@@ -133,6 +133,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
   const [workspace, setWorkspace] = useState('')
   const [routing, setRouting] = useState(false)
   const [result, setResult] = useState<WikiRouteApiValue | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const [rules, setRules] = useState<readonly WikiRouteRulePayload[]>([])
   const [revision, setRevision] = useState<string | null>(null)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
@@ -271,11 +272,17 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
             </ul>
             {result.previewText !== '' && (
               <div className={css.sourcePanel}>
-                <div className={css.sourceHead}>
-                  <span className={css.fieldLabel}>{t('routePreviewTitle')}</span>
-                  {result.truncated && <span className={css.hint}>{t('routeTruncated')}</span>}
-                </div>
-                <pre className={css.sourceText}>{result.previewText}</pre>
+                <DisclosureRow
+                  icon={<FileTypeIcon path="preview.md" size={14} />}
+                  title={t('routePreviewTitle')}
+                  open={previewOpen}
+                  expandable
+                  onToggle={() => { setPreviewOpen(open => !open) }}
+                  collapsedContent={result.truncated ? <span className={css.hint}>{t('routeTruncated')}</span> : undefined}
+                >
+                  {result.truncated && <p className={css.hint}>{t('routeTruncated')}</p>}
+                  <pre className={css.sourceText}>{result.previewText}</pre>
+                </DisclosureRow>
               </div>
             )}
           </>

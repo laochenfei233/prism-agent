@@ -77,7 +77,7 @@ export function extractQueryTokens(text: string): readonly string[] {
     tokens.push(clean)
   }
 
-  for (const match of text.matchAll(/[A-Za-z0-9][A-Za-z0-9_.-]*/g)) {
+  for (const match of text.matchAll(/[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g)) {
     push(match[0])
   }
   for (const match of text.matchAll(/\p{Script=Han}{2,}/gu)) {
@@ -362,13 +362,17 @@ export function routePages(
   return { hits, previewText: packed.text, truncated: packed.truncated }
 }
 
+/** Static wrapper prefix/suffix lines around packed route chunks (excluding the dynamic `paths` value). */
+const FRAME_INTRO = 'Routed knowledge from the wiki vault (use `wiki_read` to expand any summary entry):'
+const FRAME_BASE_OVERHEAD = `<prism-wiki-context paths="">\n${FRAME_INTRO}\n\n\n</prism-wiki-context>`.length
+
 /**
  * Format ranked route hits into a progressive-disclosure `<prism-wiki-context>`
- * block bounded by `maxChars`.
+ * block strictly bounded by `maxChars`.
  * @param hits - ranked hits to pack.
  * @param pageByPath - full page lookup for `full`-mode hits.
  * @param maxChars - total character ceiling for the packed frame.
- * @returns packed text and whether the budget truncated content.
+ * @returns packed text (empty when zero hits fit) and whether the budget truncated content.
  */
 function formatRouteFrame(
   hits: readonly WikiRouteHit[],
@@ -379,14 +383,18 @@ function formatRouteFrame(
   const includedPaths: string[] = []
   const chunks: string[] = []
   let truncated = false
-  let usedChars = 80 // reserve headroom for wrapper tags + paths attribute
+  let pathsChars = 0
+  let chunksChars = 0
 
   for (const hit of hits) {
-    const remaining = maxChars - usedChars
-    if (remaining <= 40) {
+    const pathAdd = includedPaths.length === 0 ? hit.path.length : hit.path.length + 1
+    const sepAdd = chunks.length === 0 ? 0 : 2
+    const remaining = maxChars - FRAME_BASE_OVERHEAD - pathsChars - pathAdd - chunksChars - sepAdd
+    if (remaining <= 0) {
       truncated = true
       break
     }
+
     const reasonText = hit.reasons.map(reason => `${reason.kind}:${reason.detail}`).join('; ')
     const disputeNote = hit.disputed
       ? ` [DISPUTED${hit.contradicts.length > 0 ? `: contradicts ${hit.contradicts.join(', ')}` : ''}]`
@@ -413,18 +421,26 @@ function formatRouteFrame(
       block = formatSummaryLine(hit, tagNote, disputeNote, reasonText)
     }
 
-    if (block.length > remaining && chunks.length > 0) {
-      truncated = true
-      break
+    if (block.length > remaining) {
+      if (chunks.length === 0 && remaining >= 24) {
+        block = `${block.slice(0, remaining - 1)}…`
+        truncated = true
+      } else {
+        truncated = true
+        break
+      }
     }
     chunks.push(block)
     includedPaths.push(hit.path)
-    usedChars += block.length + 2
+    pathsChars += pathAdd
+    chunksChars += sepAdd + block.length
   }
+
+  if (chunks.length === 0) return { text: '', truncated }
 
   const text = [
     `<prism-wiki-context paths="${includedPaths.join(',')}">`,
-    'Routed knowledge from the wiki vault (use `wiki_read` to expand any summary entry):',
+    FRAME_INTRO,
     '',
     chunks.join('\n\n'),
     '</prism-wiki-context>',

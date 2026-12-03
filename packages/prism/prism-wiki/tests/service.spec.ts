@@ -541,7 +541,8 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     )
     expect(ignoreDecision.kind).toBe('enter')
 
-    // Empty query in route() skips FTS reconciliation; workspace-only pre-step routes without query text
+    // Empty query in route() skips FTS reconciliation; workspace-only rule activates when a human message is present,
+    // and empty/blank decision.messages never triggers workspace-only injection into a closing step.
     expect((await longCtx.wikiVault.route({ query: '' })).hits).toEqual([])
     await longCtx.wikiVault.write({
       path: brandPagePath('concepts/ws.md'),
@@ -560,14 +561,38 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     })
     const wsAgent: Agent = { ...createAgent('service-ws-only'), session: wsSession }
     const blankPrompt = createUserMessage({ content: [{ type: 'text', text: '   ' }], source: { kind: 'user' } })
-    const wsDecision = await agentEvents(longCtx, wsAgent).waterfall(
+    const blankDecision = await agentEvents(longCtx, wsAgent).waterfall(
       'agent/pre-step',
       { ...stepPayload(), messages: [blankPrompt] },
       async () => ({ kind: 'enter' as const, messages: [blankPrompt] }),
     )
+    expect(blankDecision).toEqual({ kind: 'enter', messages: [blankPrompt] })
+
+    // Human message followed by runtime-context still routes on the human message + workspace, ignoring runtime-context.
+    const humanMsg = createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } })
+    const runtimeCtxMsg = createUserMessage({
+      content: [{ type: 'text', text: '<system-reminder>unrelated runtime context</system-reminder>' }],
+      source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'time', text: 'now' }] },
+    })
+    const wsDecision = await agentEvents(longCtx, wsAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [humanMsg, runtimeCtxMsg] },
+      async () => ({ kind: 'enter' as const, messages: [humanMsg, runtimeCtxMsg] }),
+    )
     expect(wsDecision.kind).toBe('enter')
     if (wsDecision.kind === 'enter') {
       expect(wsDecision.messages.some(m => m.source.kind === 'prism-wiki')).toBe(true)
+    }
+
+    // Because sessionProjections only folds committed events, an uncommitted step does not suppress re-routing.
+    const uncommittedRetry = await agentEvents(longCtx, wsAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [humanMsg, runtimeCtxMsg] },
+      async () => ({ kind: 'enter' as const, messages: [humanMsg, runtimeCtxMsg] }),
+    )
+    expect(uncommittedRetry.kind).toBe('enter')
+    if (uncommittedRetry.kind === 'enter') {
+      expect(uncommittedRetry.messages.some(m => m.source.kind === 'prism-wiki')).toBe(true)
     }
 
     // autoRouteEnabled with schemaDeliveryEnabled: false injects context without schema
@@ -686,15 +711,69 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       listSpy.mockRestore()
     }
 
-    // Fallback tracking when sessionProjections is not mounted
+    // Concurrent approvals on one candidate cannot spawn duplicate agents, and failed create rolls back to pending
+    const raceCand = await longCtx.wikiVault.addCandidate({ title: 'Race', summary: 'Concurrent review target.' })
+    let releaseCreate: () => void = () => {}
+    let createCalls = 0
+    const slowRegistry: Partial<AgentRegistry> = {
+      async create(options) {
+        createCalls += 1
+        await new Promise<void>((resolve) => { releaseCreate = resolve })
+        const session = Session.create(options.sessionId ?? SessionId('wiki-review-race'))
+        const a: Agent = { ...createAgent(session.id), session, followup: () => {} }
+        return { agent: a, dispose: async () => {} }
+      },
+    }
+    const { ctx: raceCtx } = await bootWiki()
+    const raceCandidate = await raceCtx.wikiVault.addCandidate({ title: 'Race', summary: 'Concurrent test.' })
+    raceCtx.provide('agents', slowRegistry as AgentRegistry)
+    const p1 = raceCtx.wikiVault.dispatchReview({ kind: 'candidate', candidateId: raceCandidate.id })
+    const p2 = raceCtx.wikiVault.dispatchReview({ kind: 'candidate', candidateId: raceCandidate.id })
+    await expect(p2).rejects.toThrow(/already dispatched/u)
+    releaseCreate()
+    await p1
+    expect(createCalls).toBe(1)
+
+    const { ctx: failCreateCtx } = await bootWiki()
+    const rollbackCand = await failCreateCtx.wikiVault.addCandidate({ title: 'Rollback', summary: 'Should revert.' })
+    const brokenRegistry: Partial<AgentRegistry> = {
+      async create() { throw new Error('agent boot failed') },
+    }
+    failCreateCtx.provide('agents', brokenRegistry as AgentRegistry)
+    await expect(failCreateCtx.wikiVault.dispatchReview({ kind: 'candidate', candidateId: rollbackCand.id }))
+      .rejects.toThrow(/agent boot failed/u)
+    expect((await failCreateCtx.wikiVault.candidates()).find(c => c.id === rollbackCand.id)?.status).toBe('pending')
+    await expect(failCreateCtx.wikiVault.dispatchReview({ kind: 'lint' })).rejects.toThrow(/agent boot failed/u)
+    expect(raceCand.status).toBe('pending')
+
+    // Fallback tracking when sessionProjections is not mounted (exercises local injectedPages dedupe too)
     const bareCtx = new Context()
     owned.add(bareCtx)
     const bareRoot = await scratchVault()
     const stubPrompt: Partial<SystemPrompt> = { section: () => () => {} }
     bareCtx.provide('systemPrompt', stubPrompt as SystemPrompt)
     await bareCtx.plugin(WikiVaultService, { vaultRoot: bareRoot })
+    await bareCtx.wikiVault.write({
+      path: brandPagePath('concepts/go.md'),
+      frontmatter: {
+        title: 'Go', type: 'concept', tags: ['go'], updated: '2026-12-02', status: 'current',
+        sources: [], aliases: [], confidence: null, contradicts: [],
+      },
+      body: 'Go local dedupe.',
+    })
     const bareAgent = createAgent('bare-fallback')
-    bareCtx.wikiVault.noteSchemaDue(bareAgent)
-    expect(schemaFrames(await proposeStep(bareCtx, bareAgent))).toHaveLength(1)
+    const barePrompt = createUserMessage({ content: [{ type: 'text', text: 'Go' }], source: { kind: 'user' } })
+    const bareFirst = await agentEvents(bareCtx, bareAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), messages: [barePrompt] },
+      async () => ({ kind: 'enter' as const, messages: [barePrompt] }),
+    )
+    expect(bareFirst.kind === 'enter' && bareFirst.messages.some(m => m.source.kind === 'prism-wiki')).toBe(true)
+    const bareSecond = await agentEvents(bareCtx, bareAgent).waterfall(
+      'agent/pre-step',
+      { ...stepPayload(), step: 2, messages: [barePrompt] },
+      async () => ({ kind: 'enter' as const, messages: [barePrompt] }),
+    )
+    expect(bareSecond).toEqual({ kind: 'enter', messages: [barePrompt] })
   })
 })

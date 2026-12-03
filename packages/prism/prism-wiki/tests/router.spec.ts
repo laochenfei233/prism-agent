@@ -46,9 +46,11 @@ function makePage(
 }
 
 describe('token extraction and workspace patterns', () => {
-  it('extracts ASCII words and CJK runs plus bigrams while ignoring 1-char noise', () => {
+  it('extracts ASCII words and CJK runs plus bigrams while ignoring 1-char noise and trailing punctuation', () => {
     expect(extractQueryTokens('a Go DB 知识路由 x')).toEqual(['go', 'db', '知识路由', '知识', '识路', '路由'])
+    expect(extractQueryTokens('Explain Go. Check DB-v2!')).toEqual(['explain', 'go', 'check', 'db-v2'])
     expect(hasShortQueryToken('Go')).toBe(true)
+    expect(hasShortQueryToken('Explain Go.')).toBe(true)
     expect(hasShortQueryToken('architecture')).toBe(false)
   })
 
@@ -217,12 +219,22 @@ describe('routePages', () => {
       priority: 0,
     }]
 
-    const fullResult = routePages(pages, rules, { query: 'db slug-hit', maxPages: 5, maxChars: 220 })
+    const fullResult = routePages(pages, rules, { query: 'db slug-hit', maxPages: 5, maxChars: 260 })
     expect(fullResult.hits[0]?.path).toBe('concepts/pinned.md')
     expect(fullResult.truncated).toBe(true)
+    expect(fullResult.previewText.length).toBeLessThanOrEqual(260)
 
-    const veryTight = routePages(pages, rules, { query: 'db', maxPages: 5, maxChars: 130 })
+    const veryTight = routePages(pages, rules, { query: 'db', maxPages: 5, maxChars: 500 })
     expect(veryTight.truncated).toBe(true)
+    expect(veryTight.previewText.length).toBeLessThanOrEqual(500)
+
+    const impossibleBudget = routePages(pages, rules, { query: 'db', maxPages: 5, maxChars: 100 })
+    expect(impossibleBudget.truncated).toBe(true)
+    expect(impossibleBudget.previewText).toBe('')
+
+    const narrowFirstChunk = routePages(pages, rules, { query: 'db', maxPages: 5, maxChars: 190 })
+    expect(narrowFirstChunk.truncated).toBe(true)
+    expect(narrowFirstChunk.previewText.length).toBeLessThanOrEqual(190)
 
     const excluded = routePages(pages, rules, {
       query: 'db',
@@ -320,9 +332,10 @@ describe('routePages', () => {
         excerpt: '',
       },
     ]
-    const routed = routePages(pages, rules, { query: 'Go', workspace: 'repo', maxPages: 5, maxChars: 360 }, ftsHits)
+    const routed = routePages(pages, rules, { query: 'Go', workspace: 'repo', maxPages: 5, maxChars: 420 }, ftsHits)
     expect(routed.hits.some(hit => hit.path === 'concepts/sup.md')).toBe(false)
     expect(routed.previewText).toContain('[DISPUTED]')
+    expect(routed.previewText.length).toBeLessThanOrEqual(420)
     expect(routed.truncated).toBe(true)
 
     const emptyTokens = routePages([makePage('concepts/one.md', { title: 'One', body: 'Two' })], [], { query: 'x' })

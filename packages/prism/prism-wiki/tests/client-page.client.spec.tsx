@@ -1081,6 +1081,9 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
     expect(await within(panel).findByText(en.routeModeFull)).toBeTruthy()
     expect(within(panel).getByText(en.routeDisputed)).toBeTruthy()
     expect(within(panel).getByText(en.routeTruncated)).toBeTruthy()
+    // Expand the collapsible injection preview DisclosureRow
+    fireEvent.click(within(panel).getByRole('button', { name: new RegExp(en.routePreviewTitle, 'u') }))
+    expect(within(panel).getByText('<prism-wiki-context paths="concepts/alpha.md">Preview</prism-wiki-context>')).toBeTruthy()
 
     // Add, toggle, edit, and remove a declarative rule
     fireEvent.click(within(panel).getByRole('button', { name: en.rulesAdd }))
@@ -1182,7 +1185,7 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
       expect(wikiFace.sourceAdd).toHaveBeenCalledWith({ path: 'notes/raw.md', text: 'Raw body' })
     })
 
-    fireEvent.click(within(panel).getAllByRole('button', { name: en.tabPage })[0]!)
+    fireEvent.click(within(panel).getAllByRole('button', { name: en.rawSourcePreview })[0]!)
     expect(await within(panel).findByText('The source text.')).toBeTruthy()
     fireEvent.click(within(panel).getAllByRole('button', { name: en.dismiss }).at(-1)!)
 
@@ -1316,8 +1319,12 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
     await waitFor(() => {
       expect((within(sourcesPanel).getByLabelText(en.rawSourcePathLabel) as HTMLInputElement).value).toBe('imports/doc.md')
     })
-    // Loading another file when sourcePath is already filled keeps the typed path
+    // Loading another file when sourcePath is already filled keeps the typed path; read failure surfaces an alert
     fireEvent.change(fileInput, { target: { files: [sampleFile] } })
+    const badFile = new File(['x'], 'bad.md', { type: 'text/markdown' })
+    Object.defineProperty(badFile, 'text', { value: async () => { throw new Error('unreadable file') } })
+    fireEvent.change(fileInput, { target: { files: [badFile] } })
+    expect((await screen.findByRole('alert')).textContent).toContain('unreadable file')
     fireEvent.change(fileInput, { target: { files: [] } })
     fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.cancel }))
 
@@ -1385,14 +1392,14 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
     fireEvent.click(within(routesPanel).getByRole('button', { name: en.routeRun }))
     expect((await screen.findByRole('alert')).textContent).toContain('route rpc boom')
 
-    // Also render a summary-mode route hit
+    // Also render a summary-mode route hit with non-truncated preview
     vi.mocked(wikiFace.route).mockResolvedValueOnce({
       hits: [{
         path: 'concepts/alpha.md', title: 'Alpha', type: 'concept', status: 'current', updated: '2026-12-02',
         tags: [], score: 35, mode: 'summary', excerpt: '', reasons: [{ kind: 'tag', detail: 'tag' }],
         disputed: false, contradicts: [],
       }],
-      previewText: '',
+      previewText: '<prism-wiki-context paths="concepts/alpha.md">Summary</prism-wiki-context>',
       truncated: false,
     })
     fireEvent.click(within(routesPanel).getByRole('button', { name: en.routeRun }))
@@ -1413,14 +1420,14 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
     fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceAddToggle }))
     fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceSubmit }))
     expect((await screen.findByRole('alert')).textContent).toContain('src add fail')
-    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.tabPage }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourcePreview }))
     expect((await screen.findByRole('alert')).textContent).toContain('src read fail')
     fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourceReview }))
     expect((await screen.findByRole('alert')).textContent).toContain('rev dispatch fail')
 
     // Truncated source preview in Sources panel
     vi.mocked(wikiFace.source).mockResolvedValueOnce({ path: 'notes/fail.md', text: 'part', truncated: true })
-    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.tabPage }))
+    fireEvent.click(within(sourcesPanel).getByRole('button', { name: en.rawSourcePreview }))
     expect(await within(sourcesPanel).findByText(en.sourceTruncated)).toBeTruthy()
   })
 })

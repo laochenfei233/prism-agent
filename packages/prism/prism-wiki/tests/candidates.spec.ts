@@ -112,6 +112,18 @@ describe('WikiCandidateStore', () => {
 
     await expect(store.markDispatched(created.id, 'sess-x')).rejects.toThrow(WikiCandidateError)
     await expect(store.dismiss('cand_missing', null)).rejects.toThrow(/does not exist/u)
+
+    // revertDispatch rolls back a matching dispatched claim and ignores mismatches
+    const claimable = await store.add({
+      title: 'Claim me', sourceKind: 'manual', sourceRef: null, workspace: null,
+      summary: 'Body', maxPending: 5, maxChars: 200,
+    })
+    await store.markDispatched(claimable.id, 'wiki-review-claim')
+    await store.revertDispatch(claimable.id, 'other-session')
+    expect((await store.get(claimable.id))?.status).toBe('dispatched')
+    await store.revertDispatch(claimable.id, 'wiki-review-claim')
+    expect((await store.get(claimable.id))?.status).toBe('pending')
+    await store.revertDispatch('cand_missing', 'wiki-review-claim')
   })
 
   it('rejects empty title/summary and corrupt or schema-invalid JSON stores', async () => {

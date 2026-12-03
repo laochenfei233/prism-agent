@@ -144,6 +144,23 @@ export class WikiCandidateStore {
   }
 
   /**
+   * Revert a claimed `dispatched` candidate back to `pending` when agent launch fails.
+   * @param id - candidate identifier.
+   * @param reviewSessionId - session id that claimed the candidate.
+   * @returns nothing.
+   */
+  async revertDispatch(id: string, reviewSessionId: string): Promise<void> {
+    await this.serialize(async () => {
+      const records = [...(await this.readRecords())]
+      const index = records.findIndex(item => item.id === id)
+      const current = index < 0 ? undefined : records[index]
+      if (current === undefined || current.status !== 'dispatched' || current.reviewSessionId !== reviewSessionId) return
+      records[index] = { ...current, status: 'pending', reviewSessionId: null }
+      await this.writeRecords(records)
+    })
+  }
+
+  /**
    * Transition a `pending` candidate to `rejected` without launching any agent.
    * @param id - candidate identifier.
    * @param note - optional operator dismissal note.
