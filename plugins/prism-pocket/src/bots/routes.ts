@@ -222,11 +222,11 @@ export async function runBotAction(request: BotActionRequest, deps: BotRouteDeps
   const { channel, action } = request
   if (action === 'roleAdd') {
     if (deps.store.entry(channel) === undefined) throw new Error(`${channel} has no stored config`)
-    deps.store.addRole(channel, {
+    const role = deps.store.addRole(channel, {
       ...(request.name !== undefined ? { name: request.name } : {}),
       ...(request.persona !== undefined ? { persona: request.persona } : {}),
     })
-    return listView(deps)
+    return { ...listView(deps), created: role.id }
   }
   if (action === 'roleUpdate') {
     if (!deps.store.updateRole(channel, request.roleId, {
