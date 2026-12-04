@@ -15,15 +15,31 @@ import { BOT_CHANNELS, BOT_CHANNEL_KINDS, BOT_SECRET_FIELDS, botCallbackPath } f
 import type { BotStore } from './store.ts'
 import type { BotSupervisor } from './supervisor.ts'
 import { mergeBotConfig, readBotConfig, summarizeConfig } from './validate.ts'
-import { readWechatCallback, verifyWechatCallback, resolveWechatVerifyEcho } from './adapters/wechat.ts'
-import { readWhatsappMessages, resolveWhatsappVerifyChallenge, verifyWhatsappSignature } from './adapters/whatsapp.ts'
+import { readWechatCallback, toWechatInbound, fetchWechatAccessToken, verifyWechatCallback, resolveWechatVerifyEcho } from './adapters/wechat.ts'
+import { readWhatsappMessages, toWhatsappInbound, resolveWhatsappVerifyChallenge, verifyWhatsappSignature } from './adapters/whatsapp.ts'
 import type { ConnectorStatus } from './connectors.ts'
+import { PATROL_TIMING_KINDS, type PatrolLike, type PatrolTiming } from './patrol.ts'
 import type { BotInbound, WechatConfig, WhatsappConfig } from './types.ts'
+
+/** The longest prompt one patrol task may carry. */
+const PATROL_PROMPT_MAX_CHARS = 2000
 import { callbackSignature, timestampFresh, timingSafeStringEquals } from './shared/sign.ts'
 import { readXmlField } from './shared/xml.ts'
 
 /** The authenticated list/action route (defined in `src/routes.ts` beside its siblings). */
 export { POCKET_BOTS_PATH } from '../routes.ts'
+
+/** One role's view as the list route renders it. */
+export interface BotRoleView {
+  readonly id: string
+  readonly name?: string
+  /** The stored persona text, when one is set. */
+  readonly persona?: string
+  readonly sessionId?: string
+  readonly chatId?: string
+  /** The role's active claim code, generated on first read. */
+  readonly pairingCode: string
+}
 
 /** One channel's view as the list route renders it. */
 export interface BotChannelView {
@@ -35,16 +51,13 @@ export interface BotChannelView {
   readonly fields: readonly { readonly name: string; readonly set: boolean }[]
   /** Stored values of the non-secret fields, so the form can reflect them. */
   readonly values: Readonly<Record<string, string>>
-  readonly sessionId?: string
-  readonly chatId?: string
+  readonly roles: readonly BotRoleView[]
   readonly callbackPath?: string
 }
 
 /** What the list route answers. */
 export interface BotListView {
   readonly bots: readonly BotChannelView[]
-  /** The active pairing code the page displays beside the QR. */
-  readonly pairingCode: string
   /** The connector channels' account status, in page order; empty when the connector registry is absent. */
   readonly connectors: readonly ConnectorStatus[]
 }
@@ -53,21 +66,32 @@ export interface BotListView {
 export interface BotRouteDeps {
   readonly store: BotStore
   readonly supervisor: BotSupervisor
-  readonly deliverInbound: (channel: BotChannelId, message: Pick<BotInbound, 'chatId' | 'senderId' | 'messageId' | 'text'>) => Promise<void>
+  readonly deliverInbound: (channel: BotChannelId, message: BotInbound) => Promise<void>
   readonly warn: (detail: string) => void
   /** The connector channels' current account status; absent without the connector registry. */
   readonly connectorStatus?: () => readonly ConnectorStatus[]
+  /** The patrol scheduler; absent when the host provides no schedule service. */
+  readonly patrol?: PatrolLike
 }
 
 /** Build every channel's view for the list route. */
 export function listView(deps: Pick<BotRouteDeps, 'store' | 'supervisor'> & Partial<Pick<BotRouteDeps, 'connectorStatus'>>): BotListView {
   return {
-    pairingCode: deps.store.pairingCode(),
     connectors: deps.connectorStatus?.() ?? [],
     bots: BOT_CHANNELS.map(channel => {
       const entry = deps.store.entry(channel)
       const state = deps.supervisor.state(channel)
       const config = entry?.config
+      const roles = entry === undefined
+        ? []
+        : entry.roles.map(role => ({
+          id: role.id,
+          ...(role.name !== undefined ? { name: role.name } : {}),
+          ...(role.persona !== undefined ? { persona: role.persona } : {}),
+          ...(role.sessionId !== undefined ? { sessionId: role.sessionId } : {}),
+          ...(role.chatId !== undefined ? { chatId: role.chatId } : {}),
+          pairingCode: deps.store.rolePairingCode(channel, role.id),
+        }))
       return {
         channel,
         kind: BOT_CHANNEL_KINDS[channel],
@@ -76,8 +100,7 @@ export function listView(deps: Pick<BotRouteDeps, 'store' | 'supervisor'> & Part
         ...(state.detail !== undefined ? { detail: state.detail } : {}),
         fields: config === undefined ? [] : summarizeConfig(config),
         values: plainValues(channel, config),
-        ...(entry?.sessionId !== undefined ? { sessionId: entry.sessionId } : {}),
-        ...(entry?.chatId !== undefined ? { chatId: entry.chatId } : {}),
+        roles,
         ...(BOT_CHANNEL_KINDS[channel] === 'callback' ? { callbackPath: botCallbackPath(channel) } : {}),
       }
     }),
@@ -95,25 +118,96 @@ function plainValues(channel: BotChannelId, config: import('./types.ts').BotConf
   return values
 }
 
-/** The POST body, validated before use; `rotatePairing` is channel-less. */
+/** The longest persona text one role may carry. */
+const PERSONA_MAX_CHARS = 4000
+
+/** The longest display name one role may carry. */
+const NAME_MAX_CHARS = 100
+
+/** The POST body, validated before use; role actions are channel-scoped. */
 export type BotActionRequest =
-  | { readonly action: 'rotatePairing' }
   | { readonly action: 'config'; readonly channel: BotChannelId; readonly config: unknown; readonly enabled: boolean }
   | { readonly action: 'start' | 'stop' | 'test'; readonly channel: BotChannelId }
+  | { readonly action: 'roleAdd'; readonly channel: BotChannelId; readonly name?: string; readonly persona?: string }
+  | { readonly action: 'roleUpdate'; readonly channel: BotChannelId; readonly roleId: string; readonly name?: string; readonly persona?: string }
+  | { readonly action: 'roleRemove'; readonly channel: BotChannelId; readonly roleId: string }
+  | { readonly action: 'rotatePairing'; readonly channel: BotChannelId; readonly roleId: string }
+  | { readonly action: 'bindSession'; readonly channel: BotChannelId; readonly roleId: string; readonly sessionId: string }
+  | { readonly action: 'patrolCreate'; readonly channel: BotChannelId; readonly roleId: string; readonly prompt: string; readonly timing: PatrolTiming }
+
+/** Read one optional bounded text field; absent and non-string both read as unset. */
+function optionalText(source: Record<string, unknown>, field: string, cap: number): string | undefined {
+  const value = source[field]
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  if (text.length > cap) throw new Error(`"${field}" exceeds ${cap} characters`)
+  return text
+}
+
+/** Read one required non-empty identifier field. */
+function requiredId(source: Record<string, unknown>, field: string): string {
+  const value = source[field]
+  if (typeof value !== 'string' || value.trim().length === 0) throw new Error(`"${field}" is required`)
+  return value.trim()
+}
 
 /** Read one action request; anything else is a 400. */
 export function readBotAction(value: unknown): BotActionRequest {
   if (typeof value !== 'object' || value === null) throw new Error('expected a JSON body')
-  const record = value as { channel?: unknown; action?: unknown; config?: unknown; enabled?: unknown }
-  if (record.action === 'rotatePairing') return { action: 'rotatePairing' }
+  const record = value as { channel?: unknown; action?: unknown; config?: unknown; enabled?: unknown; roleId?: unknown; sessionId?: unknown; name?: unknown; persona?: unknown; timing?: unknown }
   if (typeof record.channel !== 'string' || !BOT_CHANNELS.includes(record.channel as BotChannelId)) {
     throw new Error(`unknown channel: ${String(record.channel)}`)
   }
+  const channel = record.channel as BotChannelId
   if (record.action === 'config') {
-    return { action: 'config', channel: record.channel as BotChannelId, config: record.config, enabled: record.enabled === true }
+    return { action: 'config', channel, config: record.config, enabled: record.enabled === true }
   }
   if (record.action === 'start' || record.action === 'stop' || record.action === 'test') {
-    return { action: record.action, channel: record.channel as BotChannelId }
+    return { action: record.action, channel }
+  }
+  if (record.action === 'roleAdd') {
+    const name = optionalText(record, 'name', NAME_MAX_CHARS)
+    const persona = optionalText(record, 'persona', PERSONA_MAX_CHARS)
+    return {
+      action: 'roleAdd',
+      channel,
+      ...(name !== undefined ? { name } : {}),
+      ...(persona !== undefined ? { persona } : {}),
+    }
+  }
+  if (record.action === 'roleUpdate') {
+    const name = optionalText(record, 'name', NAME_MAX_CHARS)
+    const persona = optionalText(record, 'persona', PERSONA_MAX_CHARS)
+    return {
+      action: 'roleUpdate',
+      channel,
+      roleId: requiredId(record, 'roleId'),
+      ...(name !== undefined ? { name } : {}),
+      ...(persona !== undefined ? { persona } : {}),
+    }
+  }
+  if (record.action === 'roleRemove') {
+    return { action: 'roleRemove', channel, roleId: requiredId(record, 'roleId') }
+  }
+  if (record.action === 'rotatePairing') {
+    return { action: 'rotatePairing', channel, roleId: requiredId(record, 'roleId') }
+  }
+  if (record.action === 'bindSession') {
+    // An empty sessionId unbinds; anything else names the session to bind.
+    const sessionId = record.sessionId
+    if (typeof sessionId !== 'string') throw new Error('"sessionId" is required')
+    return { action: 'bindSession', channel, roleId: requiredId(record, 'roleId'), sessionId: sessionId.trim() }
+  }
+  if (record.action === 'patrolCreate') {
+    const prompt = optionalText(record, 'prompt', PATROL_PROMPT_MAX_CHARS)
+    if (prompt === undefined || prompt.length === 0) throw new Error('"prompt" is required')
+    const timing = record.timing
+    if (typeof timing !== 'object' || timing === null) throw new Error('"timing" must be a timing object')
+    const kind = (timing as { kind?: unknown }).kind
+    if (typeof kind !== 'string' || !PATROL_TIMING_KINDS.includes(kind as PatrolTiming['kind'])) {
+      throw new Error('"timing.kind" must be one of after/at/every/daily/weekly/cron/rrule')
+    }
+    return { action: 'patrolCreate', channel, roleId: requiredId(record, 'roleId'), prompt, timing: timing as PatrolTiming }
   }
   throw new Error(`unknown action: ${String(record.action)}`)
 }
@@ -125,11 +219,48 @@ export function readBotAction(value: unknown): BotActionRequest {
  * @returns the response body; `error` carries the failure detail when one applies.
  */
 export async function runBotAction(request: BotActionRequest, deps: BotRouteDeps): Promise<unknown> {
-  if (request.action === 'rotatePairing') {
-    deps.store.rotatePairingCode()
+  const { channel, action } = request
+  if (action === 'roleAdd') {
+    if (deps.store.entry(channel) === undefined) throw new Error(`${channel} has no stored config`)
+    const role = deps.store.addRole(channel, {
+      ...(request.name !== undefined ? { name: request.name } : {}),
+      ...(request.persona !== undefined ? { persona: request.persona } : {}),
+    })
+    return { ...listView(deps), created: role.id }
+  }
+  if (action === 'roleUpdate') {
+    if (!deps.store.updateRole(channel, request.roleId, {
+      ...(request.name !== undefined ? { name: request.name } : {}),
+      ...(request.persona !== undefined ? { persona: request.persona } : {}),
+    })) throw new Error(`unknown role: ${request.roleId}`)
     return listView(deps)
   }
-  const { channel, action } = request
+  if (action === 'roleRemove') {
+    if (!deps.store.removeRole(channel, request.roleId)) {
+      throw new Error(`cannot remove role ${request.roleId}: unknown, or the channel's last role`)
+    }
+    return listView(deps)
+  }
+  if (action === 'rotatePairing') {
+    deps.store.rotateRolePairingCode(channel, request.roleId)
+    return listView(deps)
+  }
+  if (action === 'bindSession') {
+    if (request.sessionId.length === 0) {
+      if (!deps.store.unbindRole(channel, request.roleId)) throw new Error(`unknown role: ${request.roleId}`)
+      return listView(deps)
+    }
+    // The store fails loud on an unknown role and on a held session.
+    deps.store.bindRole(channel, request.roleId, request.sessionId)
+    return listView(deps)
+  }
+  if (action === 'patrolCreate') {
+    if (deps.patrol === undefined) throw new Error('the host provides no scheduler')
+    const sessionId = deps.store.role(channel, request.roleId)?.sessionId
+    if (sessionId === undefined) throw new Error(`role ${request.roleId} has no bound session`)
+    const created = await deps.patrol.createForSession(sessionId, request.prompt, request.timing)
+    return { ...listView(deps), created: created.id }
+  }
   if (action === 'config') {
     const stored = deps.store.config(channel)
     const config = stored === undefined
@@ -228,8 +359,21 @@ export function registerBotCallbackRoutes(
     if (!signatureMatches || !timestampFresh(timestamp)) return { status: 403, body: 'signature mismatch' }
     if (!encryptedMode) return { status: 200, body: 'success' }
     const message = readWechatCallback(config, body)
-    if (message?.content !== undefined && message.content.trim().length > 0) {
-      await deps.deliverInbound('wechat', { chatId: message.from, senderId: message.from, messageId: message.msgId ?? '', text: message.content.trim() })
+    if (message !== undefined) {
+      // Media bytes download lazily through a cached token inside resolve(),
+      // so the callback answers fast, strangers never trigger downloads, and
+      // a multi-image burst does not hammer the token endpoint.
+      const tokenCache: { token: string; expiresAt: number } = { token: '', expiresAt: 0 }
+      const getToken = async (): Promise<string> => {
+        if (tokenCache.token !== '' && Date.now() < tokenCache.expiresAt) return tokenCache.token
+        const minted = await fetchWechatAccessToken({ appId: config.appId, appSecret: config.appSecret })
+        tokenCache.token = minted.token
+        // Refresh a minute early so an in-flight download never rides an expired token.
+        tokenCache.expiresAt = Date.now() + Math.max(60, minted.expiresIn - 60) * 1000
+        return tokenCache.token
+      }
+      const inbound = toWechatInbound(message, getToken)
+      if (inbound !== undefined) await deps.deliverInbound('wechat', inbound)
     }
     return { status: 200, body: 'success' }
   })
@@ -247,8 +391,10 @@ export function registerBotCallbackRoutes(
       return { status: 403, body: 'signature mismatch' }
     }
     try {
-      for (const message of readWhatsappMessages(JSON.parse(body))) {
-        await deps.deliverInbound('whatsapp', { chatId: message.from, senderId: message.from, messageId: message.id, text: message.text })
+      // Group messages admit only when the bot's number is among the mentions
+      // (fail-closed without any identity hint), with the @ segment stripped.
+      for (const message of readWhatsappMessages(JSON.parse(body), { phoneNumberId: config.phoneNumberId })) {
+        await deps.deliverInbound('whatsapp', toWhatsappInbound(message, config.accessToken))
       }
     } catch (cause: unknown) {
       // A body that fails to parse is answered 200 so Meta stops retrying; the detail is logged.

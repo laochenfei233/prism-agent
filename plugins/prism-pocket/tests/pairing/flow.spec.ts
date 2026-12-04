@@ -42,6 +42,7 @@ async function mount(): Promise<{
   ctx.provide('agents', {})
   ctx.provide('sessions', {})
   ctx.provide('sessionController', {})
+  ctx.provide('attachments', {})
   ctx.provide('connection', {
     fetch: {
       register: (route: { path: string; fetch: FetchHandler }) => {

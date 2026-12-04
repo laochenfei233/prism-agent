@@ -83,6 +83,37 @@ export type PocketLocaleKey =
   | 'bots.callback.hint'
   | 'bots.field.stored'
   | 'bots.field.placeholder'
+  | 'bots.role.default'
+  | 'bots.role.code'
+  | 'bots.role.bound'
+  | 'bots.role.unbound'
+  | 'bots.role.remove'
+  | 'bots.role.add'
+  | 'bots.role.persona'
+  | 'wizard.title'
+  | 'wizard.close'
+  | 'wizard.menu'
+  | 'wizard.open'
+  | 'wizard.back'
+  | 'wizard.next'
+  | 'wizard.done'
+  | 'wizard.failed'
+  | 'wizard.step.session'
+  | 'wizard.step.channel'
+  | 'wizard.step.role'
+  | 'wizard.step.details'
+  | 'wizard.session.hint'
+  | 'wizard.session.empty'
+  | 'wizard.session.missing'
+  | 'wizard.session.bound'
+  | 'wizard.none'
+  | 'wizard.role.missing'
+  | 'wizard.role.new'
+  | 'wizard.patrol'
+  | 'wizard.patrol.prompt'
+  | 'wizard.patrol.daily'
+  | 'wizard.patrol.hourly'
+  | 'wizard.patrol.cron'
   | 'status.off'
   | 'status.starting'
   | 'status.online'
@@ -151,7 +182,7 @@ export const en: Record<PocketLocaleKey, string> = {
   'phone.qr.credential': 'The code opens the access request page, not the workspace. Approve the phone in this panel before it can sign in.',
   'phone.pairing': 'Bot pairing code',
   'phone.pairing.rotate': 'New code',
-  'phone.pairing.hint': 'Send /start <code> from your chat to bind the bot to you.',
+  'phone.pairing.hint': 'Send /start <code> from your chat to bind that role to you.',
   'access.pending': 'A phone is asking for access',
   'access.from': 'From {ip}',
   'access.unknown': 'an unknown address',
@@ -210,6 +241,37 @@ export const en: Record<PocketLocaleKey, string> = {
   'bots.callback.hint': 'The address must be reachable from the public internet — expose it with Tailscale Funnel or your own reverse proxy.',
   'bots.field.stored': 'stored',
   'bots.field.placeholder': 'Keep empty to keep the stored value',
+  'bots.role.default': 'Default role',
+  'bots.role.code': 'Claim code',
+  'bots.role.bound': 'Bound session: {id}',
+  'bots.role.unbound': 'Not claimed yet',
+  'bots.role.remove': 'Remove role',
+  'bots.role.add': 'Add role',
+  'bots.role.persona': 'Persona — how this role behaves in its bound session',
+  'wizard.title': 'Connect a Pocket bot',
+  'wizard.close': 'Close',
+  'wizard.menu': 'Connect a Pocket bot',
+  'wizard.open': 'Connect a session',
+  'wizard.back': 'Back',
+  'wizard.next': 'Next',
+  'wizard.done': 'Connect',
+  'wizard.failed': 'The binding failed — try again.',
+  'wizard.step.session': 'Step 1 · Pick a session',
+  'wizard.step.channel': 'Step 2 · Pick a channel',
+  'wizard.step.role': 'Step 3 · Pick a role',
+  'wizard.step.details': 'Step 4 · Persona and patrol',
+  'wizard.session.hint': 'The session chats through the role\'s bot on the channel you pick next.',
+  'wizard.session.empty': 'No sessions to pick from yet.',
+  'wizard.session.missing': 'Pick a session first.',
+  'wizard.session.bound': 'Bound session: {id}',
+  'wizard.none': 'No channel is ready yet — save credentials and start one in a card below.',
+  'wizard.role.missing': 'Pick or create a role first.',
+  'wizard.role.new': 'Create a new role',
+  'wizard.patrol': 'Also create a patrol task',
+  'wizard.patrol.prompt': 'Patrol prompt — what to check each time',
+  'wizard.patrol.daily': 'Daily',
+  'wizard.patrol.hourly': 'Hourly',
+  'wizard.patrol.cron': 'Cron',
   'status.off': 'Off',
   'status.starting': 'Connecting',
   'status.online': 'Online',
@@ -279,7 +341,7 @@ export const zh: Record<PocketLocaleKey, string> = {
   'phone.qr.credential': '二维码打开的是接入申请页，不含登录链接——要在这里点「允许」，手机才能进入。',
   'phone.pairing': 'Bot 配对码',
   'phone.pairing.rotate': '换一个',
-  'phone.pairing.hint': '在你的聊天里发送 /start <配对码>，即可把 bot 绑定到你。',
+  'phone.pairing.hint': '在你的聊天里发送 /start <配对码>，即可把该角色绑定到你。',
   'access.pending': '有手机正在申请接入',
   'access.from': '来自 {ip}',
   'access.unknown': '未知地址',
@@ -338,6 +400,37 @@ export const zh: Record<PocketLocaleKey, string> = {
   'bots.callback.hint': '该地址必须能被公网访问——用 Tailscale Funnel 或你自己的反向代理暴露。',
   'bots.field.stored': '已保存',
   'bots.field.placeholder': '留空保持已保存的值',
+  'bots.role.default': '默认角色',
+  'bots.role.code': '认领码',
+  'bots.role.bound': '绑定会话:{id}',
+  'bots.role.unbound': '尚未认领',
+  'bots.role.remove': '删除角色',
+  'bots.role.add': '新建角色',
+  'bots.role.persona': '人设——该角色在绑定会话中的行为设定',
+  'wizard.title': '接入口袋 Bot',
+  'wizard.close': '关闭',
+  'wizard.menu': '接入口袋 Bot',
+  'wizard.open': '接入会话',
+  'wizard.back': '上一步',
+  'wizard.next': '下一步',
+  'wizard.done': '完成接入',
+  'wizard.failed': '绑定失败——请重试。',
+  'wizard.step.session': '第 1 步 · 选择会话',
+  'wizard.step.channel': '第 2 步 · 选择通道',
+  'wizard.step.role': '第 3 步 · 选择角色',
+  'wizard.step.details': '第 4 步 · 人设与巡检',
+  'wizard.session.hint': '该会话将通过你下一步所选通道上的角色 bot 收发消息。',
+  'wizard.session.empty': '还没有可选的会话。',
+  'wizard.session.missing': '请先选择会话。',
+  'wizard.session.bound': '绑定会话:{id}',
+  'wizard.none': '还没有就绪的通道——先在下方卡片保存凭据并启动。',
+  'wizard.role.missing': '请选择或新建角色。',
+  'wizard.role.new': '新建角色',
+  'wizard.patrol': '同时创建定时巡检',
+  'wizard.patrol.prompt': '巡检提示词——每次检查什么',
+  'wizard.patrol.daily': '每天',
+  'wizard.patrol.hourly': '每小时',
+  'wizard.patrol.cron': 'Cron 表达式',
   'status.off': '未连接',
   'status.starting': '连接中',
   'status.online': '在线',

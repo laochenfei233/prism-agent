@@ -13,27 +13,22 @@ import { lanCommands, remoteCommands, tunnelCommands } from '../commands.ts'
 import { promptInstall, subscribeThisDevice } from './pwa.ts'
 import { CHANNEL_META, type BotChannelMeta } from './channel-meta.ts'
 import { phoneQrSvg } from './qr.ts'
+import { BindWizard } from './bind-wizard.tsx'
+import type { SessionOption } from './bind-wizard.tsx'
 import type { PocketLocaleKey } from './locales.ts'
+import { numberOr, objectOf, readBots, readConnectorPhases, stringOf, type BotRoleView, type BotView } from './wire.ts'
 import type { PocketProvider, PocketRemoteStatus } from '../types.ts'
 
 /** Section props bound by the settings shell. */
-export type PocketSectionProps = PropsRuntime<'settings.section'> & PropsLocale<'pocket.settings'>
+export type PocketSectionProps = PropsRuntime<'settings.section'> & PropsLocale<'pocket.settings'> & {
+  /** The client session snapshot the reverse-binding picker reads. */
+  readonly listSessions: () => readonly SessionOption[]
+}
 
 /** One copyable deployment step: ordered, so the numbered marker carries information. */
 interface Step {
   key: PocketLocaleKey
   code: string
-}
-
-/** One channel's wire view, narrowed by {@link readBots}. */
-interface BotView {
-  readonly channel: string
-  readonly enabled: boolean
-  readonly status: 'off' | 'starting' | 'online' | 'error'
-  readonly detail?: string
-  readonly setFields: ReadonlySet<string>
-  readonly values: Readonly<Record<string, string>>
-  readonly callback?: boolean
 }
 
 /** Read one JSON route; failures surface as text. */
@@ -50,12 +45,11 @@ async function requestJson(url: string, init?: RequestInit): Promise<unknown> {
 }
 
 /** Render the Pocket page. */
-export function PocketSection({ t }: PocketSectionProps): ReactElement {
+export function PocketSection({ t, listSessions }: PocketSectionProps): ReactElement {
   const [status, setStatus] = useState<PocketRemoteStatus | null>(null)
   const [bots, setBots] = useState<readonly BotView[]>([])
   const [connectorPhases, setConnectorPhases] = useState<Readonly<Record<string, string>>>({})
-  const [pairingCode, setPairingCode] = useState('')
-  const [pairingNote, setPairingNote] = useState<string | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pushNote, setPushNote] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -67,11 +61,10 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
   const [binding, setBinding] = useState(false)
   const requestSeq = useRef(0)
 
-  /** Apply a bots-list response body to the channel list and the pairing code. */
+  /** Apply a bots-list response body to the channel list. */
   const applyList = useCallback((body: unknown): void => {
     setBots(readBots(body))
     setConnectorPhases(readConnectorPhases(body))
-    setPairingCode(readPairingCode(body))
   }, [])
 
   const refresh = useCallback(async (seq: number): Promise<void> => {
@@ -111,23 +104,12 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
     }).catch(() => {})
   }
 
-  const act = (channel: string, action: string, config?: unknown): Promise<void> =>
+  const act = (channel: string, action: string, body?: Record<string, unknown>): Promise<void> =>
     requestJson(POCKET_BOTS_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(config === undefined ? { channel, action } : { channel, action, config, enabled: true }),
+      body: JSON.stringify({ channel, action, ...body }),
     }).then((value) => { applyList(value) })
-
-  const rotatePairing = (): void => {
-    setPairingNote(null)
-    void requestJson(POCKET_BOTS_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'rotatePairing' }),
-    })
-      .then(applyList)
-      .catch((cause: unknown) => { setPairingNote(cause instanceof Error ? cause.message : String(cause)) })
-  }
 
   const subscribe = (): void => {
     if (status === null) return
@@ -307,26 +289,6 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
               : <p className='prism-qr-empty'>{t('phone.qr.unavailable')}</p>}
             <span className='prism-qr-caption'>{t('phone.qr')}</span>
             <span className='prism-step-hint'>{t('phone.qr.credential')}</span>
-            {pairingCode !== '' && (
-              <div className='prism-pairing'>
-                <span className='prism-qr-caption'>{t('phone.pairing')}</span>
-                <code className='prism-code'>{pairingCode}</code>
-                <div className='prism-actions'>
-                  <button
-                    type='button'
-                    className='prism-button prism-button-quiet'
-                    onClick={() => copy('pairing', pairingCode)}
-                  >
-                    {copied === 'pairing' ? t('phone.copied') : t('phone.copy')}
-                  </button>
-                  <button type='button' className='prism-button prism-button-quiet' onClick={rotatePairing}>
-                    {t('phone.pairing.rotate')}
-                  </button>
-                </div>
-                {pairingNote !== null && <p className='prism-note'>{pairingNote}</p>}
-                <span className='prism-step-hint'>{t('phone.pairing.hint')}</span>
-              </div>
-            )}
           </div>
           <div className='prism-phone-side'>
             <div className='prism-verdict' data-tone={verdict}>
@@ -432,6 +394,14 @@ export function PocketSection({ t }: PocketSectionProps): ReactElement {
       <section className='prism-panel'>
         <h3 className='prism-panel-title'>{t('bots.title')}</h3>
         <p className='prism-note'>{t('bots.intro')}</p>
+        <div className='prism-actions'>
+          <button type='button' className='prism-button prism-button-primary' onClick={() => { setWizardOpen(true) }}>
+            {t('wizard.open')}
+          </button>
+        </div>
+        {wizardOpen && (
+          <BindWizard sessionId={undefined} displayTitle='' listSessions={listSessions} t={t} onClose={() => { setWizardOpen(false) }} />
+        )}
         <div className='prism-channels'>
           {CHANNEL_META.map(meta => {
             if (meta.connector === true) return <ConnectorCard key={meta.id} meta={meta} t={t} phase={connectorPhases[meta.id] ?? 'unknown'} />
@@ -494,20 +464,21 @@ function ChannelCard(props: {
   readonly t: (key: PocketLocaleKey) => string
   readonly copied: string | null
   readonly onCopy: (label: string, text: string) => void
-  readonly act: (channel: string, action: string, config?: unknown) => Promise<void>
+  readonly act: (channel: string, action: string, body?: Record<string, unknown>) => Promise<void>
   readonly publicOrigin: string | undefined
 }): ReactElement {
   const { meta, view, t, copied, onCopy, act, publicOrigin } = props
   const [expanded, setExpanded] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
+  const [personas, setPersonas] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
-  const run = (action: string): void => {
+  const run = (action: string, body?: Record<string, unknown>): void => {
     if (busy) return
     setBusy(true)
     setNote(null)
-    void act(meta.id, action)
+    void act(meta.id, action, body)
       .then(() => {
         if (action === 'start') setNote(t('bots.started'))
         if (action === 'stop') setNote(t('bots.stopped'))
@@ -535,11 +506,27 @@ function ChannelCard(props: {
       return
     }
     setBusy(true)
-    void act(meta.id, 'config', config)
+    void act(meta.id, 'config', { config, enabled: true })
       .then(() => {
         setValues({})
         setNote(t('bots.saved'))
       })
+      .catch((cause: unknown) => { setNote(cause instanceof Error ? cause.message : String(cause)) })
+      .finally(() => { setBusy(false) })
+  }
+
+  /** Save one role's persona draft; an unchanged draft is a no-op, empty clears. */
+  const savePersona = (role: BotRoleView): void => {
+    if (busy) return
+    const draft = (personas[role.id] ?? role.persona ?? '').trim()
+    if (draft === (role.persona ?? '').trim()) {
+      setNote(null)
+      return
+    }
+    setBusy(true)
+    setNote(null)
+    void act(meta.id, 'roleUpdate', { roleId: role.id, persona: draft })
+      .then(() => { setNote(t('bots.saved')) })
       .catch((cause: unknown) => { setNote(cause instanceof Error ? cause.message : String(cause)) })
       .finally(() => { setBusy(false) })
   }
@@ -576,6 +563,57 @@ function ChannelCard(props: {
           </button>
         </div>
       </header>
+      {view.roles.length > 0 && (
+        <div className='prism-channel-form'>
+          {view.roles.map((role, index) => (
+            <div key={role.id} className='prism-pairing'>
+              <span className='prism-qr-caption'>
+                {role.name !== undefined && role.name.length > 0 ? role.name : index === 0 ? t('bots.role.default') : role.id}
+              </span>
+              <code className='prism-code'>{role.pairingCode}</code>
+              <div className='prism-actions'>
+                <button type='button' className='prism-button prism-button-quiet' onClick={() => { onCopy(role.id, role.pairingCode) }}>
+                  {copied === role.id ? t('phone.copied') : t('phone.copy')}
+                </button>
+                <button type='button' className='prism-button prism-button-quiet' disabled={busy} onClick={() => { run('rotatePairing', { roleId: role.id }) }}>
+                  {t('phone.pairing.rotate')}
+                </button>
+                <button
+                  type='button'
+                  className='prism-button prism-button-quiet'
+                  disabled={busy || view.roles.length <= 1}
+                  onClick={() => { run('roleRemove', { roleId: role.id }) }}
+                >
+                  {t('bots.role.remove')}
+                </button>
+              </div>
+              {role.sessionId !== undefined
+                ? <span className='prism-step-hint'>{t('bots.role.bound').replace('{id}', role.sessionId)}</span>
+                : <span className='prism-step-hint'>{t('bots.role.unbound')}</span>}
+              <span className='prism-step-hint'>{t('phone.pairing.hint')}</span>
+              <label className='prism-field'>
+                <span className='prism-field-label'>{t('bots.role.persona')}</span>
+                <textarea
+                  className='prism-input'
+                  rows={3}
+                  value={personas[role.id] ?? role.persona ?? ''}
+                  onChange={(event) => { setPersonas(previous => ({ ...previous, [role.id]: event.target.value })) }}
+                />
+              </label>
+              <div className='prism-actions'>
+                <button type='button' className='prism-button prism-button-primary' disabled={busy} onClick={() => { savePersona(role) }}>
+                  {t('bots.save')}
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className='prism-actions'>
+            <button type='button' className='prism-button prism-button-quiet' disabled={busy} onClick={() => { run('roleAdd') }}>
+              {t('bots.role.add')}
+            </button>
+          </div>
+        </div>
+      )}
       {expanded && (
         <div className='prism-channel-form'>
           <p className='prism-channel-hint'>{t(meta.hint)}</p>
@@ -699,8 +737,6 @@ function blameKey(blocker: PocketRemoteStatus['phone']['blocker']): PocketLocale
 
 const BLOCKERS: ReadonlySet<string> = new Set(['loopback', 'no-tailscale', 'no-lan', 'not-bound', 'no-tunnel-url', 'not-serving', 'untrusted'])
 
-const STATUSES: ReadonlySet<string> = new Set(['off', 'starting', 'online', 'error'])
-
 /**
  * Narrow the status body field by field without trusting the wire; a
  * malformed body reads as the empty status rather than crashing the page.
@@ -789,90 +825,4 @@ function readStatus(value: unknown): PocketRemoteStatus {
       subscriptions: numberOr(pocket?.subscriptions, 0),
     },
   }
-}
-
-/** Narrow one stored-values record; only string fields survive. */
-function readValues(value: unknown): Readonly<Record<string, string>> {
-  const record = objectOf(value)
-  if (record === undefined) return {}
-  const values: Record<string, string> = {}
-  for (const [name, entry] of Object.entries(record)) {
-    const text = stringOf(entry)
-    if (text !== undefined) values[name] = text
-  }
-  return values
-}
-
-/**
- * Narrow the pairing code out of a bots-list body; a malformed body reads as none.
- * @param value - the list route's response body.
- * @returns the active pairing code, or `''` when the body carries none.
- */
-function readPairingCode(value: unknown): string {
-  const code = objectOf(value)?.pairingCode
-  return typeof code === 'string' && code.length > 0 ? code : ''
-}
-
-/**
- * Narrow the connector channels' account phases out of a bots-list body; a
- * malformed body reads as no status, which the cards render as unknown.
- * @param value - the list route's response body.
- * @returns the channel → account phase map for the connector cards.
- */
-function readConnectorPhases(value: unknown): Readonly<Record<string, string>> {
-  const connectors = objectOf(value)?.connectors
-  if (!Array.isArray(connectors)) return {}
-  const phases: Record<string, string> = {}
-  for (const entry of connectors) {
-    const record = objectOf(entry)
-    const channel = stringOf(record?.channel)
-    const phase = stringOf(record?.phase)
-    if (channel !== undefined && phase !== undefined) phases[channel] = phase
-  }
-  return phases
-}
-
-/** Narrow the bots list body; a malformed body reads as an empty list. */
-function readBots(value: unknown): readonly BotView[] {
-  const bots = objectOf(value)?.bots
-  if (!Array.isArray(bots)) return []
-  return bots.flatMap(bot => {
-    const record = objectOf(bot)
-    const channel = stringOf(record?.channel)
-    if (channel === undefined) return []
-    const status = typeof record?.status === 'string' && STATUSES.has(record.status)
-      ? record.status as BotView['status']
-      : 'off'
-    const fields = Array.isArray(record?.fields) ? record.fields : []
-    const setFields = new Set(fields
-      .flatMap(field => typeof field === 'object' && field !== null && (field as { set?: unknown }).set === true
-        ? [stringOf((field as { name?: unknown }).name) ?? '']
-        : [])
-      .filter(name => name.length > 0))
-    const detail = stringOf(record?.detail)
-    return [{
-      channel,
-      enabled: record?.enabled === true,
-      status,
-      ...(detail !== undefined ? { detail } : {}),
-      setFields,
-      values: readValues(record?.values),
-      ...(stringOf(record?.callbackPath) !== undefined ? { callback: true } : {}),
-    }]
-  })
-}
-
-/** `value as Record<string, unknown> | undefined` without an assertion ladder. */
-function objectOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
-}
-
-/** Defined-string reader for optional wire fields. */
-function stringOf(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined
-}
-
-/** Defined-number reader for optional wire fields. */
-function numberOr(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }

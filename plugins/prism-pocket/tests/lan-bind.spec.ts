@@ -108,7 +108,11 @@ function fakeRuntime(webserver: ReturnType<typeof fakeListenerServer>) {
     material: loadOrCreateVapidKeys(join(root, 'keys.json')),
     store: new SubscriptionStore(join(root, 'subscriptions.json')),
     prefs: new RemotePrefsStore(join(root, 'remote.json')),
-    config: { pushEnabled: true, notifyTurnComplete: true },
+    config: {
+      pushEnabled: true,
+      notifyTurnComplete: true,
+      progressUpdates: { enabled: false, startAfterMs: 90_000, intervalMs: 120_000 },
+    },
   }
 }
 

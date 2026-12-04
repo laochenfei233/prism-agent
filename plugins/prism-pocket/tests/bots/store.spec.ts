@@ -1,6 +1,7 @@
 /**
  * Bot store and validation: persistence round-trip, strict per-channel
- * validation, masked reads, and the revive rules for hand-edited files.
+ * validation, masked reads, the revive rules for hand-edited files, the
+ * version-1 migration, and the role CRUD with per-role claim codes.
  *
  * @module @prism/prism-pocket/tests/bots
  */
@@ -24,6 +25,11 @@ function tempStore(): { store: BotStore; file: string } {
   DIRECTORIES.push(directory)
   const file = join(directory, 'bots.json')
   return { store: new BotStore(file), file }
+}
+
+/** Set one telegram config (creating the default role) on a fresh store. */
+function configured(store: BotStore, channel: BotChannelId = 'telegram'): void {
+  store.setConfig(readBotConfig(channel, channel === 'telegram' ? { botToken: 't' } : minimalConfig(channel)))
 }
 
 describe('readBotConfig', () => {
@@ -69,39 +75,103 @@ describe('mergeBotConfig', () => {
 })
 
 describe('BotStore', () => {
-  it('persists configs, the switch, and the binding with owner-only permissions', () => {
+  it('persists configs, roles, and bindings with owner-only permissions', () => {
     const { store, file } = tempStore()
-    const config = readBotConfig('telegram', { botToken: 't' })
-    store.setConfig(config)
+    configured(store)
     expect(store.setEnabled('telegram', true)).toBe(true)
-    store.bind('telegram', 'session-1', 'chat-1', 'op1')
-    expect(store.entry('telegram')).toMatchObject({ enabled: true, sessionId: 'session-1', chatId: 'chat-1', senderId: 'op1' })
+    store.bindRole('telegram', 'telegram-default', 'session-1', 'chat-1', 'op1')
+    expect(store.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 'session-1', chatId: 'chat-1', senderId: 'op1' })
     // Windows does not carry POSIX file modes; the 0600 intent is asserted where it exists.
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
     const reread = new BotStore(file)
     expect(reread.entry('telegram')).toEqual(store.entry('telegram'))
   })
 
-  it('keeps the binding through a config change and refuses to enable an unknown channel', () => {
+  it('keeps roles through a config change and refuses to enable an unknown channel', () => {
     const { store } = tempStore()
     store.setConfig(readBotConfig('qq', { appId: 'i', clientSecret: 's' }))
-    store.bind('qq', 's1', 'c1', 'staff-1')
+    store.bindRole('qq', 'qq-default', 's1', 'c1', 'staff-1')
     store.setConfig(readBotConfig('qq', { appId: 'i2', clientSecret: 's2' }))
-    expect(store.entry('qq')?.sessionId).toBe('s1')
-    expect(store.entry('qq')?.senderId).toBe('staff-1')
+    expect(store.role('qq', 'qq-default')).toMatchObject({ sessionId: 's1', senderId: 'staff-1' })
     expect(store.setEnabled('telegram', true)).toBe(false)
+  })
+
+  it('refuses to bind a session another role already holds and preserves chat on a session-only rebind', () => {
+    const { store } = tempStore()
+    configured(store)
+    store.addRole('telegram', { name: 'review' })
+    const second = store.roles('telegram')[1]
+    if (second === undefined) throw new Error('the added role is missing')
+    expect(second.name).toBe('review')
+    store.bindRole('telegram', 'telegram-default', 's1', 'c1', 'op1')
+    expect(() => store.bindRole('telegram', second.id, 's1')).toThrow(/already bound/)
+    // A session-only rebind keeps the chat and operator.
+    store.bindRole('telegram', 'telegram-default', 's2')
+    expect(store.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 's2', chatId: 'c1', senderId: 'op1' })
+    expect(() => store.bindRole('telegram', second.id, 's2')).toThrow(/already bound/)
+    expect(() => store.bindRole('telegram', 'missing', 's3')).toThrow(/does not exist/)
+  })
+
+  it('unbinds a role and reports the session lookup', () => {
+    const { store } = tempStore()
+    configured(store)
+    store.bindRole('telegram', 'telegram-default', 's1', 'c1', 'op1')
+    expect(store.roleBySession('s1')).toEqual({ channel: 'telegram', role: store.role('telegram', 'telegram-default') })
+    expect(store.roleByChat('telegram', 'c1')?.id).toBe('telegram-default')
+    expect(store.roleBySender('telegram', 'op1')?.id).toBe('telegram-default')
+    expect(store.roleBySender('telegram', '')).toBeUndefined()
+    expect(store.unbindRole('telegram', 'telegram-default')).toBe(true)
+    expect(store.role('telegram', 'telegram-default')).toMatchObject({ id: 'telegram-default' })
+    expect(store.role('telegram', 'telegram-default')?.sessionId).toBeUndefined()
+    expect(store.roleBySession('s1')).toBeUndefined()
+  })
+
+  it('adds roles, clears fields with empty strings, and protects the last role', () => {
+    const { store } = tempStore()
+    configured(store)
+    const added = store.addRole('telegram', { name: 'review', persona: '你是严谨的评审。' })
+    expect(added.name).toBe('review')
+    expect(added.persona).toBe('你是严谨的评审。')
+    expect(added.id).not.toBe('telegram-default')
+    expect(store.updateRole('telegram', added.id, { persona: '' })).toBe(true)
+    expect(store.role('telegram', added.id)?.persona).toBeUndefined()
+    expect(store.updateRole('telegram', added.id, { name: '评审' })).toBe(true)
+    expect(store.role('telegram', added.id)?.name).toBe('评审')
+    expect(store.updateRole('telegram', 'missing', { name: 'x' })).toBe(false)
+    expect(store.removeRole('telegram', 'telegram-default')).toBe(true)
+    expect(store.removeRole('telegram', added.id)).toBe(false)
+    expect(store.removeRole('telegram', 'missing')).toBe(false)
+    expect(() => store.addRole('discord', {})).toThrow(/no stored config/)
   })
 
   it('reads a legacy binding without senderId back as chatId-only authority', () => {
     const { store, file } = tempStore()
-    store.setConfig(readBotConfig('qq', { appId: 'i', clientSecret: 's' }))
-    store.bind('qq', 's1', 'c1', 'op1')
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    delete raw.bots.qq.senderId
+    configured(store)
+    store.bindRole('telegram', 'telegram-default', 's1', 'c1', 'op1')
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as { bots: Record<string, { roles: { senderId?: string }[] }> }
+    delete raw.bots.telegram?.roles[0]?.senderId
     writeRaw(file, raw)
     const reread = new BotStore(file)
-    expect(reread.entry('qq')).toMatchObject({ sessionId: 's1', chatId: 'c1' })
-    expect(reread.entry('qq')?.senderId).toBeUndefined()
+    expect(reread.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 's1', chatId: 'c1' })
+    expect(reread.role('telegram', 'telegram-default')?.senderId).toBeUndefined()
+  })
+
+  it('migrates a version-1 body into a default role carrying the legacy code', () => {
+    const { file } = tempStore()
+    writeRaw(file, {
+      version: 1,
+      pairingCode: 'legacy12',
+      bots: {
+        telegram: { config: { channel: 'telegram', fields: { botToken: 't' } }, enabled: true, sessionId: 's1', chatId: 'c1', senderId: 'op1' },
+        qq: { config: { channel: 'qq', fields: { appId: 'i', clientSecret: 's' } }, enabled: false },
+      },
+    })
+    const reread = new BotStore(file)
+    const body = JSON.parse(readFileSync(file, 'utf8')) as { version: number; bots: Record<string, unknown> }
+    expect(body.version).toBe(2)
+    expect(reread.role('telegram', 'telegram-default')).toMatchObject({ sessionId: 's1', chatId: 'c1', senderId: 'op1', pairingCode: 'legacy12' })
+    expect(reread.role('qq', 'qq-default')).toMatchObject({ pairingCode: 'legacy12' })
+    expect(reread.roleBySession('s1')?.channel).toBe('telegram')
   })
 
   it('drops entries that no longer validate on read', () => {
@@ -138,23 +208,26 @@ describe('BotStore', () => {
   })
 })
 
-describe('pairing code', () => {
+describe('role pairing codes', () => {
   it('generates an unambiguous code on first read and persists it', () => {
     const { store, file } = tempStore()
-    const first = store.pairingCode()
+    configured(store)
+    const first = store.rolePairingCode('telegram', 'telegram-default')
     expect(first).toMatch(/^[23456789abcdefghjkmnpqrstuvwxyz]{8}$/u)
-    expect(new BotStore(file).pairingCode()).toBe(first)
-    expect(store.rotatePairingCode()).not.toBe(first)
+    expect(new BotStore(file).rolePairingCode('telegram', 'telegram-default')).toBe(first)
+    expect(store.rotateRolePairingCode('telegram', 'telegram-default')).not.toBe(first)
   })
 
-  it('consumes only the active code and rotates it away on success', () => {
+  it('consumes only the channel-matched active code and rotates it away on success', () => {
     const { store } = tempStore()
-    const code = store.pairingCode()
-    expect(store.consumePairingCode('')).toBe(false)
-    expect(store.consumePairingCode('wrong-code')).toBe(false)
-    expect(store.consumePairingCode(code)).toBe(true)
-    expect(store.consumePairingCode(code)).toBe(false)
-    expect(store.pairingCode()).not.toBe(code)
+    configured(store)
+    const code = store.rolePairingCode('telegram', 'telegram-default')
+    expect(store.consumeRolePairingCode('telegram', '')).toBeUndefined()
+    expect(store.consumeRolePairingCode('telegram', 'wrong-code')).toBeUndefined()
+    expect(store.consumeRolePairingCode('qq', code)).toBeUndefined()
+    expect(store.consumeRolePairingCode('telegram', code)).toBe('telegram-default')
+    expect(store.consumeRolePairingCode('telegram', code)).toBeUndefined()
+    expect(store.rolePairingCode('telegram', 'telegram-default')).not.toBe(code)
   })
 })
 

@@ -22,8 +22,8 @@ export type AskReply = 'yes' | 'no' | 'number' | 'other'
 export interface BotAskDeps {
   /** Resolve one session's reply target, when a bot bound it. */
   readonly targetOf: (sessionId: string) => BotReplyTarget | undefined
-  /** Whether the sender may resolve the binding's asks (the operator rule, read off the store). */
-  readonly authorized: (channel: BotChannelId, chatId: string, senderId: string) => boolean
+  /** Whether the sender may resolve one session's binding's asks (the operator rule, read off the store). */
+  readonly authorized: (sessionId: string, channel: BotChannelId, chatId: string, senderId: string) => boolean
   /** Deliver one text to one chat. */
   readonly send: (channel: BotChannelId, chatId: string, text: string) => Promise<void>
 }
@@ -146,7 +146,7 @@ export class BotAskRelay {
   consume(channel: BotChannelId, chatId: string, sessionId: string, senderId: string, text: string): boolean {
     const ask = this.pending.get(sessionId)
     if (ask === undefined || ask.target.channel !== channel || ask.target.chatId !== chatId) return false
-    if (!this.deps.authorized(channel, chatId, senderId)) return false
+    if (!this.deps.authorized(ask.sessionId, channel, chatId, senderId)) return false
     if (ask.kind === 'approval') {
       const reply = classifyAskReply(text)
       if (reply === 'yes') this.settle(sessionId, 'allowed-once')
