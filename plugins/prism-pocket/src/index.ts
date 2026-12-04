@@ -39,7 +39,7 @@ import { mediaFromFile } from './bots/media.ts'
 import { installPersona } from './bots/persona.ts'
 import { TurnProgressReporter } from './bots/progress.ts'
 import { isPatrolTitle, patrolTitle, type PatrolLike, type PatrolTiming } from './bots/patrol.ts'
-import { InboundDedup } from './bots/shared/dedup.ts'
+import { dedupKey, InboundDedup } from './bots/shared/dedup.ts'
 import { connectorAccountsOf, trackConnectorStatus } from './bots/connectors.ts'
 import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, runBotAction, type BotRouteDeps } from './bots/routes.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
@@ -315,8 +315,7 @@ function installBots(ctx: Context, runtime: PocketRuntime): void {
       // adapter whose start failed can outlive its handle and redeliver later.
       if (supervisor.handle(channel) === undefined || !store.enabled(channel)) return
       // An empty messageId skips dedup: the platform gave nothing to key on.
-      // The chat belongs in the key — Telegram's message_id is a per-chat counter.
-      if (message.messageId.length > 0 && !dedup.first(`${channel}:${message.chatId}:${message.messageId}`)) return
+      if (message.messageId.length > 0 && !dedup.first(dedupKey(channel, message.chatId, message.messageId))) return
       const bound = store.roleByChat(channel, message.chatId)
       if (bound?.sessionId !== undefined && relay.consume(channel, message.chatId, bound.sessionId, message.senderId, message.text)) return
       await conversations.onInbound(channel, message)

@@ -12,7 +12,8 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { POCKET_BOTS_PATH } from '../routes.ts'
 import { CHANNEL_META, type BotChannelMeta } from './channel-meta.ts'
 import type { PocketLocaleKey } from './locales.ts'
-import { readBots, stringOf, type BotRoleView, type BotView } from './wire.ts'
+import { runBindSubmit, wizardStepOf, type WizardStep } from './bind-wizard-logic.ts'
+import { readBots, stringOf, type BotView } from './wire.ts'
 
 /** One session option the wizard can bind. */
 export interface SessionOption {
@@ -47,13 +48,6 @@ async function postAction(channel: string, body: Record<string, unknown>): Promi
   return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
 }
 
-/** The patrol timing one preset selection builds. */
-function patrolTiming(preset: 'daily' | 'hourly' | 'cron', time: string, cron: string): Record<string, unknown> {
-  if (preset === 'daily') return { kind: 'daily', daily: { time: `${time}:00`, time_zone: LOCAL_ZONE } }
-  if (preset === 'hourly') return { kind: 'cron', cron: { expression: '0 * * * *', time_zone: LOCAL_ZONE } }
-  return { kind: 'cron', cron: { expression: cron, time_zone: LOCAL_ZONE } }
-}
-
 /** The wizard dialog. */
 export function BindWizard(props: BindWizardProps): ReactElement {
   const { sessionId: presetSession, displayTitle, listSessions, t, onClose } = props
@@ -82,16 +76,10 @@ export function BindWizard(props: BindWizardProps): ReactElement {
   const readyChannels = bots.filter(bot => bot.enabled && bot.roles.length > 0)
   const channelView = readyChannels.find(bot => bot.channel === channel)
   const metaOf = (id: string): BotChannelMeta | undefined => CHANNEL_META.find(entry => entry.id === id)
-  const steps: readonly ('session' | 'channel' | 'role' | 'details')[] = presetSession === undefined
+  const steps: readonly WizardStep[] = presetSession === undefined
     ? ['session', 'channel', 'role', 'details']
     : ['channel', 'role', 'details']
-  const step = sessionId === undefined && presetSession === undefined
-    ? 'session' as const
-    : channel === undefined
-      ? 'channel' as const
-      : roleId === undefined && !creatingRole
-        ? 'role' as const
-        : 'details' as const
+  const step = wizardStepOf(presetSession, sessionId, channel, roleId, creatingRole)
   const stepIndex = steps.indexOf(step)
 
   /** Run the whole binding: create the role when asked, bind, save persona, arm patrol. */
@@ -101,26 +89,20 @@ export function BindWizard(props: BindWizardProps): ReactElement {
     if (target === undefined) { setNote(t('wizard.session.missing')); return }
     setBusy(true)
     setNote(null)
-    void (async () => {
-      let id = roleId
-      if (creatingRole || id === undefined) {
-        const created = await postAction(channelView.channel, { action: 'roleAdd', persona: persona.trim() })
-        const createdId = stringOf(created.created)
-        if (createdId === undefined) throw new Error(t('wizard.failed'))
-        id = createdId
-      } else if (persona.trim() !== (channelView.roles.find(role => role.id === id)?.persona ?? '').trim()) {
-        await postAction(channelView.channel, { action: 'roleUpdate', roleId: id, persona: persona.trim() })
-      }
-      await postAction(channelView.channel, { action: 'bindSession', roleId: id, sessionId: target })
-      if (patrolOn && patrolPrompt.trim().length > 0) {
-        await postAction(channelView.channel, {
-          action: 'patrolCreate',
-          roleId: id,
-          prompt: patrolPrompt.trim(),
-          timing: patrolTiming(patrolPreset, patrolTime.trim(), patrolCron.trim()),
-        })
-      }
-    })()
+    void runBindSubmit(postAction, {
+      channel: channelView.channel,
+      roles: channelView.roles,
+      sessionId: target,
+      ...(roleId !== undefined ? { roleId } : {}),
+      creatingRole,
+      persona,
+      patrolOn,
+      patrolPrompt,
+      patrolPreset,
+      patrolTime,
+      patrolCron,
+      zone: LOCAL_ZONE,
+    })
       .then(onClose)
       .catch((cause: unknown) => { setNote(cause instanceof Error ? cause.message : String(cause)) })
       .finally(() => { setBusy(false) })
@@ -274,6 +256,3 @@ export function BindWizard(props: BindWizardProps): ReactElement {
     </Modal>
   )
 }
-
-/** Re-exported so the settings section and the slot share one role-view type. */
-export type { BotRoleView, BotView }

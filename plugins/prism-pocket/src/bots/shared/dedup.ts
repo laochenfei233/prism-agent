@@ -13,6 +13,18 @@
 /** How long one message id stays remembered. */
 export const DEDUP_TTL_MS = 10 * 60 * 1000
 
+/**
+ * The dedup key for one inbound message. The chat belongs in the key —
+ * Telegram's `message_id` is a per-chat counter, so two bound chats on one
+ * channel produce equal ids that must not shadow each other.
+ * @param channel - the channel the message arrived on.
+ * @param chatId - the chat the message arrived in.
+ * @param messageId - the platform message id (`''` skips dedup at the call site).
+ */
+export function dedupKey(channel: string, chatId: string, messageId: string): string {
+  return `${channel}:${chatId}:${messageId}`
+}
+
 /** Maximum remembered message ids; the map prunes on every insertion. */
 export const DEDUP_CAPACITY = 2048
 

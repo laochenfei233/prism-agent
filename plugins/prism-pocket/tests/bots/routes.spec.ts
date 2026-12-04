@@ -125,6 +125,38 @@ describe('role actions', () => {
       .rejects.toThrow(/already bound/)
   })
 
+  it('creates a patrol task on the bound session and guards the prerequisites', async () => {
+    const deps = routeDeps()
+    deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
+    const created: { sessionId: string; prompt: string; timing: unknown }[] = []
+    const patrol = {
+      createForSession: async (sessionId: string, prompt: string, timing: unknown) => {
+        created.push({ sessionId, prompt, timing })
+        return { id: 'schedule-1' }
+      },
+      listForSession: async () => [],
+      remove: async () => undefined,
+    }
+    const withPatrol = { ...deps, patrol }
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'bindSession', roleId: 'telegram-default', sessionId: 's1' }), withPatrol)
+    const response = await runBotAction(readBotAction({
+      channel: 'telegram', action: 'patrolCreate', roleId: 'telegram-default',
+      prompt: ' 逐日检查构建 ', timing: { kind: 'daily', daily: { time: '09:00:00', time_zone: 'UTC' } },
+    }), withPatrol)
+    expect(created).toEqual([{ sessionId: 's1', prompt: '逐日检查构建', timing: { kind: 'daily', daily: { time: '09:00:00', time_zone: 'UTC' } } }])
+    expect((response as { created?: unknown }).created).toBe('schedule-1')
+    // An unbound role and a missing scheduler fail loud.
+    await runBotAction(readBotAction({ channel: 'telegram', action: 'roleAdd' }), withPatrol)
+    const roles = rolesOf(listView(withPatrol), 'telegram')
+    const second = roles.find(role => role.id !== 'telegram-default')
+    if (second === undefined) throw new Error('the added role is missing')
+    await expect(runBotAction(readBotAction({ channel: 'telegram', action: 'patrolCreate', roleId: second.id, prompt: 'x', timing: { kind: 'cron' } }), withPatrol))
+      .rejects.toThrow(/no bound session/)
+    await expect(runBotAction(readBotAction({ channel: 'telegram', action: 'patrolCreate', roleId: 'telegram-default', prompt: 'x', timing: { kind: 'daily' } }), deps))
+      .rejects.toThrow(/no scheduler/)
+    expect(() => readBotAction({ channel: 'telegram', action: 'patrolCreate', roleId: 'telegram-default', prompt: 'x', timing: { kind: 'nope' } })).toThrow(/timing\.kind/)
+  })
+
   it('rotates one role claim code and refuses to remove the last role', async () => {
     const deps = routeDeps()
     deps.store.setConfig(readBotConfig('telegram', { botToken: 't' }))
