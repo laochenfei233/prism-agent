@@ -13,9 +13,32 @@ import type { AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
 import { createMessage, createUserMessage, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { VaultFiles, WikiVaultError, WikiVaultService, brandPagePath, brandSourcePath } from '../src/service.ts'
 import type { WikiRouteRule } from '../src/types.ts'
+
+/**
+ * One Prism-core stand-in whose reserved list names the sessions the vault
+ * must leave alone; the production code reads the service structurally, so
+ * this stub under the same key is the composition the exclusion sees.
+ */
+class CuratorSessionsStub extends Service {
+  /**
+   * @param ctx - Owning Cordis context.
+   * @param sessions - the session ids the stub reports as reserved.
+   */
+  constructor(ctx: Context, readonly sessions: readonly string[]) {
+    super(ctx, 'prismCore')
+  }
+
+  /**
+   * The reserved curator sessions.
+   * @returns the stubbed ids.
+   */
+  curatorSessions(): readonly string[] {
+    return this.sessions
+  }
+}
 import {
   callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
 } from './fixtures/harness.ts'
@@ -388,6 +411,34 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       signal: new AbortController().signal,
     })
     expect(await ctx.wikiVault.candidates()).toHaveLength(1)
+  })
+
+  it('captures nothing from a Prism-core curator session', async () => {
+    const { ctx } = await bootWiki({ candidateMinChars: 80 })
+    await ctx.wikiVault.ready()
+    const curator = createAgent('service-capture-curator')
+    new CuratorSessionsStub(ctx, [String(curator.session.id)])
+
+    curator.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'How should we structure the knowledge router?' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    curator.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Use a deterministic four-signal router combining routes.yml rules, frontmatter metadata, FTS5, and 1-hop wikilinks.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+
+    await agentEvents(ctx, curator).serial('agent/turn-stopping', {
+      turn: 1,
+      signal: new AbortController().signal,
+    })
+    expect(await ctx.wikiVault.candidates()).toEqual([])
   })
 
   it('dispatches an independent Review-Compiler Agent on user approval and fails cleanly when ctx.agents is absent', async () => {

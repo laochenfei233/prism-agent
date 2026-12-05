@@ -68,6 +68,23 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 /**
+ * Whether one session is a Prism-core curator session, read structurally from
+ * the core service's reserved list; the vault never treats such a session's
+ * turns as page candidates. Without the core service every session stays
+ * eligible.
+ * @param ctx - the vault service's owning context.
+ * @param sessionId - the session to classify.
+ * @returns whether the session is a reserved curator session.
+ */
+function isCuratorSession(ctx: Context, sessionId: string): boolean {
+  const core: unknown = ctx.get('prismCore')
+  if (core === undefined || typeof core !== 'object') return false
+  const sessions = (core as { curatorSessions?: () => readonly unknown[] }).curatorSessions
+  if (typeof sessions !== 'function') return false
+  return sessions.call(core).some(id => String(id) === sessionId)
+}
+
+/**
  * Prompt-section order for the wiki protocol. `getSectionOrder()` only knows
  * repository-allocated names, so this plugin claims a slot inside the tool
  * guidance band, between the goal section (2400) and workflow (2600).
@@ -852,6 +869,9 @@ export class WikiVaultService extends Service {
     this.turnWroteWiki.delete(agent)
     if (!this.config.captureCandidatesOnTurnEnd.get()) return
     if (wroteWiki || this.reviewSessions.has(agent.session.id) || agent.session.id.startsWith('wiki-review-')) return
+    // A Prism-core curator session only reports on the vault; its digest is
+    // never a page candidate.
+    if (isCuratorSession(this.ctx, agent.session.id)) return
 
     const turn = extractLatestTurnSummary(agent.session.deriveMessages())
     if (turn === null) return

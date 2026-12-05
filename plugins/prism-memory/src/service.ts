@@ -990,12 +990,17 @@ export class PrismMemoryService extends Service {
 
     this.ctx.on('agent/turn-stopping', async ({ agent, signal }): Promise<void> => {
       if (signal.aborted) return
+      // A Prism-core curator session only reports on this store; its own
+      // conversation must never become memory.
+      if (this.isCuratorSession(agent)) return
       await this.afterTurn(agent)
     })
 
     this.ctx.on('agent/pre-step', async ({ agent, step, signal }, next): Promise<PreStepDecision> => {
       const decision = await next()
       if (decision.kind === 'reject' || signal.aborted) return decision
+      // The curator session receives its facts as report frames; no recall tail.
+      if (this.isCuratorSession(agent)) return decision
       const text = this.tailText(agent, decision.messages, step)
       if (text === '') return decision
       return {
@@ -1872,6 +1877,20 @@ export class PrismMemoryService extends Service {
    * request until a later turn recalls it.
    * @param agent - the agent whose turn is closing.
    */
+  /**
+   * Whether one agent is a Prism-core curator session, read structurally:
+   * without the core service or without a reserved session match, nothing is
+   * skipped.
+   * @param agent - the agent entering a step or closing a turn.
+   * @returns whether the agent's session is a reserved curator session.
+   */
+  private isCuratorSession(agent: Agent): boolean {
+    const core: unknown = this.ctx.get('prismCore')
+    if (typeof core !== 'object' || core === null) return false
+    const sessions = (core as { curatorSessions?: () => readonly unknown[] }).curatorSessions
+    return typeof sessions === 'function' && sessions.call(core).includes(agent.session.id)
+  }
+
   private async afterTurn(agent: Agent): Promise<void> {
     if (this.config.assistedDistill.get()) await this.assistedDistillTurn(agent)
     if (this.config.autoDistill.get()) await this.distillTurn(agent)
