@@ -30,6 +30,12 @@ interface DistillRule {
   readonly form: string
   /** Case-insensitive bilingual matcher for the sentence form. */
   readonly pattern: RegExp
+  /**
+   * Transient-wording matcher that disqualifies an otherwise matching
+   * sentence; unset means every match counts. Task status is not knowledge —
+   * it belongs on a task board, never in long-term memory.
+   */
+  readonly exclude?: RegExp
 }
 
 /**
@@ -61,6 +67,10 @@ const DISTILL_RULES: readonly DistillRule[] = [
     kind: 'fact',
     form: 'a convention of this working directory',
     pattern: /\b(?:this\s+repo|this\s+repository|this\s+project|this\s+codebase|our\s+convention|in\s+this\s+workspace)\b|这个仓库|这个项目|本项目|本仓库|我们的约定|这个代码库/iu,
+    // Transient task progress rides this form most often ("this repo is
+    // moving to pnpm", "我们计划在这里…"); a progress sentence states a
+    // changing fact, so it is never a durable claim.
+    exclude: /\b(?:in\s+progress|not\s+yet|pending|todo|next\s+step|working\s+on|is\s+being|are\s+being|will\s+be|has\s+not|haven't|hasn't|planned|upcoming)\b|正在|尚未|还没|还未|进行中|待(?:验收|上线|发布|测试|评审|修复|合并|确认)|下一步|接下来|计划|即将|没做完|未完成/iu,
   },
 ]
 
@@ -133,6 +143,7 @@ export function distillCandidates(text: string, options: DistillOptions = {}): D
     if (claim.length < minChars || claim.length > maxChars) continue
     const rule = DISTILL_RULES.find(candidate => candidate.pattern.test(claim))
     if (rule === undefined) continue
+    if (rule.exclude?.test(claim) === true) continue
     const tokens = tokenize(claim)
     if (tokens.size === 0) continue
     const duplicate = seen.find(entry => jaccard(entry.tokens, tokens) >= 0.9)

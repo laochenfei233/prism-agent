@@ -77,6 +77,16 @@ describe('distilling a turn', () => {
     expect(stored.map(record => record.layer)).toEqual(['lesson'])
   })
 
+  it('writes nothing from a turn that only states task progress', async () => {
+    const ctx = await boot()
+    const agent = await createAgent(ctx, 'distil-progress')
+    appendUser(agent, '这个仓库正在进行依赖迁移，下一步要改发布脚本。')
+
+    await driveTurnStopping(ctx, agent)
+
+    expect(ctx.prismMemory.all()).toEqual([])
+  })
+
   it('writes the person\'s constraint live on the shipped defaults', async () => {
     const ctx = await boot()
     const agent = await createAgent(ctx, 'distil-user-active')

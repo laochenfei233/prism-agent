@@ -59,6 +59,25 @@ describe('a workspace convention', () => {
   })
 })
 
+describe('transient progress on the convention form', () => {
+  it('is rejected in Chinese instead of becoming an active project fact', () => {
+    expect(distillCandidates('这个仓库正在进行依赖迁移。')).toEqual([])
+    expect(distillCandidates('这个项目的登录页待验收。')).toEqual([])
+    expect(distillCandidates('我们计划在这个仓库引入 pnpm。')).toEqual([])
+  })
+
+  it('is rejected in English as well', () => {
+    expect(distillCandidates('In this repository we are working on the release pipeline.')).toEqual([])
+    expect(distillCandidates('This repository has not migrated to pnpm yet.')).toEqual([])
+  })
+
+  it('does not weaken the constraint rule, which has no exclusion', () => {
+    const [candidate] = distillCandidates('这个仓库的计划是每次提交前必须跑门禁。')
+    expect(candidate?.layer).toBe('rule')
+    expect(candidate?.kind).toBe('decision')
+  })
+})
+
 describe('what is not a durable claim', () => {
   it('rejects a question, even one that names a rule', () => {
     expect(distillCandidates('Must I always run the release script from a clean tree?')).toEqual([])
