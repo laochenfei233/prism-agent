@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for desktop-packaging-robustness.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/desktop-packaging-robustness.md
+/:
+  en: ccd44810f8f393ea
+  zh: ccd44810f8f393ea
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path:
+  en: 31dbf496e4944509
+  zh: c69df1e627579fac
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/report:
+  en: 6ff03b4d72da6ee0
+  zh: 8a37088765ebe773
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s1-problem:
+  en: e6478039e8268aaf
+  zh: 939970094f30f203
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s2-design/s2-1-hermetic-packaging-scratch-apps-desktop-packaging:
+  en: 5a7b0d6e6bf71626
+  zh: fb7ce809211fd4df
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s2-design/s2-2-short-path-staging-for-makensis-script-managed-junction-config-overlay:
+  en: 52059b0cc90417a5
+  zh: 42bd535d3dfff063
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s2-design/s2-3-docs-note-for-updater-signing:
+  en: 4cb0c7505290051d
+  zh: 553ba75d65d2106d
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s3-scope:
+  en: 8c226dd5b7bfa746
+  zh: 991e1061b75c3bc3
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/tasks:
+  en: 6b2297631ffb6577
+  zh: 545f6fe74776cfa7
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/s4-acceptance:
+  en: db7b485f52ee0236
+  zh: 3f154086e410cc86
+/desktop-packaging-robustness-hermetic-cache-nsis-max-path/verified-facts-session-evidence-2026-12-05:
+  en: fd35cf2b4bbf2414
+  zh: 468e4623f0428981
