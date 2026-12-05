@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The prism group owns product packages that extend DeepSeek Harness without taking the upstream DSH package namespace. `@prism/prism-core` is the family's Host-side core: it reports which family members are loaded, schedules the daily curator passes for the memory and wiki plugins, and carries the About settings section and the official brand client; `@prism/prism-meeting` persists durable meeting records outside Session logs, provides transcription ingestion, configured-model summaries, and persisted question/answer exchanges, and exposes controlled operations as explicit model tools; `@prism/prism-wiki` maintains a persistent knowledge vault of interlinked markdown pages, where the model reads raw sources and writes pages while the package performs only the mechanical work. Both page packages contribute their page to the [Web Client](../../docs/subsystems/web-client.md) through their `./web` and `./client` halves.
+The prism group owns product packages that extend DeepSeek Harness without taking the upstream DSH namespace. `@prism/prism-core` is the family's Host-side core: the family report, the daily curator passes for memory and wiki, and the About and brand client; `@prism/prism-meeting` persists durable meeting records outside Session logs, provides transcription ingestion, configured-model summaries, and persisted question/answer exchanges, and exposes controlled operations as explicit model tools; `@prism/prism-wiki` maintains a persistent knowledge vault of interlinked markdown pages the model compiles from raw sources. Both page packages contribute their page to the [Web Client](../../docs/subsystems/web-client.md) through their `./web` and `./client` halves.
 
 ## Table of Contents
 

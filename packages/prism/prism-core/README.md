@@ -1,6 +1,6 @@
 ---
 description: "The Prism family's Host-side core bundle: the family status service with the /prism command, the scheduled curator passes for the memory and wiki plugins, the About settings section, and the official brand client, for users running the Prism family on a dsh profile."
-kind: "package-bundle"
+kind: "package-reference"
 ---
 
 # @prism/prism-core
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Prism core is the Prism family's Host-side core package. The `ctx.prismCore` service reports which family members are loaded and owns the curator scheduling that runs the memory and wiki hygiene passes once a day on the host schedule service, furnishing the reserved curator sessions with report frames. The `/prism` operator command prints the family report. The client face carries the family's About settings section and the official brand surfaces. The [feature document](../../docs/compose/specs/prism-core.md) records the design; the [subsystem page](../../docs/subsystems/prism-core.md) records the Service Definition.
+Prism core is the Prism family's Host-side core package. The `ctx.prismCore` service reports which family members are loaded and owns the curator scheduling that runs the memory and wiki hygiene passes once a day on the host schedule service, furnishing the reserved curator sessions with report frames. The `/prism` operator command prints the family report. The client face carries the family's About settings section and the official brand surfaces. The [feature document](../../../docs/compose/specs/prism-core.md) records the design; the [subsystem page](../../../docs/subsystems/prism-core.md) records the Service Definition.
 
 ## Table of Contents
 
@@ -45,44 +45,20 @@ The shipped web composition mounts `@prism/prism-core` through the web-app bundl
 <a id="model-experience"></a>
 ## Model Experience
 
-The service adds model context only indirectly: the Host half schedules sibling hygiene passes and appends their reports as notice frames in the reserved curator sessions, and it issues no model request of its own.
-
-### Curator report frames
-
-#### What the model sees
-
-One `<notice>`-sourced message per delivered pass in a curator session, stating the pass result with counts and denominators.
-
-#### Token effect
-
-One short frame per daily pass, in one dedicated session.
+Indirectly, through the reserved curator sessions this package furnishes: the Host half schedules sibling hygiene passes and appends their reports as one notice frame per delivered pass, and it issues no model request of its own.
 
 #### KV Cache effect
 
-None outside the curator sessions; ordinary conversations never carry these frames.
-
-### About and brand surfaces
-
-#### What the model sees
-
-Nothing. The About settings section and the sidebar mark, home whale, and their dictionaries are browser presentation only and contribute no model input.
-
-#### Token effect
-
-Zero.
-
-#### KV Cache effect
-
-None.
+The frames live only in the dedicated curator sessions; ordinary conversations never carry them. The About settings section and the brand surfaces are browser presentation and add no model input.
 
 ## Known Limitations and Deferred Work
 
 - Family presence is probed through Host service names, so family members that expose no service (the privacy, progress, guardrails, and session-autoarchive bundles) are not listed.
-- The curator passes and the client surfaces are delivered under [prism-core](../../docs/compose/specs/prism-core.md); this README documents each surface as it lands.
+- The curator passes and the client surfaces are delivered under [prism-core](../../../docs/compose/specs/prism-core.md); this README documents each surface as it lands.
 
 <a id="dev-note"></a>
 ### Dev Note
 
 - The package ships through the web-app bundle rows, so the About section, the brand surfaces, and the curator scheduling load identically in source runs and installed compositions — no out-of-tree mirror and no profile-bundle copy step.
 - Cross-plugin calls stay structural: the schedule service, the memory plugin's dream pass, and the wiki vault's lint are narrowed to structural views declared in `src/schedule.ts` and `src/passes.ts`, so a composition without any of them loses only its rows.
-- The cordis Service Definition is recorded on the [subsystem page](../../docs/subsystems/prism-core.md); the generated catalog section is hand-projected while `pnpm run gen-cordis-catalog` fails on the thirteen pre-existing `ctx.wikiVault` type-link violations.
+- The cordis Service Definition is recorded on the [subsystem page](../../../docs/subsystems/prism-core.md); the generated catalog section is hand-projected while `pnpm run gen-cordis-catalog` fails on the thirteen pre-existing `ctx.wikiVault` type-link violations.

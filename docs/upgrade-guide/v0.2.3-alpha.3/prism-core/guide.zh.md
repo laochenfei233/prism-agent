@@ -7,9 +7,9 @@ description: "Prism core 收拢家族身份面：关于节改由 @prism/prism-co
 
 [English](guide.md) | 中文
 
-## 变化
+## 变更
 
-关于设置节不再以本地 `prism-about` 插件发布。它现在随 [`@prism/prism-core`](../../../packages/prism/prism-core/README.zh.md)——家族的 Host 侧核心包——一起发布；该包同时承载原 `@deepseek-ai/dsh-client-ui-brand-official` 拥有的官方品牌面、`/prism` 家族报告，以及面向 memory 与 wiki 插件的定时 Curator pass。桌面壳会在下次启动时从已安装 profile 里移除陈旧的 `prism-about` bundle 行。线上行为没有其他变化：关于节保留 `about` 设置 id、更新源切换与 carrier 缺席时的降级；侧栏标志与首页鲸鱼照常渲染。
+关于设置节不再以本地 `prism-about` 插件发布。它现在随 [`@prism/prism-core`](../../../../packages/prism/prism-core/README.zh.md)——家族的 Host 侧核心包——一起发布；该包同时承载原 `@deepseek-ai/dsh-client-ui-brand-official` 拥有的官方品牌面、`/prism` 家族报告，以及面向 memory 与 wiki 插件的定时 Curator pass。桌面壳会在下次启动时从已安装 profile 里移除陈旧的 `prism-about` bundle 行。线上行为没有其他变化：关于节保留 `about` 设置 id、更新源切换与 carrier 缺席时的降级；侧栏标志与首页鲸鱼照常渲染。
 
 ## 迁移
 

@@ -51,7 +51,7 @@ async function mountCurator(config: Record<string, unknown> = {}): Promise<{
  */
 function lastFrame(messages: readonly UserMessage[]): string {
   const frame = messages.at(-1)
-  expect(frame).toBeDefined()
+  if (frame === undefined) throw new Error('the decision carried no messages')
   return messageText(frame)
 }
 
@@ -226,7 +226,9 @@ describe('the row-state report and re-arm paths', () => {
     const states = await curatorRowStates(ctx)
     expect(states.map(state => state.state)).toEqual(['active', 'active'])
     const wiki = (await schedule.catalog()).find(row => row.title === WIKI_CURATOR_TITLE)
-    schedule.rows.set(wiki?.id ?? '', { ...wiki, status: undefined } as CuratorRowEntry)
+    if (wiki === undefined) throw new Error('the wiki curator row did not persist')
+    const { status: _omitted, ...withoutStatus } = wiki
+    schedule.rows.set(wiki.id, withoutStatus)
     const refreshed = await curatorRowStates(ctx)
     expect(refreshed.find(state => state.title === WIKI_CURATOR_TITLE)?.state).toBe('active')
   })
@@ -262,7 +264,7 @@ describe('the row-state report and re-arm paths', () => {
     const { ctx, schedule } = await mountCurator({})
     await ctx.prismCore.ensureCuratorRows()
     expect((await schedule.catalog()).length).toBe(0)
-    await ctx.emit('loader/volatile-update', {})
+    ctx.emit('loader/volatile-update', [['prism-core', 'curatorHour']])
     // The hour is still unset, so the re-read stays at zero rows; the pass
     // must simply complete.
     expect((await schedule.catalog()).length).toBe(0)

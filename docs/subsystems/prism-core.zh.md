@@ -20,7 +20,7 @@ Prism core 是 Prism 家族的 Host 侧核心：`ctx.prismCore` 服务汇报哪�
 
 ## Cordis API
 
-由 `scripts/gen-cordis-catalog.ts` 从源码生成（doc-sync 里由 `pnpm run verify-cordis-catalog` 校验新鲜度；用 `pnpm run gen-cordis-catalog` 再生成）——双语两侧仅语言配对文档路径不同。签名块使用 `ts cordis-catalog` 围栏并保留源码 JSDoc；dispatch 模式见[入门](../cordis-primer.zh.md#dispatch-modes)，框架继承的 `ctx` API 见 [cordis-api/inherited.zh.md](../cordis-api/inherited.zh.md)。在 `pnpm run gen-cordis-catalog` 因十三条既有 `ctx.wikiVault` 类型链接违规而失败期间，本节为手写投影。
+由 `scripts/gen-cordis-catalog.ts` 从源码生成（doc-sync 里由 `pnpm run verify-cordis-catalog` 校验新鲜度；用 `pnpm run gen-cordis-catalog` 再生成）——双语两侧仅语言配对文档路径不同。签名块使用 `ts cordis-catalog` 围栏并保留源码 JSDoc；dispatch 模式见[入门](../cordis-primer.zh.md#dispatch-modes)，框架继承的 `ctx` API 见 [cordis-api/inherited.zh.md](../cordis-api/inherited.md)。在 `pnpm run gen-cordis-catalog` 因十三条既有 `ctx.wikiVault` 类型链接违规而失败期间，本节为手写投影。
 
 <a id="ctxprismcore--prismcoreservice"></a>
 

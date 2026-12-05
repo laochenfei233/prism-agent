@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AboutSection, type AboutSectionProps } from '../src/client/about/AboutSection.tsx'
-import { en, zh, type AboutLocaleKey } from '../src/client/about/locales.ts'
+import { en, type AboutLocaleKey } from '../src/client/about/locales.ts'
 import { apply, inject } from '../src/client/index.tsx'
 import type { AboutUpdateState, DesktopUpdateCarrier } from '../src/client/about/about-bridge.ts'
 
@@ -40,6 +40,7 @@ function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSo
   readonly sources: { current: { readonly endpoints: readonly string[], readonly defaultEndpoints: readonly string[] } | undefined }
   readonly persisted: (readonly string[])[]
   readonly failures: { check?: Error, setSources?: Error, open?: Error }
+  push(next: AboutUpdateState): void
 } {
   const state = { current: initial }
   const checks = { count: 0 }
@@ -180,7 +181,7 @@ describe('the About section with a carrier', () => {
     const carrier = stubCarrier({ phase: 'idle', currentVersion: '1' })
     carrier.sources.current = {
       endpoints: ['https://mirror.example.com/latest.json', 'https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json'],
-      defaultEndpoints: carrier.sources.current.defaultEndpoints,
+      defaultEndpoints: carrier.sources.current?.defaultEndpoints ?? [],
     }
     renderSection()
     await screen.findAllByText(en.sourcesCustomHint)
@@ -324,7 +325,8 @@ describe('the client half', () => {
     expect(slots.entries('settings.section.icon').at(0)?.options.id).toBe('about')
     expect(slots.entries('conversation.hero.frame').at(0)?.options.id).toBe('pixel-whale')
     // The label and icon read the section's own dictionaries.
-    expect(section?.options.label?.()).toBe(en.nav)
+    const label = section?.options.label as (() => string) | undefined
+    expect(label?.()).toBe(en.nav)
     dispose()
     expect(slots.entries('settings.section')).toHaveLength(0)
   })
@@ -345,7 +347,7 @@ describe('mode picks and startup rejections', () => {
     const carrier = stubCarrier({ phase: 'idle', currentVersion: '1' })
     carrier.sources.current = {
       endpoints: ['https://backup.example.com/latest.json', 'https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json'],
-      defaultEndpoints: carrier.sources.current.defaultEndpoints,
+      defaultEndpoints: carrier.sources.current?.defaultEndpoints ?? [],
     }
     renderSection()
     await screen.findAllByText(en.sourcesCustomHint)

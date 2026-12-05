@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-The About settings section no longer ships as the local `prism-about` plugin. It now ships inside [`@prism/prism-core`](../../../packages/prism/prism-core/README.md), the family's Host-side core package, which also carries the official brand surfaces the `@deepseek-ai/dsh-client-ui-brand-official` package used to own, the `/prism` family report, and the scheduled curator passes for the memory and wiki plugins. The desktop shell removes the stale `prism-about` bundle row from installed profiles on the next launch. Nothing else changes on the wire: the About section keeps its `about` settings id, its update-source switch, and its carrier-absent degradation, and the sidebar mark and home whale render as before.
+The About settings section no longer ships as the local `prism-about` plugin. It now ships inside [`@prism/prism-core`](../../../../packages/prism/prism-core/README.md), the family's Host-side core package, which also carries the official brand surfaces the `@deepseek-ai/dsh-client-ui-brand-official` package used to own, the `/prism` family report, and the scheduled curator passes for the memory and wiki plugins. The desktop shell removes the stale `prism-about` bundle row from installed profiles on the next launch. Nothing else changes on the wire: the About section keeps its `about` settings id, its update-source switch, and its carrier-absent degradation, and the sidebar mark and home whale render as before.
 
 ## Migration
 
