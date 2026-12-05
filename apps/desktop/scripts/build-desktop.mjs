@@ -12,6 +12,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const RUNTIME = join(ROOT, 'runtime');
+const PLUGINS_DIR = join(RUNTIME, 'plugins');
 const SRC_TAURI = join(ROOT, 'src-tauri');
 const TARGET = join(SRC_TAURI, 'target');
 // Fixed short name at the drive root; junction creation needs no elevation.
@@ -24,12 +26,25 @@ const MAX_NSIS_PATH = 240;
 const win32 = process.platform === 'win32';
 
 function runTauri(args) {
-  // The CLI ships as an .cmd shim, which child processes cannot exec directly
-  // on Windows (same routing as bundle-runtime.mjs runPnpm).
-  execFileSync('cmd.exe', ['/c', 'npx', '--yes', '@tauri-apps/cli@2.12.6', 'build', ...args], {
-    stdio: 'inherit',
-    cwd: ROOT,
-  });
+  // The CLI ships as an .cmd shim on Windows, which child processes cannot
+  // exec directly (same routing as bundle-runtime.mjs runPnpm); other
+  // platforms spawn npx itself.
+  const argv = ['--yes', '@tauri-apps/cli@2.12.6', 'build', ...args];
+  if (win32) {
+    execFileSync('cmd.exe', ['/c', 'npx', ...argv], { stdio: 'inherit', cwd: ROOT });
+  } else {
+    execFileSync('npx', argv, { stdio: 'inherit', cwd: ROOT });
+  }
+}
+
+// Residue the pre-change bundler could leave inside runtime/ — its scratch
+// lived under runtime/.tmp and next to plugins/ — would otherwise reach the
+// NSIS input tree (npm _logs there are the documented makensis failure).
+// The current bundler no longer writes these; this only migrates older runs.
+function removeLegacyRuntimeResidue() {
+  for (const path of [join(RUNTIME, '.tmp'), join(RUNTIME, '.wti.tar.gz'), join(PLUGINS_DIR, '.wti-tmp')]) {
+    rmSync(path, { recursive: true, force: true });
+  }
 }
 
 // Every NSIS script this run generated must keep its File inputs below the
@@ -95,10 +110,11 @@ function freshNsisInstaller(startedAtMs) {
 
 try {
   const startedAtMs = Date.now();
+  removeLegacyRuntimeResidue();
   if (win32) {
-    // A leftover junction from a crashed run must not survive this one. A real
-    // directory at the reserved path is not ours to delete and fails the
-    // removal loudly instead.
+    // A leftover junction from a crashed run must not survive this one. An
+    // empty real directory at the reserved path is replaced; a non-empty one
+    // fails the removal loudly.
     rmSync(JUNCTION, { force: true });
     rmSync(OVERLAY, { force: true });
     execFileSync('cmd.exe', ['/c', 'mklink', '/J', JUNCTION, join(ROOT, 'runtime')], { stdio: 'inherit' });

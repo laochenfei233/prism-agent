@@ -73,7 +73,7 @@ CI（`.github/workflows/desktop-release.yml`）在三平台矩阵上执行同一
 发布前置：更新器产物需要 minisign 私钥。公钥已提交在 `tauri.conf.json`；私钥放在仓库之外（本机：`~/.prism-updater/prism-updater.key`，无口令），并以 `TAURI_SIGNING_PRIVATE_KEY` 提供：
 
 - CI：配置仓库 secret `TAURI_SIGNING_PRIVATE_KEY`（`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 留空），`desktop-release.yml` 才会产出 `.sig` 文件与 `latest.json`。
-- 本机：`bundle.createUpdaterArtifacts` 开启后，`pnpm tauri build` 需要同一变量（`$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.prism-updater/prism-updater.key`）；`pnpm tauri dev` 不需要。
+- 本机：`bundle.createUpdaterArtifacts` 开启后，`npm run build` 需要同一变量（`$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.prism-updater/prism-updater.key`）；没有它时安装包照常产出，仅跳过 `.sig`/清单附件。`pnpm tauri dev` 不需要。
 
 没有私钥的本地构建仍会产出完整、可安装的 NSIS 产物：运行以 `A public key has been found, but no private key` 结尾，只是因为 updater 的 `.sig`/清单附件没有私钥就签不出来。只有需要这些附件时才需要设置该变量。
 

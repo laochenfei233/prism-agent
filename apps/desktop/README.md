@@ -73,7 +73,7 @@ The shell embeds `tauri-plugin-updater`. The update source defaults to the two e
 Release prerequisite: updater artifacts require the minisign private key. The public key is committed in `tauri.conf.json`; keep the private key outside the repository (this machine: `~/.prism-updater/prism-updater.key`, no password) and expose it as `TAURI_SIGNING_PRIVATE_KEY`:
 
 - CI: set the repository secret `TAURI_SIGNING_PRIVATE_KEY` (leave `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` empty) so `desktop-release.yml` produces the `.sig` files and `latest.json`.
-- Local: with `bundle.createUpdaterArtifacts` on, `pnpm tauri build` needs the same variable (`$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.prism-updater/prism-updater.key`); `pnpm tauri dev` does not.
+- Local: with `bundle.createUpdaterArtifacts` on, `npm run build` needs the same variable (`$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.prism-updater/prism-updater.key`); without it the installer still builds and only the `.sig`/manifest artifacts are skipped. `pnpm tauri dev` does not need it.
 
 A local build without the key still produces a complete, installable NSIS output: the run ends with `A public key has been found, but no private key` only because the updater's `.sig`/manifest artifacts cannot be signed without it. Set the variable only when you need those artifacts.
 
