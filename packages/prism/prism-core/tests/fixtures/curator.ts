@@ -66,7 +66,7 @@ export class StubScheduleService extends Service {
    * @param request - the delete edit.
    * @returns nothing.
    */
-  edit(request: { readonly id: string, readonly action: 'delete' }): Promise<unknown> {
+  edit(request: { readonly id: string; readonly action: 'delete' }): Promise<unknown> {
     this.deletedIds.push(request.id)
     this.rows.delete(request.id)
     return Promise.resolve(undefined)
@@ -105,8 +105,8 @@ export class StubMemoryService extends Service implements MemoryCuratorView {
   /** The report the next dream call answers with. */
   report: MemoryDreamView = cleanDreamReport()
 
-  /** The error the next dream call throws, when set. */
-  failure: Error | undefined = undefined
+  /** The rejection the next dream call throws, when set; a string exercises the non-Error report path. */
+  failure: unknown = undefined
 
   /** Every dream call's `apply` argument, in order. */
   readonly dreamCalls: boolean[] = []
@@ -132,7 +132,7 @@ export class StubMemoryService extends Service implements MemoryCuratorView {
   dream(options: { readonly apply: boolean }): Promise<MemoryDreamView> {
     this.dreamCalls.push(options.apply)
     const failure = this.failure
-    if (failure !== undefined) return Promise.reject(failure)
+    if (failure !== undefined) return Promise.reject(failure instanceof Error ? failure : new Error('sealed store'))
     return Promise.resolve(this.report)
   }
 
@@ -173,7 +173,7 @@ export class StubWikiService extends Service implements WikiCuratorView {
    * Run the canned health pass.
    * @returns three pages and five sources with the canned findings.
    */
-  lint(): Promise<{ pages: number, sources: number, findings: readonly WikiLintFindingView[] }> {
+  lint(): Promise<{ pages: number; sources: number; findings: readonly WikiLintFindingView[] }> {
     return Promise.resolve({ pages: 3, sources: 5, findings: this.findings })
   }
 
@@ -181,7 +181,7 @@ export class StubWikiService extends Service implements WikiCuratorView {
    * The canned candidates: two pending, one rejected.
    * @returns the candidate list.
    */
-  candidates(): Promise<readonly { title: string, createdAt: string, status: string }[]> {
+  candidates(): Promise<readonly { title: string; createdAt: string; status: string }[]> {
     return Promise.resolve([
       { title: 'Newer candidate', createdAt: '2026-12-02T00:00:00.000Z', status: 'pending' },
       { title: 'Older candidate', createdAt: '2026-12-01T00:00:00.000Z', status: 'pending' },

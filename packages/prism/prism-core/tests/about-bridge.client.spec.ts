@@ -41,7 +41,7 @@ describe('readCarrier', () => {
   })
 
   it('returns null when required bridge methods are missing', () => {
-    stubCarrier({ protocolVersion: 1, updates: { status: full.status, open: full.open } })
+    stubCarrier({ protocolVersion: 1, updates: { status: () => full.status(), open: () => full.open() } })
     expect(readCarrier()).toBeNull()
     stubCarrier({ protocolVersion: 1, updates: {} })
     expect(readCarrier()).toBeNull()

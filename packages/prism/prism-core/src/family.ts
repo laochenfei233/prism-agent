@@ -75,7 +75,7 @@ export interface PrismFamilyEntry extends PrismFamilyMember {
  * @returns one entry per family member, in presentation order.
  */
 export function familyOf(ctx: Context): PrismFamilyEntry[] {
-  return FAMILY_MEMBERS.map(member => {
+  return FAMILY_MEMBERS.map((member) => {
     // The string overload reads service names outside this package's typed
     // surface; a member is loaded exactly when its service is provided and
     // its fiber active.

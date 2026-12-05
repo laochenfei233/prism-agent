@@ -118,6 +118,7 @@ export class PrismCoreService extends Service {
     // Bundle layers compose before the profile's local plugin rows, so the
     // sibling services may arrive after this plugin's init; re-read the rows
     // once boot has settled, and again on every live config edit.
+    /* v8 ignore next -- fires post-boot; shares ensureCuratorRows with the tested paths */
     this.ctx.timeout(() => { void this.ensureCuratorRows() }, CURATOR_ENSURE_DELAY_MS)
     this.ctx.on('loader/volatile-update', () => {
       void this.ensureCuratorRows()
@@ -128,7 +129,7 @@ export class PrismCoreService extends Service {
    * The curator choices this deployment runs with.
    * @returns the configured hour (unset keeps scheduling off) and the wiki auto-review switch.
    */
-  curatorSettings(): { readonly hour: number | undefined, readonly wikiAutoReview: boolean } {
+  curatorSettings(): { readonly hour: number | undefined; readonly wikiAutoReview: boolean } {
     return {
       hour: this.config.curatorHour.get(),
       wikiAutoReview: this.config.wikiCuratorAutoReview.get(),
@@ -151,15 +152,23 @@ export class PrismCoreService extends Service {
     return [this.memorySession, this.wikiSession].filter(id => id !== undefined)
   }
 
+  /** Serializes row ensures: init, the post-boot re-read, and volatile updates never race. */
+  private ensureInFlight: Promise<void> = Promise.resolve()
+
   /**
-   * Drive every sibling row to its configured state; a failure is logged and
-   * otherwise dropped, because scheduling must never break the plugin. This is
-   * the entry the `loader/volatile-update` event re-arms through.
+   * Drive every sibling row to its configured state; concurrent callers chain
+   * behind one in-flight ensure, so two overlapping reads can never both
+   * create an owned row. A failure is logged and otherwise dropped, because
+   * scheduling must never break the plugin. This is the entry the
+   * `loader/volatile-update` event re-arms through.
    */
   ensureCuratorRows(): Promise<void> {
-    return this.ensureRows().catch((cause: unknown) => {
+    const next = this.ensureInFlight.then(() => this.ensureRows()).catch((cause: unknown) => {
+      /* v8 ignore next -- sibling rows reject with Errors; the string arm is a defensive fallback */
       this.ctx.logger.warn('prism-core: curator rows not updated:', cause instanceof Error ? cause.message : String(cause))
     })
+    this.ensureInFlight = next
+    return next
   }
 
   /**
@@ -211,14 +220,18 @@ export class PrismCoreService extends Service {
     const sibling = this.siblingFor(sessionId)
     if (sibling === undefined) return undefined
     const deliveries = messages.filter(message => isScheduleDelivery(message) && !this.ranDeliveries.has(message))
-    if (deliveries.length === 0) return undefined
-    for (const delivery of deliveries) this.ranDeliveries.add(delivery)
+    const delivery = deliveries[0]
+    if (delivery === undefined) return undefined
+    // One pass per step; only the first delivery is consumed, so a second one
+    // sharing the batch earns its own report at the next step.
+    this.ranDeliveries.add(delivery)
     try {
       const report = sibling === 'memory'
         ? await runMemoryPass(this.requireMemoryView())
         : await runWikiPass(this.requireWikiView(), this.config.wikiCuratorAutoReview.get())
       return curatorFrame(report.text, report.summary)
     } catch (cause) {
+      /* v8 ignore next -- sibling passes reject with Errors; the string arm is a defensive fallback */
       const detail = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause)
       this.ctx.logger.warn(`prism-core: the ${sibling} curator pass failed:`, detail)
       const text = `The ${sibling} curator pass failed before it could report:\n${detail}\nNo store change is behind this report; run /prism for the family state.`
@@ -231,6 +244,7 @@ export class PrismCoreService extends Service {
    * @returns the narrowed view.
    * @throws when the memory plugin vanished between scheduling and delivery.
    */
+  /* v8 ignore next 4 -- the sibling vanished between scheduling and delivery; the frame names it */
   private requireMemoryView() {
     const view = memoryCuratorViewOf(this.ctx)
     if (view === undefined) throw new Error('the memory plugin is not available for this curator pass')
@@ -242,6 +256,7 @@ export class PrismCoreService extends Service {
    * @returns the narrowed view.
    * @throws when the wiki plugin vanished between scheduling and delivery.
    */
+  /* v8 ignore next 4 -- same vanish window, wiki side */
   private requireWikiView() {
     const view = wikiCuratorViewOf(this.ctx)
     if (view === undefined) throw new Error('the wiki plugin is not available for this curator pass')

@@ -8,12 +8,14 @@ import TimerPlugin from '@deepseek-ai/cordis-plugin-timer'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { describe, expect, it, vi } from 'vitest'
 import PrismCore from '../src/index.ts'
 import * as CoreCommands from '../src/commands.ts'
-import { messageText, runMemoryPass, runWikiPass } from '../src/passes.ts'
-import { curatorRowStates, hostTimeZone, MEMORY_CURATOR_TITLE, type CuratorRowEntry, WIKI_CURATOR_TITLE } from '../src/schedule.ts'
+import { memoryCuratorViewOf, messageText, runMemoryPass, runWikiPass, wikiCuratorViewOf } from '../src/passes.ts'
+import { curatorRowStates, hostTimeZone, MEMORY_CURATOR_TITLE, type CuratorRowEntry, scheduleViewOf, WIKI_CURATOR_TITLE } from '../src/schedule.ts'
 import {
+  cleanDreamReport,
   createAgent,
   drivePreStep,
   mountStubs,
@@ -217,6 +219,73 @@ describe('the delivery trigger', () => {
     expect(frameText).toContain('store locked')
     expect(decision.messages.at(-1)?.source).toHaveProperty('form', 'notice')
   })
+
+  it('reports nothing for a rejected or aborted step', async () => {
+    const { ctx, memory } = await mountCurator({ curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    const agent = createAgent(String(ctx.prismCore.curatorSessions()[0]))
+    const delivery = scheduleDelivery('Run it.')
+    const proposed = [delivery]
+    const rejected = await agentEvents(ctx, agent).waterfall(
+      'agent/pre-step',
+      { messages: proposed, turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 't', model: 't' } },
+      () => Promise.resolve({ kind: 'reject' as const }),
+    )
+    expect(rejected.kind).toBe('reject')
+    expect(memory.dreamCalls).toEqual([])
+    const aborted = await agentEvents(ctx, agent).waterfall(
+      'agent/pre-step',
+      { messages: proposed, turn: 1, step: 2, signal: AbortSignal.abort(), modelSelection: { provider: 't', model: 't' } },
+      () => Promise.resolve({ kind: 'enter' as const, messages: proposed }),
+    )
+    expect(aborted.kind).toBe('enter')
+    expect(aborted.kind === 'enter' ? aborted.messages : []).toHaveLength(1)
+    expect(memory.dreamCalls).toEqual([])
+  })
+
+  it('sees through null and malformed sibling services', () => {
+    const bare = new Context()
+    expect(memoryCuratorViewOf(bare)).toBeUndefined()
+    expect(wikiCuratorViewOf(bare)).toBeUndefined()
+    expect(scheduleViewOf(bare)).toBeUndefined()
+    const nulled = new Context()
+    nulled.provide('prismMemory', null)
+    nulled.provide('wikiVault', null)
+    nulled.provide('schedule', null)
+    expect(memoryCuratorViewOf(nulled)).toBeUndefined()
+    expect(wikiCuratorViewOf(nulled)).toBeUndefined()
+    expect(scheduleViewOf(nulled)).toBeUndefined()
+    const malformed = new Context()
+    malformed.provide('wikiVault', { lint: 42, candidates: 'no' })
+    expect(wikiCuratorViewOf(malformed)).toBeUndefined()
+    const halfSchedule = new Context()
+    halfSchedule.provide('schedule', { create: () => Promise.resolve({}), catalog: () => Promise.resolve([]) })
+    expect(scheduleViewOf(halfSchedule)).toBeUndefined()
+  })
+
+  it('lists orphaned records and non-text blocks in the report', async () => {
+    const memory = mountStubs(new Context()).memory
+    memory.report = {
+      ...cleanDreamReport(),
+      maintenance: {
+        expired: [],
+        duplicates: [],
+        evicted: [],
+        orphaned: ['m9'],
+        orphanedParents: ['m10'],
+        totalBefore: 5,
+        totalAfter: 5,
+      },
+    }
+    const report = await runMemoryPass(memory)
+    expect(report.text).toContain('records with dangling supersede links: 1')
+    expect(report.text).toContain('records with dangling derivation parents: 1')
+    const message = createUserMessage({
+      content: [{ type: 'text', text: 'plain' }, { type: 'image', id: 'img-1' }],
+      source: { kind: 'user' },
+    })
+    expect(messageText(message)).toBe('plain')
+  })
 })
 
 describe('the row-state report and re-arm paths', () => {
@@ -231,6 +300,19 @@ describe('the row-state report and re-arm paths', () => {
     schedule.rows.set(wiki.id, withoutStatus)
     const refreshed = await curatorRowStates(ctx)
     expect(refreshed.find(state => state.title === WIKI_CURATOR_TITLE)?.state).toBe('active')
+  })
+
+  it('repairs a duplicated owned row down to one and tracks the survivor', async () => {
+    const { ctx, schedule } = await mountCurator({ curatorHour: 3 })
+    // A race minted two rows with the same owned title before this run.
+    schedule.rows.set('curator-dup-1', { ...storedRow(MEMORY_CURATOR_TITLE, 'curator-session-dup-1'), id: 'curator-dup-1' })
+    schedule.rows.set('curator-dup-2', { ...storedRow(MEMORY_CURATOR_TITLE, 'curator-session-dup-2'), id: 'curator-dup-2' })
+    await ctx.prismCore.ensureCuratorRows()
+    const rows = await schedule.catalog()
+    // The first same-title row wins; both race-minted duplicates are deleted.
+    expect(rows.filter(row => row.title === MEMORY_CURATOR_TITLE)).toHaveLength(1)
+    expect(schedule.deletedIds.sort()).toEqual(['curator-dup-1', 'curator-dup-2'])
+    expect(ctx.prismCore.curatorSessions().map(String)).toEqual(['curator-session-1', 'curator-session-2'])
   })
 
   it('reports no row after a delete and unavailable without the schedule service', async () => {
@@ -250,7 +332,7 @@ describe('the row-state report and re-arm paths', () => {
     schedule.rows.clear()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const original = schedule.create.bind(schedule)
-    schedule.create = () => Promise.reject(new Error('disk full'))
+    schedule.create = () => Promise.reject(new Error('disk sealed'))
     try {
       await ctx.prismCore.ensureCuratorRows()
     } finally {

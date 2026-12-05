@@ -16,6 +16,10 @@ import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { VaultFiles, WikiVaultError, WikiVaultService, brandPagePath, brandSourcePath } from '../src/service.ts'
 import type { WikiRouteRule } from '../src/types.ts'
+import {
+  callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
+} from './fixtures/harness.ts'
+import type { VaultMountOptions } from './fixtures/harness.ts'
 
 /**
  * One Prism-core stand-in whose reserved list names the sessions the vault
@@ -39,10 +43,6 @@ class CuratorSessionsStub extends Service {
     return this.sessions
   }
 }
-import {
-  callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
-} from './fixtures/harness.ts'
-import type { VaultMountOptions } from './fixtures/harness.ts'
 
 const owned = new Set<Context>()
 const vaults = new Set<string>()

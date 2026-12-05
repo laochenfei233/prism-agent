@@ -1868,16 +1868,6 @@ export class PrismMemoryService extends Service {
   }
 
   /**
-   * The turn-end pass: read the closing turn's own text, then consolidate when
-   * the window has filled.
-   *
-   * Both run on the turn's path rather than on a timer, so memory keeps up with
-   * a session without a scheduler, and neither is on the critical path of the
-   * model request: distillation writes records, and nothing it writes reaches a
-   * request until a later turn recalls it.
-   * @param agent - the agent whose turn is closing.
-   */
-  /**
    * Whether one agent is a Prism-core curator session, read structurally:
    * without the core service or without a reserved session match, nothing is
    * skipped.
@@ -1891,6 +1881,16 @@ export class PrismMemoryService extends Service {
     return typeof sessions === 'function' && sessions.call(core).includes(agent.session.id)
   }
 
+  /**
+   * The turn-end pass: read the closing turn's own text, then consolidate when
+   * the window has filled.
+   *
+   * Both run on the turn's path rather than on a timer, so memory keeps up with
+   * a session without a scheduler, and neither is on the critical path of the
+   * model request: distillation writes records, and nothing it writes reaches a
+   * request until a later turn recalls it.
+   * @param agent - the agent whose turn is closing.
+   */
   private async afterTurn(agent: Agent): Promise<void> {
     if (this.config.assistedDistill.get()) await this.assistedDistillTurn(agent)
     if (this.config.autoDistill.get()) await this.distillTurn(agent)

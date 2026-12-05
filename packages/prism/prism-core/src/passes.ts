@@ -20,7 +20,7 @@ export interface MemoryMaintenanceView {
   /** Live records past their deadline. */
   readonly expired: readonly string[]
   /** Near-duplicate pairs merged away. */
-  readonly duplicates: readonly { readonly keep: string, readonly drop: string, readonly similarity: number }[]
+  readonly duplicates: readonly { readonly keep: string; readonly drop: string; readonly similarity: number }[]
   /** Archived records dropped at capacity. */
   readonly evicted: readonly string[]
   /** Records whose supersede links no longer resolve. */
@@ -40,13 +40,13 @@ export interface MemoryDreamView {
   /** New-material records the pass looked at. */
   readonly scanned: number
   /** Claims confirmed by more than one conversation. */
-  readonly corroborated: readonly { readonly id: string, readonly corroborations: number }[]
+  readonly corroborated: readonly { readonly id: string; readonly corroborations: number }[]
   /** Topic digests written or planned. */
   readonly topics: readonly unknown[]
   /** Unresolved contradictions, for a person to settle. */
-  readonly conflicts: readonly { readonly left: string, readonly right: string, readonly similarity: number }[]
+  readonly conflicts: readonly { readonly left: string; readonly right: string; readonly similarity: number }[]
   /** Contradictions settled by recency. */
-  readonly resolved: readonly { readonly left: string, readonly right: string, readonly similarity: number }[]
+  readonly resolved: readonly { readonly left: string; readonly right: string; readonly similarity: number }[]
   /** Pending claims promoted on corroboration. */
   readonly promoted: readonly string[]
   /** The hygiene pass that ran after this one. */
@@ -245,7 +245,7 @@ export function messageText(message: UserMessage): string {
  * @returns whether the message is a task delivery.
  */
 export function isScheduleDelivery(message: UserMessage): boolean {
-  if (message.source?.kind !== 'schedule') return false
+  if (message.source.kind !== 'schedule') return false
   return !messageText(message).startsWith(SCHEDULE_NOTICE_PREFIX)
 }
 

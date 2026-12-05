@@ -21,11 +21,11 @@ export interface CuratorRowEntry {
   /** The prompt delivered on every fire. */
   readonly prompt: string
   /** The daily timing this package requested, as stored. */
-  readonly timing?: { readonly kind?: string, readonly daily?: { readonly time?: string, readonly time_zone?: string } }
+  readonly timing?: { readonly kind?: string; readonly daily?: { readonly time?: string; readonly time_zone?: string } }
   /** Lifecycle state, when the service exposes one. */
   readonly status?: string
   /** The delivery target; an owned row reserves one session id. */
-  readonly target?: { readonly kind?: string, readonly sessionId?: SessionId }
+  readonly target?: { readonly kind?: string; readonly sessionId?: SessionId }
 }
 
 /** The create request this package issues for one owned row. */
@@ -35,7 +35,7 @@ export interface CuratorRowRequest {
   /** The curator brief delivered on every fire. */
   readonly prompt: string
   /** Daily timing at the configured hour in the host time zone. */
-  readonly timing: { readonly kind: 'daily', readonly daily: { readonly time: string, readonly time_zone: string } }
+  readonly timing: { readonly kind: 'daily'; readonly daily: { readonly time: string; readonly time_zone: string } }
   /** One reserved session; the first delivery creates it and the rest reuse it. */
   readonly target: { readonly kind: 'new_once' }
 }
@@ -47,7 +47,7 @@ export interface ScheduleView {
   /** Every catalog entry, owned rows among them. */
   catalog(): Promise<readonly CuratorRowEntry[]>
   /** Delete one row by id. */
-  edit(request: { readonly id: string, readonly action: 'delete' }): Promise<unknown>
+  edit(request: { readonly id: string; readonly action: 'delete' }): Promise<unknown>
 }
 
 /**
@@ -60,7 +60,7 @@ export function scheduleViewOf(ctx: Context): ScheduleView | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const create = (value as { create?: (request: CuratorRowRequest) => Promise<CuratorRowEntry> }).create
   const catalog = (value as { catalog?: () => Promise<readonly CuratorRowEntry[]> }).catalog
-  const edit = (value as { edit?: (request: { readonly id: string, readonly action: 'delete' }) => Promise<unknown> }).edit
+  const edit = (value as { edit?: (request: { readonly id: string; readonly action: 'delete' }) => Promise<unknown> }).edit
   if (typeof create !== 'function' || typeof catalog !== 'function' || typeof edit !== 'function') return undefined
   return {
     create: request => create.call(value, request),
@@ -150,7 +150,14 @@ export async function ensureCuratorRow(
   timeZone: string,
 ): Promise<CuratorRowOutcome> {
   const entries = await schedule.catalog()
-  const owned = entries.find(entry => entry.title === sibling.title)
+  // A title has at most one owned row; an earlier race that minted two is
+  // repaired here by deleting every duplicate beyond the first, so no
+  // untracked reserved session can bypass the curator-session exclusions.
+  const ownedRows = entries.filter(entry => entry.title === sibling.title)
+  for (const extra of ownedRows.slice(1)) {
+    await schedule.edit({ id: extra.id, action: 'delete' })
+  }
+  const owned = ownedRows[0]
   if (!sibling.present || hour === undefined) {
     if (owned === undefined) return { sibling, action: 'unscheduled', entry: undefined }
     await schedule.edit({ id: owned.id, action: 'delete' })
@@ -171,7 +178,7 @@ export async function ensureCuratorRow(
  * @param ctx - the context whose schedule service backs the rows.
  * @returns one line per curator title with the row's state on this context.
  */
-export async function curatorRowStates(ctx: Context): Promise<readonly { readonly title: string, readonly state: string }[]> {
+export async function curatorRowStates(ctx: Context): Promise<readonly { readonly title: string; readonly state: string }[]> {
   const schedule = scheduleViewOf(ctx)
   if (schedule === undefined) {
     return [

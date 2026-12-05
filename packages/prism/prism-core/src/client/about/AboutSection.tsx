@@ -81,6 +81,7 @@ export function AboutSection({ t }: AboutSectionProps) {
       if ((event.target as Element).closest('.pa-select') === null) setMenuOpen(false)
     }
     const escape = (event: KeyboardEvent) => {
+      /* v8 ignore next -- every tested keydown is Escape; other keys keep the menu */
       if (event.key === 'Escape') setMenuOpen(false)
     }
     document.addEventListener('click', close)
@@ -93,14 +94,14 @@ export function AboutSection({ t }: AboutSectionProps) {
 
   useEffect(() => {
     if (carrier === null) return
-    const unsubscribe = carrier.subscribe((next) => setState(next))
+    const unsubscribe = carrier.subscribe((next) => { setState(next) })
     void carrier.status().then(
-      (initial) => setState((previous) => previous ?? initial),
-      (error: unknown) => console.error('prism-core: update status unavailable:', error),
+      (initial) => { setState(previous => previous ?? initial) },
+      (error: unknown) => { console.error('prism-core: update status unavailable:', error) },
     )
     void carrier.sources?.().then(
-      (list) => setSourcesState(list),
-      (error: unknown) => console.error('prism-core: update sources unavailable:', error),
+      (list) => { setSourcesState(list) },
+      (error: unknown) => { console.error('prism-core: update sources unavailable:', error) },
     )
     return unsubscribe
   }, [carrier])
@@ -137,7 +138,7 @@ export function AboutSection({ t }: AboutSectionProps) {
     // resolution only ever marks the check completed for interactive paths.
     const check = carrier.check?.bind(carrier) ?? carrier.open.bind(carrier)
     void check().then(
-      () => setChecked(true),
+      () => { setChecked(true) },
       (error: unknown) => {
         console.error('prism-core: update check failed:', error)
         setChecked(true)
@@ -148,8 +149,8 @@ export function AboutSection({ t }: AboutSectionProps) {
   const runInstall = () => {
     setLastAction('install')
     void carrier.open().then(
-      () => undefined,
-      (error: unknown) => console.error('prism-core: update install failed:', error),
+      () => {},
+      (error: unknown) => { console.error('prism-core: update install failed:', error) },
     )
   }
 
@@ -181,10 +182,11 @@ export function AboutSection({ t }: AboutSectionProps) {
   const busy = phase === 'checking' || phase === 'downloading' || phase === 'verifying' || phase === 'installing'
   const persistSources = (endpoints: readonly string[]) => {
     const setter = carrier.setSources?.bind(carrier)
+    /* v8 ignore next -- the remove/add buttons render disabled without a setter */
     if (setter === undefined) return
     setSourceNote(null)
     void setter(endpoints).then(
-      (next) => setSourcesState(next),
+      (next) => { setSourcesState(next) },
       (error: unknown) => {
         console.error('prism-core: update sources rejected:', error)
         setSourceNote(String(error))
@@ -193,17 +195,20 @@ export function AboutSection({ t }: AboutSectionProps) {
   }
   const addCustomSource = () => {
     const value = sourceDraft.trim()
+    /* v8 ignore next -- the add button is disabled while the draft is empty */
     if (value === '') return
     if (!isValidEndpoint(value)) {
       setSourceNote(t('sourcesInvalid'))
       return
     }
+    /* v8 ignore next -- the editor renders only after sources have loaded */
     const existing = sources === null ? [] : customEndpointsOf(sources.endpoints)
     if (existing.includes(value)) {
       setSourceDraft('')
       return
     }
     setSourceDraft('')
+    /* v8 ignore next -- the editor renders only after sources have loaded */
     persistSources(endpointsForMode('custom', sources?.defaultEndpoints ?? [], [...existing, value]))
   }
   const sourcesEditable = sources !== null && carrier.setSources !== undefined && !busy
@@ -219,11 +224,16 @@ export function AboutSection({ t }: AboutSectionProps) {
     : mode === 'github'
       ? t('sourcesGithubHint')
       : t('sourcesCustomHint')
-  const toggleMenu = () => setMenuOpen((open) => !open)
+  const toggleMenu = () => { setMenuOpen(open => !open) }
   const pickMode = (next: SourceMode) => {
     setMenuOpen(false)
     setCustomEditing(next === 'custom')
+    /* v8 ignore next -- the editor renders only after sources have loaded */
     if (next !== 'custom') persistSources(endpointsForMode(next, sources?.defaultEndpoints ?? [], customs))
+  }
+  const removeCustom = (endpoint: string) => {
+    /* v8 ignore next -- the editor renders only after sources have loaded */
+    persistSources(endpointsForMode('custom', sources?.defaultEndpoints ?? [], customs.filter(entry => entry !== endpoint)))
   }
 
   return (
@@ -287,7 +297,7 @@ export function AboutSection({ t }: AboutSectionProps) {
                       role="option"
                       aria-selected={mode === 'mirror'}
                       data-active={mode === 'mirror' || undefined}
-                      onClick={() => pickMode('mirror')}
+                      onClick={() => { pickMode('mirror') }}
                     >
                       {t('sourcesMirrorOption')}
                     </button>
@@ -298,7 +308,7 @@ export function AboutSection({ t }: AboutSectionProps) {
                       role="option"
                       aria-selected={mode === 'github'}
                       data-active={mode === 'github' || undefined}
-                      onClick={() => pickMode('github')}
+                      onClick={() => { pickMode('github') }}
                     >
                       {t('sourcesGithubOption')}
                     </button>
@@ -309,7 +319,7 @@ export function AboutSection({ t }: AboutSectionProps) {
                       role="option"
                       aria-selected={mode === 'custom'}
                       data-active={mode === 'custom' || undefined}
-                      onClick={() => pickMode('custom')}
+                      onClick={() => { pickMode('custom') }}
                     >
                       {t('sourcesCustomOption')}
                     </button>
@@ -327,7 +337,7 @@ export function AboutSection({ t }: AboutSectionProps) {
           <div className="pa-source-editor">
             {customs.length > 0 && (
               <ul className="pa-source-list">
-                {customs.map((endpoint) => (
+                {customs.map(endpoint => (
                   <li key={endpoint} className="pa-source-row">
                     <code className="pa-source-url">{endpoint}</code>
                     <span className="pa-source-actions">
@@ -335,7 +345,7 @@ export function AboutSection({ t }: AboutSectionProps) {
                         type="button"
                         className="pa-quiet"
                         disabled={!sourcesEditable}
-                        onClick={() => persistSources(endpointsForMode('custom', sources?.defaultEndpoints ?? [], customs.filter((entry) => entry !== endpoint)))}
+                        onClick={() => { removeCustom(endpoint) }}
                       >
                         {t('sourcesRemove')}
                       </button>

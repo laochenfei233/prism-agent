@@ -15,7 +15,7 @@ describe('settings.about dictionaries', () => {
 
   it('keeps interpolation placeholders paired across locales', () => {
     for (const key of Object.keys(zh) as AboutLocaleKey[]) {
-      const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
+      const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()
       expect(placeholders(en[key]), `placeholder drift on ${key}`).toEqual(placeholders(zh[key]))
     }
   })

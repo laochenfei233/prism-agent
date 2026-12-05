@@ -6,6 +6,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -33,19 +34,19 @@ function renderSection(): void {
 }
 
 /** One controllable update carrier wired the way the desktop shell injects it. */
-function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSources?: boolean } = {}): {
+function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSources?: boolean; readonly withoutCheck?: boolean } = {}): {
   readonly state: { current: AboutUpdateState }
   readonly checks: { count: number }
   readonly installs: { count: number }
-  readonly sources: { current: { readonly endpoints: readonly string[], readonly defaultEndpoints: readonly string[] } | undefined }
+  readonly sources: { current: { readonly endpoints: readonly string[]; readonly defaultEndpoints: readonly string[] } | undefined }
   readonly persisted: (readonly string[])[]
-  readonly failures: { check?: Error, setSources?: Error, open?: Error }
+  readonly failures: { check?: Error; setSources?: Error; open?: Error }
   push(next: AboutUpdateState): void
 } {
   const state = { current: initial }
   const checks = { count: 0 }
   const installs = { count: 0 }
-  const failures: { check?: Error, setSources?: Error, open?: Error } = {}
+  const failures: { check?: Error; setSources?: Error; open?: Error } = {}
   const listeners = new Set<(update: AboutUpdateState) => void>()
   const sources = {
     current: {
@@ -65,9 +66,9 @@ function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSo
       if (failure !== undefined) return Promise.reject(failure)
       return Promise.resolve()
     },
-    subscribe: listener => {
+    subscribe: (listener) => {
       listeners.add(listener)
-      return () => listeners.delete(listener)
+      return () => { listeners.delete(listener) }
     },
     check: () => {
       checks.count += 1
@@ -76,7 +77,7 @@ function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSo
       return Promise.resolve(state.current)
     },
     sources: () => Promise.resolve(sources.current),
-    setSources: endpoints => {
+    setSources: (endpoints) => {
       const failure = failures.setSources
       if (failure !== undefined) return Promise.reject(failure)
       persisted.push(endpoints)
@@ -85,6 +86,7 @@ function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSo
     },
   }
   if (options.withoutSetSources === true) delete (carrier as { setSources?: unknown }).setSources
+  if (options.withoutCheck === true) delete (carrier as { check?: unknown }).check
   ;(globalThis as { dshDesktop?: unknown }).dshDesktop = {
     protocolVersion: 1,
     updates: carrier,
@@ -93,7 +95,7 @@ function stubCarrier(initial: AboutUpdateState, options: { readonly withoutSetSo
     state, checks, installs, sources, persisted, failures,
     push(next: AboutUpdateState): void {
       state.current = next
-      listeners.forEach(listener => listener(next))
+      listeners.forEach((listener) => { listener(next) })
     },
   }
 }
@@ -116,7 +118,7 @@ describe('the About section with a carrier', () => {
     renderSection()
     expect(await screen.findByText('0.2.3-alpha.2')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.checkUpdate }))
-    await vi.waitFor(() => expect(carrier.checks.count).toBe(1))
+    await vi.waitFor(() => { expect(carrier.checks.count).toBe(1) })
     expect(await screen.findByRole('button', { name: en.upToDate })).toBeTruthy()
     expect(await screen.findByText(en.sourceTitle)).toBeTruthy()
     expect(screen.getByText(en.sourcesMirrorHint)).toBeTruthy()
@@ -127,7 +129,7 @@ describe('the About section with a carrier', () => {
     renderSection()
     expect(await screen.findByText(translate('availableHint', { version: '1.2.3' }))).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: en.availableAction }))
-    await vi.waitFor(() => expect(carrier.installs.count).toBe(1))
+    await vi.waitFor(() => { expect(carrier.installs.count).toBe(1) })
   })
 
   it('renders classified failure copy for the error phase', async () => {
@@ -199,12 +201,12 @@ describe('the About section with a carrier', () => {
 
     fireEvent.change(input, { target: { value: 'https://backup.example.com/latest.json' } })
     fireEvent.click(add)
-    await vi.waitFor(() => expect(carrier.persisted).toHaveLength(1))
+    await vi.waitFor(() => { expect(carrier.persisted).toHaveLength(1) })
     expect(carrier.persisted[0]?.filter(endpoint => endpoint.includes('backup.example.com'))).toHaveLength(1)
 
     const remove = await screen.findByRole('button', { name: en.sourcesRemove })
     fireEvent.click(remove)
-    await vi.waitFor(() => expect(carrier.persisted).toHaveLength(2))
+    await vi.waitFor(() => { expect(carrier.persisted).toHaveLength(2) })
   })
 
   it('shows the checking state with a disabled button', async () => {
@@ -250,7 +252,7 @@ describe('the About section with a carrier', () => {
       carrier.failures.open = new Error('installer gone')
       renderSection()
       fireEvent.click(await screen.findByRole('button', { name: en.availableAction }))
-      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalled())
+      await vi.waitFor(() => { expect(errorSpy).toHaveBeenCalled() })
     } finally {
       errorSpy.mockRestore()
     }
@@ -260,10 +262,10 @@ describe('the About section with a carrier', () => {
     const carrier = stubCarrier({ phase: 'available', version: '1.2.3', currentVersion: '1' })
     renderSection()
     fireEvent.click(await screen.findByRole('button', { name: en.availableAction }))
-    await vi.waitFor(() => expect(carrier.installs.count).toBe(1))
+    await vi.waitFor(() => { expect(carrier.installs.count).toBe(1) })
     carrier.push({ phase: 'error', failure: 'install' })
     fireEvent.click(await screen.findByRole('button', { name: en.retry }))
-    await vi.waitFor(() => expect(carrier.installs.count).toBe(2))
+    await vi.waitFor(() => { expect(carrier.installs.count).toBe(2) })
   })
 
   it('names the mirror and repository from the snapshot source facts', async () => {
@@ -297,6 +299,58 @@ describe('the About section with a carrier', () => {
     fireEvent.click(screen.getByRole('option', { name: en.sourcesGithubOption }))
     expect(await screen.findByText(/storage closed/)).toBeTruthy()
   })
+
+  it('degrades an old shell without the additive check to the install flow', async () => {
+    const carrier = stubCarrier({ phase: 'idle', currentVersion: '1' }, { withoutCheck: true })
+    // The component resolves `check` at click time; without it the check
+    // degrades to `open`, whose install flow re-checks first.
+    renderSection()
+    await screen.findByText('1')
+    fireEvent.click(screen.getByRole('button', { name: en.checkUpdate }))
+    await vi.waitFor(() => { expect(carrier.installs.count).toBe(1) })
+  })
+
+  it('renders the hint and failure copy for snapshots without those fields', async () => {
+    stubCarrier({ phase: 'available' })
+    renderSection()
+    await screen.findByRole('button', { name: en.availableAction })
+    expect(document.querySelector('.pa-hint')?.textContent).toContain('Version')
+    expect(document.querySelector('.pa-hint')?.textContent).toContain('is available')
+
+    cleanup()
+    stubCarrier({ phase: 'error' })
+    renderSection()
+    await screen.findByRole('button', { name: en.retry })
+    expect(document.querySelector('.pa-hint')?.textContent).toBe(en.failureCheck)
+  })
+
+  it('shows the repository line in the custom mode and removes a custom endpoint', async () => {
+    const carrier = stubCarrier({
+      phase: 'idle',
+      currentVersion: '1',
+      source: { host: 'backup.example.com', repo: 'laochenfei233/prism-agent', releaseUrl: 'https://github.com/laochenfei233/prism-agent/releases' },
+    })
+    carrier.sources.current = {
+      endpoints: [
+        'https://backup.example.com/latest.json',
+        'https://mirror.example.com/latest.json',
+        'https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json',
+      ],
+      defaultEndpoints: carrier.sources.current.defaultEndpoints,
+    }
+    renderSection()
+    await screen.findAllByText(en.sourcesCustomHint)
+    expect(screen.getByText('backup.example.com')).toBeTruthy()
+    const add = screen.getByRole('button', { name: en.sourcesAdd })
+    // An empty draft is a no-op.
+    fireEvent.click(add)
+    expect(carrier.persisted).toEqual([])
+    const removes = await screen.findAllByRole('button', { name: en.sourcesRemove })
+    fireEvent.click(removes[0])
+    await vi.waitFor(() => { expect(carrier.persisted).toHaveLength(1) })
+    expect(carrier.persisted[0]?.filter(endpoint => endpoint.includes('backup.example.com'))).toHaveLength(0)
+    expect(carrier.persisted[0]?.filter(endpoint => endpoint.includes('mirror.example.com'))).toHaveLength(1)
+  })
 })
 
 describe('the client half', () => {
@@ -327,6 +381,13 @@ describe('the client half', () => {
     // The label and icon read the section's own dictionaries.
     const label = section?.options.label as (() => string) | undefined
     expect(label?.()).toBe(en.nav)
+    const iconEntry = slots.entries('settings.section.icon').at(0)
+    if (iconEntry !== undefined) {
+      const icon = iconEntry.component as ((props: { size: number; active: boolean }) => ReactNode) | undefined
+      const rendered = render(icon?.({ size: 16, active: false }) ?? null)
+      expect(rendered.container.querySelector('svg')).toBeTruthy()
+      rendered.unmount()
+    }
     dispose()
     expect(slots.entries('settings.section')).toHaveLength(0)
   })
@@ -339,7 +400,7 @@ describe('mode picks and startup rejections', () => {
     const selector = await screen.findByRole('button', { name: en.sourcesMirrorOption })
     fireEvent.click(selector)
     fireEvent.click(screen.getByRole('option', { name: en.sourcesMirrorOption }))
-    await vi.waitFor(() => expect(carrier.persisted).toHaveLength(1))
+    await vi.waitFor(() => { expect(carrier.persisted).toHaveLength(1) })
     expect(carrier.persisted[0]).toEqual(carrier.sources.current?.defaultEndpoints)
   })
 
@@ -366,7 +427,7 @@ describe('mode picks and startup rejections', () => {
       const carrier: DesktopUpdateCarrier = {
         status: () => Promise.reject(new Error('status channel gone')),
         open: () => Promise.resolve(),
-        subscribe: listener => {
+        subscribe: (listener) => {
           listeners.add(listener)
           return () => listeners.delete(listener)
         },
@@ -374,7 +435,7 @@ describe('mode picks and startup rejections', () => {
       }
       ;(globalThis as { dshDesktop?: unknown }).dshDesktop = { protocolVersion: 1, updates: carrier }
       renderSection()
-      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => { expect(errorSpy).toHaveBeenCalledTimes(2) })
       expect(errorSpy.mock.calls.some(call => String(call[0]).includes('update status unavailable'))).toBe(true)
       expect(errorSpy.mock.calls.some(call => String(call[0]).includes('update sources unavailable'))).toBe(true)
     } finally {

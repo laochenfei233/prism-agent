@@ -83,8 +83,8 @@ export function readCarrier(): DesktopUpdateCarrier | null {
   if (carrier?.protocolVersion !== 1) return null
   if (
     typeof updates?.status !== 'function'
-    || typeof updates?.open !== 'function'
-    || typeof updates?.subscribe !== 'function'
+    || typeof updates.open !== 'function'
+    || typeof updates.subscribe !== 'function'
   ) {
     return null
   }
@@ -200,16 +200,16 @@ export function endpointsForMode(
   defaults: readonly string[],
   customEndpoints: readonly string[],
 ): string[] {
-  const github = defaults.find((endpoint) => classifyEndpoint(endpoint) === 'github')
-    ?? `https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json`
+  const github = defaults.find(endpoint => classifyEndpoint(endpoint) === 'github')
+    ?? 'https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json'
   if (mode === 'mirror') return [...defaults]
   if (mode === 'github') return [github]
-  return [...customEndpoints.filter((endpoint) => classifyEndpoint(endpoint) === 'custom'), github]
+  return [...customEndpoints.filter(endpoint => classifyEndpoint(endpoint) === 'custom'), github]
 }
 
 /** The custom endpoints of an active list, in their check order. */
 export function customEndpointsOf(endpoints: readonly string[]): string[] {
-  return endpoints.filter((endpoint) => classifyEndpoint(endpoint) === 'custom')
+  return endpoints.filter(endpoint => classifyEndpoint(endpoint) === 'custom')
 }
 
 /**
@@ -220,5 +220,5 @@ export function customEndpointsOf(endpoints: readonly string[]): string[] {
  * @returns the reordered list.
  */
 export function withPrimary(endpoints: readonly string[], primary: string): string[] {
-  return [primary, ...endpoints.filter((endpoint) => endpoint !== primary)]
+  return [primary, ...endpoints.filter(endpoint => endpoint !== primary)]
 }
