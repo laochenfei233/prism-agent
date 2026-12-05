@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/prism-core/guide.md
+/:
+  en: f5762c04764b2ed8
+  zh: 4d838b487356883c
+/prism-core-replaces-the-prism-about-plugin-and-carries-the-official-brand:
+  en: e01e708b520dcccc
+  zh: 798f6d2e2fb7c572
+/prism-core-replaces-the-prism-about-plugin-and-carries-the-official-brand/change:
+  en: 47270e4afc64d038
+  zh: f9c39c3c90743e72
+/prism-core-replaces-the-prism-about-plugin-and-carries-the-official-brand/migration:
+  en: 34776652dd0d4eee
+  zh: 248f970c10cad5a1

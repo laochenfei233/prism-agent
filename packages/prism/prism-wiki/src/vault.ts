@@ -80,6 +80,7 @@ const LINT_KIND_ORDER: readonly WikiLintKind[] = [
   'missing-source',
   'frontmatter',
   'contradiction',
+  'stale-page',
 ]
 
 /** How many distinct pages must ask for a missing name before the lint report raises it. */
@@ -398,12 +399,14 @@ export function revisionOf(text: string): string {
  * @param pages - every parsed page in the vault.
  * @param sources - every raw source path in the vault, relative to `raw/`.
  * @param unreadable - page files whose frontmatter could not be parsed, reported as `frontmatter` findings.
+ * @param options - freshness bounds; `staleDays` unset or non-positive reports no staleness.
  * @returns the counts examined and every finding, in report order.
  */
 export function lintVault(
   pages: readonly WikiPage[],
   sources: readonly WikiSourcePath[],
   unreadable: readonly WikiUnreadablePage[] = [],
+  options: { readonly staleDays?: number; readonly today?: string } = {},
 ): WikiLintReport {
   const findings: WikiLintFinding[] = []
   const index = buildLinkIndex(pages)
@@ -501,6 +504,25 @@ export function lintVault(
 
   for (const page of unreadable) {
     findings.push({ kind: 'frontmatter', page: page.path, detail: page.message })
+  }
+
+  if (options.staleDays !== undefined && options.staleDays > 0) {
+    const today = options.today ?? new Date().toISOString().slice(0, 10)
+    const todayMs = Date.parse(today)
+    if (!Number.isNaN(todayMs)) {
+      for (const page of pages) {
+        if (page.frontmatter.status !== 'current') continue
+        const updatedMs = Date.parse(page.frontmatter.updated)
+        if (Number.isNaN(updatedMs)) continue
+        if (todayMs - updatedMs > options.staleDays * 86_400_000) {
+          findings.push({
+            kind: 'stale-page',
+            page: page.path,
+            detail: `last updated ${page.frontmatter.updated}, older than ${String(options.staleDays)} days`,
+          })
+        }
+      }
+    }
   }
 
   findings.sort(compareFindings)

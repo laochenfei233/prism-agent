@@ -28,6 +28,7 @@ import {
   wikiToolNames,
   writePage,
 } from './fixtures/harness.ts'
+import { brandPagePath } from '../src/service.ts'
 import * as WikiTools from '../src/tools.ts'
 
 const owned = new Set<Context>()
@@ -48,9 +49,9 @@ async function scratchVault(): Promise<string> {
 }
 
 /** Boot the plugin's real registries over one fresh vault. */
-async function boot(): Promise<{ readonly ctx: Context; readonly root: string }> {
+async function boot(config: Readonly<Record<string, unknown>> = {}): Promise<{ readonly ctx: Context; readonly root: string }> {
   const root = await scratchVault()
-  const ctx = await mountWiki({ vaultRoot: root })
+  const ctx = await mountWiki({ vaultRoot: root, config })
   owned.add(ctx)
   return { ctx, root }
 }
@@ -66,6 +67,7 @@ const TOOL_PARAMETERS: ReadonlyArray<[string, string[]]> = [
       'expectedRevision',
     ],
   ],
+  ['wiki_flag', ['about', 'note']],
   ['wiki_source', ['action', 'path', 'text', 'maxChars']],
   ['wiki_lint', []],
 ]
@@ -75,12 +77,13 @@ const SCHEMA_DEBT_CALLS: ReadonlyArray<{ readonly name: string; readonly argumen
   { name: 'wiki_search', arguments: { query: 'anything' } },
   { name: 'wiki_read', arguments: { path: 'concepts/absent.md' } },
   { name: 'wiki_write', arguments: { path: 'concepts/debt.md', title: 'Debt', type: 'concept', body: 'Body.' } },
+  { name: 'wiki_flag', arguments: { about: 'deployment runbook', note: 'The runbook does not exist yet.' } },
   { name: 'wiki_source', arguments: { action: 'list' } },
   { name: 'wiki_lint', arguments: {} },
 ]
 
 describe('registration', () => {
-  it('registers exactly the five model-facing vault tools', async () => {
+  it('registers exactly the six model-facing vault tools', async () => {
     const { ctx } = await boot()
 
     expect(wikiToolNames(ctx)).toEqual([...WIKI_TOOL_NAMES])
@@ -215,6 +218,158 @@ describe('writing and reading pages', () => {
 
     expect(refused.isError).toBe(false)
     expect(valueJson(refused)).toContain('WIKI_FRONTMATTER_INVALID')
+  })
+
+  it('refuses a page that narrates task progress while the gate is on', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-write-gate')
+
+    const refused = await callTool(ctx, 'wiki_write', {
+      path: 'concepts/migration.md',
+      title: 'Migration',
+      type: 'concept',
+      body: 'The migration is still in progress.',
+    }, agent)
+
+    expect(refused.isError).toBe(false)
+    expect(valueJson(refused)).toContain('PRISM_WIKI_TRANSIENT_PROGRESS')
+    expect(valueJson(refused)).toContain('wiki_flag')
+    await expect(pageReadable(ctx, 'concepts/migration.md')).resolves.toBe(false)
+  })
+
+  it('writes progress wording as ordinary content with the gate off', async () => {
+    const { ctx } = await boot({ progressWriteGate: false })
+    const agent = createAgent('tools-write-gate-off')
+
+    const stored = await callTool(ctx, 'wiki_write', {
+      path: 'concepts/migration.md',
+      title: 'Migration',
+      type: 'concept',
+      body: 'The migration is still in progress.',
+    }, agent)
+
+    expect(stored.isError).toBe(false)
+    expect(valueJson(stored)).toContain('"created":true')
+  })
+})
+
+/** Whether the vault holds a readable page at one path. */
+async function pageReadable(ctx: Awaited<ReturnType<typeof boot>>['ctx'], path: string): Promise<boolean> {
+  try {
+    await ctx.wikiVault.read(brandPagePath(path))
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe('flagging knowledge gaps', () => {
+  it('files a free-topic flag as a pending candidate without a referent', async () => {
+    const { ctx, root } = await boot()
+    const agent = createAgent('tools-flag-topic')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'deployment runbook',
+      note: 'The vault has no runbook; a correct one would state the restart order.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(toolText(flagged)).toContain('Flagged for review')
+
+    const stored = JSON.parse(await readFile(join(root, '.wiki', 'candidates.json'), 'utf8')) as {
+      candidates: Array<{ title: string; sourceKind: string; sourceRef: string | null; status: string; summary: string }>
+    }
+    expect(stored.candidates).toHaveLength(1)
+    expect(stored.candidates[0]).toMatchObject({
+      title: 'deployment runbook',
+      sourceKind: 'flag',
+      sourceRef: null,
+      status: 'pending',
+    })
+  })
+
+  it('points the flag at the page when about names an existing one', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-page')
+    await callTool(ctx, 'wiki_write', {
+      path: 'concepts/ranking.md', title: 'Ranking', type: 'concept', body: 'Ranking orders candidates.',
+    }, agent)
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'concepts/ranking.md',
+      note: 'This page omits the rerank step.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(toolText(flagged)).toContain('on concepts/ranking.md')
+    expect(valueJson(flagged)).toContain('"resolvedPage":"concepts/ranking.md"')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceKind).toBe('flag')
+    expect(candidates[0]?.sourceRef).toBe('concepts/ranking.md')
+  })
+
+  it('keeps no referent when about names a page path that does not exist', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-absent')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'concepts/absent.md',
+      note: 'Nothing lives here yet.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(valueJson(flagged)).not.toContain('resolvedPage')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceRef).toBeNull()
+  })
+
+  it('keeps no referent when about ends in .md but is not a page path', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-invalid-path')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: '../escape.md',
+      note: 'A path shape the vault would never brand.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(valueJson(flagged)).not.toContain('resolvedPage')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceRef).toBeNull()
+  })
+
+  it('propagates an unclassified candidate failure as a tool error', async () => {
+    const { ctx, root } = await boot()
+    const agent = createAgent('tools-flag-sealed')
+    await callTool(ctx, 'wiki_write', {
+      path: 'concepts/anchor.md', title: 'Anchor', type: 'concept', body: 'Seeds the vault.',
+    }, agent)
+    // A directory where the queue's file belongs makes the store fail with a
+    // raw filesystem error no wiki tool classifies.
+    await mkdir(join(root, '.wiki', 'candidates.json'), { recursive: true })
+
+    const refused = await callTool(ctx, 'wiki_flag', {
+      about: 'runbook',
+      note: 'The queue is unreachable.',
+    }, agent)
+
+    expect(refused.isError).toBe(true)
+  })
+
+  it('reports a store refusal as a tool failure', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-invalid')
+
+    const refused = await callTool(ctx, 'wiki_flag', {
+      about: '   ',
+      note: 'A blank topic cannot become a candidate title.',
+    }, agent)
+
+    expect(refused.isError).toBe(false)
+    expect(valueJson(refused)).toContain('WIKI_CANDIDATE_INVALID')
   })
 })
 

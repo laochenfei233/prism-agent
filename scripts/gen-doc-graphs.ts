@@ -280,6 +280,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns the per-Workspace markdown vault: the three-layer directory, atomic page writes with a generated catalog and log, the rebuildable SQLite full-text cache, and the search over it.',
   },
   {
+    key: 'prismCore',
+    pkg: 'prism-core',
+    title: 'Prism core capability',
+    mode: 'core',
+    consumers: [],
+    note: 'Owns the family status surface and the scheduled curator passes for the memory and wiki plugins: the daily schedule rows, the reserved curator sessions, and their report frames.',
+  },
+  {
     key: 'worktrees',
     pkg: 'experimental-worktree',
     title: 'Git worktree creation',

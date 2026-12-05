@@ -624,6 +624,7 @@
     { "path": "./packages/experimental/tool-ralph" },
     { "path": "./packages/experimental/webhook" },
     { "path": "./packages/experimental/webhook-github" },
+    { "path": "./packages/prism/prism-core/tsconfig.host.json" },
     { "path": "./packages/prism/prism-meeting/tsconfig.host.json" },
     { "path": "./packages/prism/prism-wiki/tsconfig.host.json" },
     { "path": "./packages/todo/tool-todo" },

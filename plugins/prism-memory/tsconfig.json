@@ -51,7 +51,10 @@
       "@deepseek-ai/dsh-storage-domain": ["../../packages/storage/storage-domain/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-storage-sqlite": ["../../packages/storage/storage-sqlite/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-system-prompt": ["../../packages/core/system-prompt/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-tools": ["../../packages/core/tools/lib/types/index.d.ts"]
+      "@deepseek-ai/dsh-tools": ["../../packages/core/tools/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-tool-testkit": ["../../packages/test-support/tool-testkit/lib/types/index.d.ts"],
+      "@prism/prism-core/admission": ["../../packages/prism/prism-core/lib/types/admission.d.ts"],
+      "@prism/prism-core": ["../../packages/prism/prism-core/lib/types/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],

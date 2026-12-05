@@ -13,13 +13,36 @@ import type { AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
 import { createMessage, createUserMessage, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { VaultFiles, WikiVaultError, WikiVaultService, brandPagePath, brandSourcePath } from '../src/service.ts'
 import type { WikiRouteRule } from '../src/types.ts'
 import {
   callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
 } from './fixtures/harness.ts'
 import type { VaultMountOptions } from './fixtures/harness.ts'
+
+/**
+ * One Prism-core stand-in whose reserved list names the sessions the vault
+ * must leave alone; the production code reads the service structurally, so
+ * this stub under the same key is the composition the exclusion sees.
+ */
+class CuratorSessionsStub extends Service {
+  /**
+   * @param ctx - Owning Cordis context.
+   * @param sessions - the session ids the stub reports as reserved.
+   */
+  constructor(ctx: Context, readonly sessions: readonly string[]) {
+    super(ctx, 'prismCore')
+  }
+
+  /**
+   * The reserved curator sessions.
+   * @returns the stubbed ids.
+   */
+  curatorSessions(): readonly string[] {
+    return this.sessions
+  }
+}
 
 const owned = new Set<Context>()
 const vaults = new Set<string>()
@@ -390,6 +413,88 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     expect(await ctx.wikiVault.candidates()).toHaveLength(1)
   })
 
+  it('captures nothing from a Prism-core curator session', async () => {
+    const { ctx } = await bootWiki({ candidateMinChars: 80 })
+    await ctx.wikiVault.ready()
+    const curator = createAgent('service-capture-curator')
+    new CuratorSessionsStub(ctx, [String(curator.session.id)])
+
+    curator.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'How should we structure the knowledge router?' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    curator.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Use a deterministic four-signal router combining routes.yml rules, frontmatter metadata, FTS5, and 1-hop wikilinks.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+
+    await agentEvents(ctx, curator).serial('agent/turn-stopping', {
+      turn: 1,
+      signal: new AbortController().signal,
+    })
+    expect(await ctx.wikiVault.candidates()).toEqual([])
+  })
+
+  it('captures normally when a Prism-core stand-in lacks the curatorSessions reader', async () => {
+    const { ctx } = await bootWiki({ candidateMinChars: 80 })
+    await ctx.wikiVault.ready()
+    const worker = createAgent('service-capture-hollow-core')
+    ctx.provide('prismCore', { id: 'hollow' })
+
+    worker.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'How should we structure the knowledge router?' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    worker.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Use a deterministic four-signal router combining routes.yml rules, frontmatter metadata, FTS5, and 1-hop wikilinks.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+
+    await agentEvents(ctx, worker).serial('agent/turn-stopping', {
+      turn: 1,
+      signal: new AbortController().signal,
+    })
+    expect(await ctx.wikiVault.candidates()).toHaveLength(1)
+  })
+
+  it('files candidates with the caller-supplied origin and defaults the manual origin when omitted', async () => {
+    const { ctx } = await bootWiki()
+
+    const flagged = await ctx.wikiVault.addCandidate({
+      title: 'Missing runbook',
+      summary: 'The vault lacks a deployment runbook.',
+      sourceKind: 'flag',
+    })
+    expect(flagged.sourceKind).toBe('flag')
+    expect(flagged.sourceRef).toBeNull()
+
+    const promoted = await ctx.wikiVault.addCandidate({
+      title: 'Routing rule',
+      summary: 'Promoted from a memory record.',
+      sourceKind: 'memory',
+      sourceRef: 'mem_1234',
+      workspace: '/work/prism-agent',
+    })
+    expect(promoted.sourceKind).toBe('memory')
+    expect(promoted.sourceRef).toBe('mem_1234')
+
+    const manual = await ctx.wikiVault.addCandidate({ title: 'Plain note', summary: 'Submitted by hand.' })
+    expect(manual.sourceKind).toBe('manual')
+    expect(manual.sourceRef).toBeNull()
+  })
+
   it('dispatches an independent Review-Compiler Agent on user approval and fails cleanly when ctx.agents is absent', async () => {
     const { ctx } = await bootWiki()
     const manual = await ctx.wikiVault.addCandidate({
@@ -478,6 +583,26 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     expect((await smallCtx.wikiVault.dispatchReview({ kind: 'query', query: 'Any' })).sessionId).toContain('wiki-review-')
     expect((await smallCtx.wikiVault.dispatchReview({ kind: 'source', path: brandSourcePath('notes/short.md') })).sessionId)
       .toContain('wiki-review-')
+  })
+
+  it('feeds freshnessDays into lint so aged current pages report stale', async () => {
+    const aged = {
+      path: brandPagePath('concepts/aged.md'),
+      frontmatter: {
+        title: 'Aged', type: 'concept', tags: [], updated: '2020-01-01', status: 'current',
+        sources: [], aliases: [], confidence: null, contradicts: [],
+      },
+      body: 'Written long ago.',
+    } as const
+
+    const { ctx } = await bootWiki({ freshnessDays: 30 })
+    await ctx.wikiVault.write(aged)
+    const report = await ctx.wikiVault.lint()
+    expect(report.findings.some(finding => finding.kind === 'stale-page' && finding.page === 'concepts/aged.md')).toBe(true)
+
+    const { ctx: off } = await bootWiki()
+    await off.wikiVault.write(aged)
+    expect((await off.wikiVault.lint()).findings.some(finding => finding.kind === 'stale-page')).toBe(false)
   })
 
   it('covers turn-end edge paths, projection non-wiki events, and local tracking fallback without sessionProjections', async () => {

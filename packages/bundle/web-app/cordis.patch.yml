@@ -124,6 +124,26 @@
     - id: prism-autonomy
       name: '@prism/prism-autonomy'
 
+    # PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A21.
+    # Prism core: the family's Host-side core service — the /prism family
+    # report, the scheduled curator passes for memory and wiki, the About
+    # settings section, and the official brand client. The client half rides
+    # this row's dsh.client declaration.
+    - id: prism-core
+      name: '@prism/prism-core'
+      config:
+        wikiCuratorAutoReview: false
+
+    # The /prism family report: operator-only, costs no tool schema.
+    - id: command-prism-core
+      name: '@prism/prism-core/commands'
+
+    # The Curator settings routes: reads the live volatile configuration and
+    # lands operator edits through the settings service. Stays pending without
+    # a web server, which is the same composition that has no browser.
+    - id: prism-core-web
+      name: '@prism/prism-core/web'
+
     # Out-of-tree bundle loaded from its built entry by relative path (the form
     # a checkout that has not installed the package needs). Zero behavior until
     # a session enables a Team; the browser half serves the session-header
@@ -459,10 +479,6 @@
 
     - id: ui-chat
       name: '@deepseek-ai/dsh-client-ui-chat'
-
-    # Official occupants for the sidebar brand slots and the home whale frame layer.
-    - id: ui-brand-official
-      name: '@deepseek-ai/dsh-client-ui-brand-official'
 
     - id: ui-attachment
       name: '@deepseek-ai/dsh-client-ui-attachment'

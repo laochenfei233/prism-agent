@@ -443,6 +443,55 @@ describe('the lint report', () => {
     expect(report.findings.some(finding => finding.kind === 'frontmatter')).toBe(true)
   })
 
+  it('reports a current page older than the freshness bound', () => {
+    const report = lintVault(
+      [parsed('concepts/old.md', 'Body.', { updated: '2020-01-01' })],
+      [],
+      [],
+      { staleDays: 30, today: '2026-12-05' },
+    )
+
+    const stale = report.findings.find(finding => finding.kind === 'stale-page')
+    expect(stale?.page).toBe('concepts/old.md')
+    expect(stale?.detail).toContain('2020-01-01')
+  })
+
+  it('spares pages within the bound, at its boundary, and not current', () => {
+    const pages = [
+      parsed('concepts/fresh.md', 'Body.', { updated: '2026-11-20' }),
+      parsed('concepts/boundary.md', 'Body.', { updated: '2026-11-05' }),
+      parsed('concepts/superseded.md', 'Body.', { updated: '2020-01-01', status: 'superseded' }),
+    ]
+
+    const report = lintVault(pages, [], [], { staleDays: 30, today: '2026-12-05' })
+
+    expect(report.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+  })
+
+  it('reports no staleness without the option', () => {
+    const report = lintVault([parsed('concepts/old.md', 'Body.', { updated: '2020-01-01' })], [])
+
+    expect(report.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+  })
+
+  it('skips staleness when today or a page date is unreadable', () => {
+    const badToday = lintVault(
+      [parsed('concepts/old.md', 'Body.', { updated: '2020-01-01' })],
+      [],
+      [],
+      { staleDays: 30, today: 'not a date' },
+    )
+    expect(badToday.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+
+    const badUpdated = lintVault(
+      [parsed('concepts/broken.md', 'Body.', { updated: 'whenever' })],
+      [],
+      [],
+      { staleDays: 30, today: '2026-12-05' },
+    )
+    expect(badUpdated.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+  })
+
   it('counts what it examined', () => {
     const report = lintVault([parsed('concepts/a.md', 'Body.')], [source('one.md'), source('two.md')])
 

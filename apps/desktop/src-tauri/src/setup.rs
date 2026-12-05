@@ -319,7 +319,7 @@ fn ensure_local_bundles(
 /// entry that names it, because the loader fails hard on a name it cannot
 /// resolve. Only retired local bundles are listed here: plugin-center installs
 /// write their own names into the same array.
-const RETIRED_LOCAL_BUNDLES: &[&str] = &["dsh-tauri", "dsh-agent-progress"];
+const RETIRED_LOCAL_BUNDLES: &[&str] = &["dsh-tauri", "dsh-agent-progress", "prism-about"];
 
 /// Whether one profile bundle entry names a retired local bundle.
 fn is_retired_local_bundle(name: &str) -> bool {
@@ -861,7 +861,7 @@ mod seed_tests {
         )
         .expect("manifest");
 
-        ensure_profile_bundles(&profile, &["aegis".to_owned(), "prism-about".to_owned()])
+        ensure_profile_bundles(&profile, &["aegis".to_owned(), "prism-core".to_owned()])
             .expect("merged");
 
         let written: serde_json::Value =
@@ -872,7 +872,7 @@ mod seed_tests {
                 "@deepseek-ai/dsh-base",
                 "@deepseek-ai/dsh-web-app",
                 "aegis",
-                "prism-about"
+                "prism-core"
             ])
         );
     }

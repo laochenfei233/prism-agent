@@ -454,6 +454,12 @@ export interface PrismMemoryConfig {
   maxRecords: Volatile<number>
   /** Route every write through `pending`: it never injects, but stays searchable. */
   requireApproval: Volatile<boolean>
+  /**
+   * How `memory_remember` treats a claim carrying transient-progress wording
+   * (`@prism/prism-core/admission`): `reject` refuses the write, `pending`
+   * stores it through the review tier, `allow` writes it as any other claim.
+   */
+  progressAdmission: Volatile<'allow' | 'pending' | 'reject'>
   /** Writes below this confidence become `pending`: it never injects, but stays searchable. */
   pendingBelowConfidence: Volatile<number>
   /** Similarity floor at which a write reports a near-duplicate. */
@@ -825,6 +831,7 @@ export class PrismMemoryService extends Service {
     maxTags: z.number().step(1).min(1).default(8).volatile(),
     maxRecords: z.number().step(1).min(1).default(5000).volatile(),
     requireApproval: z.boolean().default(false).volatile(),
+    progressAdmission: z.union([z.const('allow'), z.const('pending'), z.const('reject')]).default('reject').volatile(),
     pendingBelowConfidence: z.number().min(0).max(1).default(0.5).volatile(),
     dedupeJaccard: z.number().min(0).max(1).default(0.85).volatile(),
     dedupeReplaceJaccard: z.number().min(0).max(1).default(0.97).volatile(),
@@ -990,12 +997,17 @@ export class PrismMemoryService extends Service {
 
     this.ctx.on('agent/turn-stopping', async ({ agent, signal }): Promise<void> => {
       if (signal.aborted) return
+      // A Prism-core curator session only reports on this store; its own
+      // conversation must never become memory.
+      if (this.isCuratorSession(agent)) return
       await this.afterTurn(agent)
     })
 
     this.ctx.on('agent/pre-step', async ({ agent, step, signal }, next): Promise<PreStepDecision> => {
       const decision = await next()
       if (decision.kind === 'reject' || signal.aborted) return decision
+      // The curator session receives its facts as report frames; no recall tail.
+      if (this.isCuratorSession(agent)) return decision
       const text = this.tailText(agent, decision.messages, step)
       if (text === '') return decision
       return {
@@ -1237,6 +1249,15 @@ export class PrismMemoryService extends Service {
       if (oldest === undefined || record.updatedAt < oldest.updatedAt) oldest = record
     }
     return oldest
+  }
+
+  /**
+   * How `memory_remember` treats a claim carrying transient-progress wording,
+   * per the `progressAdmission` config.
+   * @returns the configured admission mode.
+   */
+  progressAdmission(): 'allow' | 'pending' | 'reject' {
+    return this.config.progressAdmission.get()
   }
 
   /**
@@ -1860,6 +1881,20 @@ export class PrismMemoryService extends Service {
       interval()
       interval = arm()
     })
+  }
+
+  /**
+   * Whether one agent is a Prism-core curator session, read structurally:
+   * without the core service or without a reserved session match, nothing is
+   * skipped.
+   * @param agent - the agent entering a step or closing a turn.
+   * @returns whether the agent's session is a reserved curator session.
+   */
+  private isCuratorSession(agent: Agent): boolean {
+    const core: unknown = this.ctx.get('prismCore')
+    if (typeof core !== 'object' || core === null) return false
+    const sessions = (core as { curatorSessions?: () => readonly unknown[] }).curatorSessions
+    return typeof sessions === 'function' && sessions.call(core).includes(agent.session.id)
   }
 
   /**

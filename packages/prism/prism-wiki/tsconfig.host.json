@@ -32,6 +32,7 @@
     { "path": "../../interaction/commands" },
     { "path": "../../llm/llm" },
     { "path": "../../session/session-projection" },
-    { "path": "../../util/brand" }
+    { "path": "../../util/brand" },
+    { "path": "../prism-core/tsconfig.host.json" }
   ]
 }

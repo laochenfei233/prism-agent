@@ -20,7 +20,7 @@ import type { WikiCandidateSourceKind, WikiCandidateStatus, WikiReviewCandidate 
 const candidateSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
-  sourceKind: z.enum(['turn', 'raw-source', 'manual']),
+  sourceKind: z.enum(['turn', 'raw-source', 'manual', 'flag', 'memory']),
   sourceRef: z.string().nullable(),
   workspace: z.string().nullable(),
   summary: z.string(),

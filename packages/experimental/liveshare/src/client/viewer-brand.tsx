@@ -26,7 +26,7 @@ export const name = 'liveshare-viewer-brand'
  * Registration rank for the viewer's brand seats.
  *
  * `sidebar.brand.mark` and `sidebar.brand.name` are single slots, and a served viewer page mounts the
- * owner's own plugins, so the shipped brand (including `ui-brand-official`, which registers both at
+ * owner's own plugins, so the shipped brand (`@prism/prism-core`'s client face, which registers both at
  * the default rank on official builds) is already registered at rank 0. A second registration at that
  * rank fails, so the viewer entry registers below it and shadows the shipped one.
  */

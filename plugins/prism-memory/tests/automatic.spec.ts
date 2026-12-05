@@ -13,7 +13,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import {
   appendAssistant,
@@ -24,6 +24,29 @@ import {
   mountMemory,
   textOf,
 } from './fixtures/harness.ts'
+
+/**
+ * One Prism-core stand-in whose reserved list names the sessions the plugin
+ * must leave alone; the production code reads the service structurally, so
+ * this stub under the same key is the composition the exclusion sees.
+ */
+class CuratorSessionsStub extends Service {
+  /**
+   * @param ctx - Owning Cordis context.
+   * @param sessions - the session ids the stub reports as reserved.
+   */
+  constructor(ctx: Context, readonly sessions: readonly string[]) {
+    super(ctx, 'prismCore')
+  }
+
+  /**
+   * The reserved curator sessions.
+   * @returns the stubbed ids.
+   */
+  curatorSessions(): readonly string[] {
+    return this.sessions
+  }
+}
 
 const owned = new Set<Context>()
 const trees: string[] = []
@@ -75,6 +98,47 @@ describe('distilling a turn', () => {
 
     const stored = ctx.prismMemory.all()
     expect(stored.map(record => record.layer)).toEqual(['lesson'])
+  })
+
+  it('writes nothing from a turn that only states task progress', async () => {
+    const ctx = await boot()
+    const agent = await createAgent(ctx, 'distil-progress')
+    appendUser(agent, '这个仓库正在进行依赖迁移，下一步要改发布脚本。')
+
+    await driveTurnStopping(ctx, agent)
+
+    expect(ctx.prismMemory.all()).toEqual([])
+  })
+
+  it('serves no recall tail and stores no distill in a Prism-core curator session', async () => {
+    const ctx = await boot()
+    const writer = await createAgent(ctx, 'writer')
+    appendUser(writer, 'This repository keeps every plugin outside the pnpm workspace.')
+    appendAssistant(writer, 'Done; the convention is on record.')
+    await driveTurnStopping(ctx, writer)
+    expect(ctx.prismMemory.all()).toHaveLength(1)
+
+    const curator = await createAgent(ctx, 'reserved-curator')
+    new CuratorSessionsStub(ctx, [String(curator.session.id)])
+
+    // The curator's own turns store nothing.
+    appendUser(curator, 'Please note that I prefer tabs over spaces in this file.')
+    await driveTurnStopping(ctx, curator)
+    expect(ctx.prismMemory.all()).toHaveLength(1)
+
+    // And its steps carry no recall tail, unlike an ordinary session's.
+    appendUser(curator, 'This repository keeps every plugin outside the pnpm workspace.')
+    const curatorStep = await drivePreStep(ctx, curator, 'This repository keeps every plugin outside the pnpm workspace.')
+    const curatorFrames = curatorStep.decision.kind === 'enter'
+      ? curatorStep.decision.messages.filter(message => message.source?.kind === 'prism-memory')
+      : []
+    expect(curatorFrames).toEqual([])
+
+    const writerStep = await drivePreStep(ctx, writer, 'This repository keeps every plugin outside the pnpm workspace.')
+    const writerFrames = writerStep.decision.kind === 'enter'
+      ? writerStep.decision.messages.filter(message => message.source?.kind === 'prism-memory')
+      : []
+    expect(writerFrames).toHaveLength(1)
   })
 
   it('writes the person\'s constraint live on the shipped defaults', async () => {

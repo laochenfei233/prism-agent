@@ -33,6 +33,7 @@ import {
 } from './router.ts'
 import { WikiCandidateError, WikiCandidateStore } from './candidates.ts'
 import type {
+  WikiCandidateSourceKind,
   WikiLintReport,
   WikiPage,
   WikiPageDraft,
@@ -65,6 +66,23 @@ declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'prism-wiki': { kind: 'prism-wiki' } & ContextFormed
   }
+}
+
+/**
+ * Whether one session is a Prism-core curator session, read structurally from
+ * the core service's reserved list; the vault never treats such a session's
+ * turns as page candidates. Without the core service every session stays
+ * eligible.
+ * @param ctx - the vault service's owning context.
+ * @param sessionId - the session to classify.
+ * @returns whether the session is a reserved curator session.
+ */
+function isCuratorSession(ctx: Context, sessionId: string): boolean {
+  const core: unknown = ctx.get('prismCore')
+  if (core === undefined || typeof core !== 'object') return false
+  const sessions = (core as { curatorSessions?: () => readonly unknown[] }).curatorSessions
+  if (typeof sessions !== 'function') return false
+  return sessions.call(core).some(id => String(id) === sessionId)
 }
 
 /**
@@ -121,6 +139,10 @@ export interface Config {
   maxPendingCandidates: Volatile<number>
   /** Character cap enforced on one stored candidate summary. */
   maxCandidateChars: Volatile<number>
+  /** Whether `wiki_write` refuses a page whose title or body carries transient-progress wording. */
+  progressWriteGate: Volatile<boolean>
+  /** Calendar days after which a `current` page reports stale in lint; `0` (the default) never reports staleness. */
+  freshnessDays: Volatile<number>
 }
 
 /** A wiki operation that cannot proceed on the current configuration or vault. */
@@ -180,6 +202,8 @@ export class WikiVaultService extends Service {
     candidateMinChars: z.number().step(1).min(50).default(400).volatile(),
     maxPendingCandidates: z.number().step(1).min(1).default(50).volatile(),
     maxCandidateChars: z.number().step(1).min(200).default(8_000).volatile(),
+    progressWriteGate: z.boolean().default(true).volatile(),
+    freshnessDays: z.number().step(1).min(0).default(0).volatile(),
   })
 
   private files: VaultFiles | undefined
@@ -522,10 +546,12 @@ export class WikiVaultService extends Service {
   async lint(): Promise<WikiLintReport> {
     const files = await this.ready()
     const entries = await files.listPageEntries()
+    const freshnessDays = this.config.freshnessDays.get()
     return lintVault(
       entries.map(entry => entry.page),
       await files.listSources(),
       await files.listUnreadablePages(),
+      freshnessDays > 0 ? { staleDays: freshnessDays } : {},
     )
   }
 
@@ -604,20 +630,34 @@ export class WikiVaultService extends Service {
   }
 
   /**
-   * Queue a manually submitted note or material as a pending review candidate.
-   * @param input - Title, summary text, and optional workspace.
+   * Whether `wiki_write` refuses a page carrying transient-progress wording,
+   * per the `progressWriteGate` config.
+   * @returns the gate state.
+   */
+  progressWriteGate(): boolean {
+    return this.config.progressWriteGate.get()
+  }
+
+  /**
+   * Queue one pending review candidate. Callers that file from the Knowledge
+   * page omit the origin fields and the entry lands as a standalone manual
+   * note; `wiki_flag` and the memory curator pass through prism-core pass
+   * their own origin and referent.
+   * @param input - Title, summary text, optional workspace, and the caller's origin.
    * @returns The stored pending candidate.
    */
   async addCandidate(input: {
     readonly title: string
     readonly summary: string
     readonly workspace?: string | null
+    readonly sourceKind?: WikiCandidateSourceKind
+    readonly sourceRef?: string | null
   }): Promise<WikiReviewCandidate> {
     await this.ready()
     return await this.requireCandidates().add({
       title: input.title,
-      sourceKind: 'manual',
-      sourceRef: null,
+      sourceKind: input.sourceKind ?? 'manual',
+      sourceRef: input.sourceRef ?? null,
       workspace: input.workspace ?? null,
       summary: input.summary,
       maxPending: this.config.maxPendingCandidates.get(),
@@ -852,6 +892,9 @@ export class WikiVaultService extends Service {
     this.turnWroteWiki.delete(agent)
     if (!this.config.captureCandidatesOnTurnEnd.get()) return
     if (wroteWiki || this.reviewSessions.has(agent.session.id) || agent.session.id.startsWith('wiki-review-')) return
+    // A Prism-core curator session only reports on the vault; its digest is
+    // never a page candidate.
+    if (isCuratorSession(this.ctx, agent.session.id)) return
 
     const turn = extractLatestTurnSummary(agent.session.deriveMessages())
     if (turn === null) return

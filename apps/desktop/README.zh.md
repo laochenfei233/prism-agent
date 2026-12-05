@@ -74,12 +74,12 @@ CI（`.github/workflows/desktop-release.yml`）在三平台矩阵上执行同一
 
 在首个携带更新器产物的 release 发布之前，应用内检查会以「无法连接更新源」状态失败，属预期。
 
-流程：壳在启动 30 秒后静默检查一次，失败只记入应用数据目录下的 `update-state.json` 并在关于页可见。每次状态变化都会发出 `prism://update-state` 事件，由注入的宿主桥转发进 UI：设置入口显示紧凑指示器与侧边栏角标，关于节（内置 `prism-about` 插件）渲染完整页面。桥只向 iframe 开放三条命令（`prism_update_state`、`prism_check_update`、`prism_install_update`）——iframe 内是 web 内容，白名单是有意为之。安装先在运行时仍存活时下载，再停掉 dsh 子进程，最后交给 NSIS 安装器：与钩子已支持的静默 `/UPDATE` 覆盖安装同一条链，安装完成后由安装器重启应用。
+流程：壳在启动 30 秒后静默检查一次，失败只记入应用数据目录下的 `update-state.json` 并在关于页可见。每次状态变化都会发出 `prism://update-state` 事件，由注入的宿主桥转发进 UI：设置入口显示紧凑指示器与侧边栏角标，关于节（由 `@prism/prism-core` bundle 提供）渲染完整页面。桥只向 iframe 开放三条命令（`prism_update_state`、`prism_check_update`、`prism_install_update`）——iframe 内是 web 内容，白名单是有意为之。安装先在运行时仍存活时下载，再停掉 dsh 子进程，最后交给 NSIS 安装器：与钩子已支持的静默 `/UPDATE` 覆盖安装同一条链，安装完成后由安装器重启应用。
 
 ## 首次启动
 
 - 默认预设：`standard`（上游默认值；如需切换，在 `~/.prism/profiles/web/cordis.patch.yml` 中设置 `agent-presets.config.default`）
-- 本地内置插件：`aegis`、`prism-progress`、`prism-about`、`prism-guardrails`；`prism-meeting` 随实验性语音输入 bundle 一起提供，用于带语音转写的会议纪要；`dsh-plugin` 为插件中心/市场，`dsh-win-terminal-inspector` 为 Windows 终端检查器
+- 本地内置插件：`aegis`、`prism-core`、`prism-progress`、`prism-guardrails`；`prism-meeting` 随实验性语音输入 bundle 一起提供，用于带语音转写的会议纪要；`dsh-plugin` 为插件中心/市场，`dsh-win-terminal-inspector` 为 Windows 终端检查器
 - 可选插件（通过插件中心安装）：`dsh-better-sidebar`、`dsh-notification`、`dsh-session-context-menu`、`@xmanrui/dsh-im`（企微/飞书/钉钉/微信/QQ 等 9 渠道）、`dsh-lark`、`dsh-qqbot`、`dsh-vision-router`、`graph-memory`、`aegis`
 
 插件安装/更新/卸载全部走 dsh 官方机制（`dsh plugin` / dsh-plugin 插件中心），运行时内置 pnpm 与其同版本族。

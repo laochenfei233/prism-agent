@@ -1,0 +1,10 @@
+# Bilingual-pair consistency record for prism-core.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/prism-core.md
+/prism-core:
+  en: 3368eb9e6b7c6787
+  zh: 6bfc3f1d90fbf9cd
+/prism-core/curator-scheduling:
+  en: 02ce4068d18a8bbb
+  zh: cec5e9133c8a6c84
