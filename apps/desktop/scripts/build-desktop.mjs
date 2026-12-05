@@ -77,7 +77,11 @@ try {
     if (!existsSync(join(JUNCTION, 'manifest.json'))) {
       throw new Error(`junction ${JUNCTION} does not resolve to ${join(ROOT, 'runtime')}`);
     }
-    writeFileSync(OVERLAY, `${JSON.stringify({ bundle: { resources: { 'C:/p-rt': 'runtime' } } }, null, 2)}\n`);
+    // Tauri deep-merges overlay object maps, so the base entry must be
+    // explicitly nulled out (a null overlay value removes the key) — a bare
+    // junction entry would leave the long ../runtime inputs in the NSIS
+    // script alongside it.
+    writeFileSync(OVERLAY, `${JSON.stringify({ bundle: { resources: { '../runtime': null, 'C:/p-rt': 'runtime' } } }, null, 2)}\n`);
     try {
       runTauri(['--config', 'src-tauri/tauri.bundle.conf.json', ...process.argv.slice(2)]);
     } catch (error) {
