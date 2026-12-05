@@ -20,8 +20,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { containsTransientProgress } from '@prism/prism-core/admission'
 import { layerOf, MEMORY_LAYERS } from './layers.ts'
 import type { MemoryLayer } from './layers.ts'
+import { PrismMemoryError } from './service.ts'
 import type { PrismMemoryService } from './service.ts'
 import type { MemoryChainEntry, MemoryAttribution, MemoryView } from './types.ts'
 
@@ -234,6 +236,17 @@ function createMemoryTools(memory: PrismMemoryService): ToolDefinition[] {
       },
     },
     execute: async (args, exec) => {
+      // Task status is not knowledge. Under the default `reject` admission the
+      // write is refused outright; `pending` still stores the claim, but only
+      // through the review tier; `allow` writes it as any other claim.
+      const admission = memory.progressAdmission()
+      const transient = containsTransientProgress(args.text)
+      if (admission === 'reject' && transient) {
+        throw new PrismMemoryError(
+          `PRISM_MEMORY_TRANSIENT_PROGRESS: this claim states task progress, not durable knowledge; record it on a task board instead: ${args.text}`,
+          'PRISM_MEMORY_TRANSIENT_PROGRESS',
+        )
+      }
       // The model's claim is anchored to the message it was recorded while
       // answering; the fingerprint lets `/memory verify` re-read it later.
       const anchor = memory.evidenceAnchor(exec.agent)
@@ -247,6 +260,7 @@ function createMemoryTools(memory: PrismMemoryService): ToolDefinition[] {
         ...args.supersedes === undefined ? {} : { supersedes: args.supersedes },
         ...args.ttl_days === undefined ? {} : { ttlDays: args.ttl_days },
         ...args.due_after_days === undefined ? {} : { dueAt: Date.now() + args.due_after_days * 86_400_000 },
+        ...admission === 'pending' && transient ? { status: 'pending' as const } : {},
         ...anchor === null ? {} : { evidenceMessage: anchor },
       }, exec.agent)
       return {

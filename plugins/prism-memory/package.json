@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.18.5",
+    "@prism/prism-core": "workspace:*",
     "zod": "^4.4.3"
   },
   "peerDependencies": {

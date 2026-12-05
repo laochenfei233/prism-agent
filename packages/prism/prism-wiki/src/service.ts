@@ -139,6 +139,8 @@ export interface Config {
   maxPendingCandidates: Volatile<number>
   /** Character cap enforced on one stored candidate summary. */
   maxCandidateChars: Volatile<number>
+  /** Whether `wiki_write` refuses a page whose title or body carries transient-progress wording. */
+  progressWriteGate: Volatile<boolean>
 }
 
 /** A wiki operation that cannot proceed on the current configuration or vault. */
@@ -198,6 +200,7 @@ export class WikiVaultService extends Service {
     candidateMinChars: z.number().step(1).min(50).default(400).volatile(),
     maxPendingCandidates: z.number().step(1).min(1).default(50).volatile(),
     maxCandidateChars: z.number().step(1).min(200).default(8_000).volatile(),
+    progressWriteGate: z.boolean().default(true).volatile(),
   })
 
   private files: VaultFiles | undefined
@@ -619,6 +622,15 @@ export class WikiVaultService extends Service {
   async candidates(): Promise<readonly WikiReviewCandidate[]> {
     await this.ready()
     return await this.requireCandidates().list()
+  }
+
+  /**
+   * Whether `wiki_write` refuses a page carrying transient-progress wording,
+   * per the `progressWriteGate` config.
+   * @returns the gate state.
+   */
+  progressWriteGate(): boolean {
+    return this.config.progressWriteGate.get()
   }
 
   /**

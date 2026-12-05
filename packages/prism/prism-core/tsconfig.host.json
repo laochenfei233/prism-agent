@@ -7,6 +7,7 @@
   },
   "files": [
     "src/index.ts",
+    "src/admission.ts",
     "src/service.ts",
     "src/family.ts",
     "src/passes.ts",
@@ -21,7 +22,6 @@
     { "path": "../../core/session" },
     { "path": "../../interaction/commands" },
     { "path": "../../llm/llm" },
-    { "path": "../../schedule/schedule" },
-    { "path": "../prism-wiki/tsconfig.host.json" }
+    { "path": "../../schedule/schedule" }
   ]
 }

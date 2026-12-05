@@ -17,6 +17,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { containsTransientProgress } from '@prism/prism-core/admission'
 import { WikiCandidateError } from './candidates.ts'
 import { WikiError, WikiVaultError, brandPagePath, brandSourcePath } from './service.ts'
 import type { WikiVaultService } from './service.ts'
@@ -575,6 +576,16 @@ function createWikiTools(vault: WikiVaultService): ToolDefinition[] {
     },
     execute: async (args, exec): Promise<WikiWriteValue | WikiToolFailure> => {
       vault.noteSchemaDue(exec.agent)
+      // A page that narrates unfinished work is a task status, not knowledge;
+      // while the gate is on the write is refused and the model is pointed at
+      // the surfaces that do own progress.
+      if (vault.progressWriteGate() && containsTransientProgress(`${args.title}\n${args.body}`)) {
+        return {
+          ok: false,
+          code: 'PRISM_WIKI_TRANSIENT_PROGRESS',
+          message: 'PRISM_WIKI_TRANSIENT_PROGRESS: the page states task progress, not durable knowledge; put the status on a task board, and flag a genuine knowledge gap with wiki_flag.',
+        }
+      }
       try {
         const path = brandPagePath(args.path)
         const created = !(await pageExists(vault, path))

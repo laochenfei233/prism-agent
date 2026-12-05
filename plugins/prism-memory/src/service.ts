@@ -454,6 +454,12 @@ export interface PrismMemoryConfig {
   maxRecords: Volatile<number>
   /** Route every write through `pending`: it never injects, but stays searchable. */
   requireApproval: Volatile<boolean>
+  /**
+   * How `memory_remember` treats a claim carrying transient-progress wording
+   * (`@prism/prism-core/admission`): `reject` refuses the write, `pending`
+   * stores it through the review tier, `allow` writes it as any other claim.
+   */
+  progressAdmission: Volatile<'allow' | 'pending' | 'reject'>
   /** Writes below this confidence become `pending`: it never injects, but stays searchable. */
   pendingBelowConfidence: Volatile<number>
   /** Similarity floor at which a write reports a near-duplicate. */
@@ -825,6 +831,7 @@ export class PrismMemoryService extends Service {
     maxTags: z.number().step(1).min(1).default(8).volatile(),
     maxRecords: z.number().step(1).min(1).default(5000).volatile(),
     requireApproval: z.boolean().default(false).volatile(),
+    progressAdmission: z.union([z.const('allow'), z.const('pending'), z.const('reject')]).default('reject').volatile(),
     pendingBelowConfidence: z.number().min(0).max(1).default(0.5).volatile(),
     dedupeJaccard: z.number().min(0).max(1).default(0.85).volatile(),
     dedupeReplaceJaccard: z.number().min(0).max(1).default(0.97).volatile(),
@@ -1242,6 +1249,15 @@ export class PrismMemoryService extends Service {
       if (oldest === undefined || record.updatedAt < oldest.updatedAt) oldest = record
     }
     return oldest
+  }
+
+  /**
+   * How `memory_remember` treats a claim carrying transient-progress wording,
+   * per the `progressAdmission` config.
+   * @returns the configured admission mode.
+   */
+  progressAdmission(): 'allow' | 'pending' | 'reject' {
+    return this.config.progressAdmission.get()
   }
 
   /**

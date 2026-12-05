@@ -3043,9 +3043,6 @@ importers:
       '@deepseek-ai/dsh-agent-tool-presentation':
         specifier: workspace:*
         version: link:../../core/agent-tool-presentation
-      '@prism/prism-core':
-        specifier: workspace:~
-        version: link:../../prism/prism-core
       '@deepseek-ai/dsh-api-job-controller':
         specifier: workspace:*
         version: link:../../api/job-controller
@@ -3499,6 +3496,9 @@ importers:
       '@prism/prism-backup':
         specifier: workspace:~
         version: link:../../backup/prism-backup
+      '@prism/prism-core':
+        specifier: workspace:~
+        version: link:../../prism/prism-core
       '@prism/prism-data':
         specifier: workspace:~
         version: link:../../data/prism-data
@@ -16365,6 +16365,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      '@prism/prism-core':
+        specifier: workspace:*
+        version: link:../prism-core
       zod:
         specifier: ^4.4.3
         version: 4.6.6

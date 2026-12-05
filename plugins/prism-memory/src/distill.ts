@@ -16,6 +16,7 @@
  * @module @prism/prism-memory/distill
  */
 
+import { transientProgressPattern } from '@prism/prism-core/admission'
 import { jaccard, tokenize } from './memory.ts'
 import type { MemoryKind } from './memory.ts'
 import type { MemoryLayer } from './layers.ts'
@@ -70,7 +71,7 @@ const DISTILL_RULES: readonly DistillRule[] = [
     // Transient task progress rides this form most often ("this repo is
     // moving to pnpm", "我们计划在这里…"); a progress sentence states a
     // changing fact, so it is never a durable claim.
-    exclude: /\b(?:in\s+progress|not\s+yet|pending|todo|next\s+step|working\s+on|is\s+being|are\s+being|will\s+be|has\s+not|haven't|hasn't|planned|upcoming)\b|正在|尚未|还没|还未|进行中|待(?:验收|上线|发布|测试|评审|修复|合并|确认)|下一步|接下来|计划|即将|没做完|未完成/iu,
+    exclude: transientProgressPattern,
   },
 ]
 

@@ -12,6 +12,7 @@
  * Harness seams and the schema libraries stay external, because the profile
  * already resolves them; only the plugin's own modules are bundled.
  */
+import { resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /** Package name; also the module-table row id the browser half registers under. */
@@ -37,6 +38,11 @@ export default defineConfig([
     clean: true,
     fixedExtension: false,
     deps: { neverBundle: [/^@deepseek-ai\//u, 'zod'] },
+    // The installed plugins directory cannot resolve a bare workspace import,
+    // so the family's shared admission helper is inlined from its source.
+    alias: {
+      '@prism/prism-core/admission': resolve(import.meta.dirname, '../../packages/prism/prism-core/src/admission.ts'),
+    },
   },
   {
     name: `${ID}/client`,

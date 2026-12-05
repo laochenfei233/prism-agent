@@ -28,6 +28,7 @@ import {
   wikiToolNames,
   writePage,
 } from './fixtures/harness.ts'
+import { brandPagePath } from '../src/service.ts'
 import * as WikiTools from '../src/tools.ts'
 
 const owned = new Set<Context>()
@@ -48,9 +49,9 @@ async function scratchVault(): Promise<string> {
 }
 
 /** Boot the plugin's real registries over one fresh vault. */
-async function boot(): Promise<{ readonly ctx: Context; readonly root: string }> {
+async function boot(config: Readonly<Record<string, unknown>> = {}): Promise<{ readonly ctx: Context; readonly root: string }> {
   const root = await scratchVault()
-  const ctx = await mountWiki({ vaultRoot: root })
+  const ctx = await mountWiki({ vaultRoot: root, config })
   owned.add(ctx)
   return { ctx, root }
 }
@@ -218,7 +219,49 @@ describe('writing and reading pages', () => {
     expect(refused.isError).toBe(false)
     expect(valueJson(refused)).toContain('WIKI_FRONTMATTER_INVALID')
   })
+
+  it('refuses a page that narrates task progress while the gate is on', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-write-gate')
+
+    const refused = await callTool(ctx, 'wiki_write', {
+      path: 'concepts/migration.md',
+      title: 'Migration',
+      type: 'concept',
+      body: 'The migration is still in progress.',
+    }, agent)
+
+    expect(refused.isError).toBe(false)
+    expect(valueJson(refused)).toContain('PRISM_WIKI_TRANSIENT_PROGRESS')
+    expect(valueJson(refused)).toContain('wiki_flag')
+    await expect(pageReadable(ctx, 'concepts/migration.md')).resolves.toBe(false)
+  })
+
+  it('writes progress wording as ordinary content with the gate off', async () => {
+    const { ctx } = await boot({ progressWriteGate: false })
+    const agent = createAgent('tools-write-gate-off')
+
+    const stored = await callTool(ctx, 'wiki_write', {
+      path: 'concepts/migration.md',
+      title: 'Migration',
+      type: 'concept',
+      body: 'The migration is still in progress.',
+    }, agent)
+
+    expect(stored.isError).toBe(false)
+    expect(valueJson(stored)).toContain('"created":true')
+  })
 })
+
+/** Whether the vault holds a readable page at one path. */
+async function pageReadable(ctx: Awaited<ReturnType<typeof boot>>['ctx'], path: string): Promise<boolean> {
+  try {
+    await ctx.wikiVault.read(brandPagePath(path))
+    return true
+  } catch {
+    return false
+  }
+}
 
 describe('flagging knowledge gaps', () => {
   it('files a free-topic flag as a pending candidate without a referent', async () => {
