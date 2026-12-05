@@ -274,8 +274,8 @@ export interface WikiSchemaDocument {
   readonly revision: string
 }
 
-/** Where a pending review candidate originated. */
-export type WikiCandidateSourceKind = 'turn' | 'raw-source' | 'manual'
+/** Where a pending review candidate originated: a substantive turn, an ingested raw source, a standalone manual note, a `wiki_flag` knowledge-gap flag, or a memory-pass promotion. */
+export type WikiCandidateSourceKind = 'turn' | 'raw-source' | 'manual' | 'flag' | 'memory'
 
 /** Lifecycle state of one review candidate awaiting or past user approval. */
 export type WikiCandidateStatus = 'pending' | 'dispatched' | 'rejected'

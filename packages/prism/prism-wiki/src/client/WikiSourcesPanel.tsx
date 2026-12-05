@@ -50,6 +50,8 @@ const CANDIDATE_ORIGIN_KEYS: Record<WikiCandidateSourceKind, WikiLocaleKey> = {
   turn: 'candidateOriginTurn',
   'raw-source': 'candidateOriginRaw',
   manual: 'candidateOriginManual',
+  flag: 'candidateOriginFlag',
+  memory: 'candidateOriginMemory',
 }
 
 function candidateTone(status: WikiCandidateStatus): TagTone {

@@ -33,6 +33,7 @@ import {
 } from './router.ts'
 import { WikiCandidateError, WikiCandidateStore } from './candidates.ts'
 import type {
+  WikiCandidateSourceKind,
   WikiLintReport,
   WikiPage,
   WikiPageDraft,
@@ -621,20 +622,25 @@ export class WikiVaultService extends Service {
   }
 
   /**
-   * Queue a manually submitted note or material as a pending review candidate.
-   * @param input - Title, summary text, and optional workspace.
+   * Queue one pending review candidate. Callers that file from the Knowledge
+   * page omit the origin fields and the entry lands as a standalone manual
+   * note; `wiki_flag` and the memory curator pass through prism-core pass
+   * their own origin and referent.
+   * @param input - Title, summary text, optional workspace, and the caller's origin.
    * @returns The stored pending candidate.
    */
   async addCandidate(input: {
     readonly title: string
     readonly summary: string
     readonly workspace?: string | null
+    readonly sourceKind?: WikiCandidateSourceKind
+    readonly sourceRef?: string | null
   }): Promise<WikiReviewCandidate> {
     await this.ready()
     return await this.requireCandidates().add({
       title: input.title,
-      sourceKind: 'manual',
-      sourceRef: null,
+      sourceKind: input.sourceKind ?? 'manual',
+      sourceRef: input.sourceRef ?? null,
       workspace: input.workspace ?? null,
       summary: input.summary,
       maxPending: this.config.maxPendingCandidates.get(),

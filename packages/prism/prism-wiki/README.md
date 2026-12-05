@@ -79,17 +79,18 @@ The service reads its configuration from [`src/service.ts`](src/service.ts), and
 <a id="model-facing-tools"></a>
 ## Model-facing tools
 
-The `./tools` row registers five definitions. Each call marks the session as owing the vault schema frame, and each refusal comes back as a result carrying `ok: false`, a stable `code`, and a message the model can act on, rather than as an unhandled tool error.
+The `./tools` row registers six definitions. Each call marks the session as owing the vault schema frame, and each refusal comes back as a result carrying `ok: false`, a stable `code`, and a message the model can act on, rather than as an unhandled tool error.
 
 | Tool | Inputs | What it returns |
 |---|---|---|
 | `wiki_search` | `query` (required), `type`, `tags`, `status`, `limit` | Ranked hits (path, title, type, status, updated, and an excerpt around the first matching term), best `bm25()` match first, never more than `maxSearchResults`. |
 | `wiki_read` | `path` (required) | One page in full: its frontmatter fields, body, outgoing links, backlinks, and the raw sources it cites. |
 | `wiki_write` | `path`, `title`, `type`, `body` (required); `status`, `tags`, `sources`, `aliases`, `contradicts`, `confidence`, `expectedRevision` | The stored path, its new SHA-256 revision, and whether the write created the page. A stale `expectedRevision` is refused with `WIKI_REVISION_CONFLICT`. Frontmatter text carrying a newline is refused with `WIKI_FRONTMATTER_INVALID` before anything is written. |
+| `wiki_flag` | `about`, `note` (required) | The filed review candidate's id, plus `resolvedPage` when `about` named an existing page; the flag joins the operator's review queue with the `flag` origin. |
 | `wiki_source` | `action` (required: `list`, `read`, `add`, or `integrate`); `path`, `text`, `maxChars` | Per action: every source with the pages that cite it, one source's bounded text and whether the bound truncated it, the registered path, or the pages citing one source. |
 | `wiki_lint` | none | The pages and sources examined, and every finding with its kind, its page (or null for a vault-wide finding), and its detail. |
 
-The five definitions are a deliberate bound: tool schemas sit in the cached request prefix and are paid for on cold start and on every profile switch.
+The six definitions are a deliberate bound: tool schemas sit in the cached request prefix and are paid for on cold start and on every profile switch.
 
 -----
 

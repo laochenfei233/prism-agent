@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/prism-core.md
 /:
-  en: 213182dce14e2924
+  en: 7f9736db113a370d
   zh: e5bf9c88c29473bd
 /prism-core:
   en: 4c8e52418a836e78
   zh: 32b23e4ba259e6d5
 /prism-core/report:
-  en: cae1e8328b0eb6a7
-  zh: 803af0e6236f6df3
+  en: ce4b5aceef5e498f
+  zh: 4cc7886eddd30343
 /prism-core/s1-problem:
   en: 41a77afd7c2ca13b
   zh: c2f138691fe18d91
@@ -44,12 +44,27 @@
 /prism-core/s2-design/s2-9-tests:
   en: e1af41a25f603c74
   zh: 743f27aaf4b79a7b
+/prism-core/s2-design/s2-10-flag-tool:
+  en: f8809df8c7548244
+  zh: 74642e8f07f78029
+/prism-core/s2-design/s2-11-hard-write-gates:
+  en: 74a28c05bac6d6a8
+  zh: 8aff77c58051be3d
+/prism-core/s2-design/s2-12-wiki-freshness-ttl:
+  en: bad168b558eb5cea
+  zh: 0fcb311c98033f73
+/prism-core/s2-design/s2-13-memory-wiki-promotion:
+  en: fa925b76db247598
+  zh: 76eef22e626599c0
+/prism-core/s2-design/s2-14-curator-settings-page:
+  en: c5a46e1c1107a6df
+  zh: e608c2faddd3f126
 /prism-core/s3-scope:
-  en: a2f42c98d32aa2e9
-  zh: 36ab380a19588a19
+  en: f9bd37e7c6fa5dad
+  zh: a876799462c4c0b4
 /prism-core/tasks:
-  en: 2e6557363e51043b
-  zh: a2db1e31add58ae9
+  en: a72a46c1368460d2
+  zh: a0a76541cf4cfb66
 /prism-core/s4-acceptance:
-  en: 3d16b584390fe6d5
-  zh: 5ba048a26bbc2d31
+  en: d7f5e5934f0e1ec5
+  zh: f1658f4ab0ca2ecd

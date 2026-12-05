@@ -66,6 +66,7 @@ const TOOL_PARAMETERS: ReadonlyArray<[string, string[]]> = [
       'expectedRevision',
     ],
   ],
+  ['wiki_flag', ['about', 'note']],
   ['wiki_source', ['action', 'path', 'text', 'maxChars']],
   ['wiki_lint', []],
 ]
@@ -75,12 +76,13 @@ const SCHEMA_DEBT_CALLS: ReadonlyArray<{ readonly name: string; readonly argumen
   { name: 'wiki_search', arguments: { query: 'anything' } },
   { name: 'wiki_read', arguments: { path: 'concepts/absent.md' } },
   { name: 'wiki_write', arguments: { path: 'concepts/debt.md', title: 'Debt', type: 'concept', body: 'Body.' } },
+  { name: 'wiki_flag', arguments: { about: 'deployment runbook', note: 'The runbook does not exist yet.' } },
   { name: 'wiki_source', arguments: { action: 'list' } },
   { name: 'wiki_lint', arguments: {} },
 ]
 
 describe('registration', () => {
-  it('registers exactly the five model-facing vault tools', async () => {
+  it('registers exactly the six model-facing vault tools', async () => {
     const { ctx } = await boot()
 
     expect(wikiToolNames(ctx)).toEqual([...WIKI_TOOL_NAMES])
@@ -215,6 +217,82 @@ describe('writing and reading pages', () => {
 
     expect(refused.isError).toBe(false)
     expect(valueJson(refused)).toContain('WIKI_FRONTMATTER_INVALID')
+  })
+})
+
+describe('flagging knowledge gaps', () => {
+  it('files a free-topic flag as a pending candidate without a referent', async () => {
+    const { ctx, root } = await boot()
+    const agent = createAgent('tools-flag-topic')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'deployment runbook',
+      note: 'The vault has no runbook; a correct one would state the restart order.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(toolText(flagged)).toContain('Flagged for review')
+
+    const stored = JSON.parse(await readFile(join(root, '.wiki', 'candidates.json'), 'utf8')) as {
+      candidates: Array<{ title: string; sourceKind: string; sourceRef: string | null; status: string; summary: string }>
+    }
+    expect(stored.candidates).toHaveLength(1)
+    expect(stored.candidates[0]).toMatchObject({
+      title: 'deployment runbook',
+      sourceKind: 'flag',
+      sourceRef: null,
+      status: 'pending',
+    })
+  })
+
+  it('points the flag at the page when about names an existing one', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-page')
+    await callTool(ctx, 'wiki_write', {
+      path: 'concepts/ranking.md', title: 'Ranking', type: 'concept', body: 'Ranking orders candidates.',
+    }, agent)
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'concepts/ranking.md',
+      note: 'This page omits the rerank step.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(toolText(flagged)).toContain('on concepts/ranking.md')
+    expect(valueJson(flagged)).toContain('"resolvedPage":"concepts/ranking.md"')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceKind).toBe('flag')
+    expect(candidates[0]?.sourceRef).toBe('concepts/ranking.md')
+  })
+
+  it('keeps no referent when about names a page path that does not exist', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-absent')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: 'concepts/absent.md',
+      note: 'Nothing lives here yet.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(valueJson(flagged)).not.toContain('resolvedPage')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceRef).toBeNull()
+  })
+
+  it('reports a store refusal as a tool failure', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-invalid')
+
+    const refused = await callTool(ctx, 'wiki_flag', {
+      about: '   ',
+      note: 'A blank topic cannot become a candidate title.',
+    }, agent)
+
+    expect(refused.isError).toBe(false)
+    expect(valueJson(refused)).toContain('WIKI_CANDIDATE_INVALID')
   })
 })
 

@@ -23,7 +23,7 @@ import * as WikiCommands from '../../src/commands.ts'
 import type { WikiPageType } from '../../src/types.ts'
 
 /** Every model-facing vault tool, in the registry's sorted name order. */
-export const WIKI_TOOL_NAMES = ['wiki_lint', 'wiki_read', 'wiki_search', 'wiki_source', 'wiki_write'] as const
+export const WIKI_TOOL_NAMES = ['wiki_flag', 'wiki_lint', 'wiki_read', 'wiki_search', 'wiki_source', 'wiki_write'] as const
 
 /** Opening marker of the schema frame a session owes after using a vault tool. */
 export const SCHEMA_FRAME_MARKER = '<prism-wiki-schema>'

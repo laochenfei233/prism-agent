@@ -1,10 +1,10 @@
 /**
  * Model-facing vault tools over `ctx.wikiVault`.
  *
- * Five tools: a ranked search, an exact read, a write, the raw-source
- * operations, and a health check. Their schemas sit in the cached request
- * prefix, so every added tool and every added description is paid for on cold
- * start and on each profile switch.
+ * Six tools: a ranked search, an exact read, a write, a knowledge-gap flag,
+ * the raw-source operations, and a health check. Their schemas sit in the
+ * cached request prefix, so every added tool and every added description is
+ * paid for on cold start and on each profile switch.
  *
  * The model owns reading, synthesis, and authoring. Everything here is
  * mechanical: it moves text between the vault and the conversation, and a
@@ -17,6 +17,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { WikiCandidateError } from './candidates.ts'
 import { WikiError, WikiVaultError, brandPagePath, brandSourcePath } from './service.ts'
 import type { WikiVaultService } from './service.ts'
 import type {
@@ -152,6 +153,16 @@ interface WikiWriteValue {
   readonly created: boolean
 }
 
+/** The answer to one `wiki_flag` call. */
+interface WikiFlagValue {
+  /** Discriminant every wiki tool result carries. */
+  readonly ok: true
+  /** Identifier of the filed review candidate. */
+  readonly candidateId: string
+  /** The page the flag points at, present when `about` named an existing page. */
+  readonly resolvedPage?: string
+}
+
 /** One raw source and how far it has been integrated. */
 interface WikiSourceEntryValue {
   /** Source identity, relative to `raw/`. */
@@ -285,6 +296,9 @@ function failureOf(error: unknown): WikiToolFailure | undefined {
   if (error instanceof WikiError) {
     return { ok: false, code: error.code, message: `${error.code}: ${error.message}` }
   }
+  if (error instanceof WikiCandidateError) {
+    return { ok: false, code: error.code, message: `${error.code}: ${error.message}` }
+  }
   return undefined
 }
 
@@ -322,6 +336,24 @@ async function pageExists(vault: WikiVaultService, path: WikiPagePath): Promise<
     if (error instanceof WikiError) return true
     throw error
   }
+}
+
+/**
+ * Resolve a flag's `about` to the page it names. Only a vault-relative page
+ * path resolves; a free topic stays null and the candidate keeps no referent.
+ * @param vault - the vault service to probe.
+ * @param about - the topic or page path the model named.
+ * @returns the page identity, or null when `about` is not an existing page.
+ */
+async function resolveFlagRef(vault: WikiVaultService, about: string): Promise<WikiPagePath | null> {
+  if (!about.endsWith('.md')) return null
+  let path: WikiPagePath
+  try {
+    path = brandPagePath(about)
+  } catch {
+    return null
+  }
+  return await pageExists(vault, path) ? path : null
 }
 
 /**
@@ -574,6 +606,59 @@ function createWikiTools(vault: WikiVaultService): ToolDefinition[] {
     },
   })
 
+  const flag = defineTool({
+    name: 'wiki_flag',
+    description: 'Flag a knowledge gap for operator review instead of writing a page yourself: when the vault lacks a page the task needs, or an existing page looks wrong or outdated. The flag joins the review queue the operator approves by hand.',
+    parameters: {
+      about: { type: 'string', required: true, description: 'What the flag is about: a vault-relative page path ending in .md, or a free topic naming the missing knowledge.' },
+      note: { type: 'string', required: true, description: 'One paragraph saying what is missing or wrong, and what a correct page should state.' },
+    },
+    output: {
+      schema: {
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              ok: { type: 'boolean', const: true, required: true },
+              candidateId: { type: 'string', required: true },
+              resolvedPage: { type: 'string' },
+            },
+          },
+          failureBranch(),
+        ],
+      } as const,
+      render: (_args, value) => {
+        if (!value.ok) return [{ type: 'text', text: value.message }]
+        const target = value.resolvedPage === undefined ? '' : ` on ${value.resolvedPage}`
+        return [{ type: 'text', text: `Flagged for review${target}; the operator will see it in the review queue (${value.candidateId}).` }]
+      },
+    },
+    isConcurrencySafe: () => true,
+    execute: async (args, exec): Promise<WikiFlagValue | WikiToolFailure> => {
+      vault.noteSchemaDue(exec.agent)
+      try {
+        const resolved = await resolveFlagRef(vault, args.about)
+        const candidate = await vault.addCandidate({
+          title: args.about,
+          summary: args.note,
+          sourceKind: 'flag',
+          ...resolved === null ? {} : { sourceRef: resolved },
+          workspace: exec.agent?.session.header.cwd ?? null,
+        })
+        return {
+          ok: true,
+          candidateId: candidate.id,
+          ...resolved === null ? {} : { resolvedPage: resolved },
+        }
+      } catch (error: unknown) {
+        const failure = failureOf(error)
+        if (failure === undefined) throw error
+        return failure
+      }
+    },
+  })
+
   const source = defineTool({
     name: 'wiki_source',
     description: 'Work with the raw sources under raw/. action list shows what is ingested, read returns one source\'s text, add registers a new source, and integrate confirms the pages that cite one.',
@@ -766,7 +851,7 @@ function createWikiTools(vault: WikiVaultService): ToolDefinition[] {
     },
   })
 
-  return [search, read, write, source, lint]
+  return [search, read, write, flag, source, lint]
 }
 
 /**

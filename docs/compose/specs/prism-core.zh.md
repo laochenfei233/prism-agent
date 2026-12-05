@@ -13,7 +13,9 @@ commits: 基线 44cc706959；区间在交付时记录
 
 ## Report
 
-进行中。Curator 调度、家族状态面、About 并入与品牌并入已在下文定案；实现尚未开始。
+**修订（2026-12-05，进行中）**——先前排除的五项能力（Flag 工具、硬写闸、wiki 新鲜度 TTL、memory→wiki 晋升、Curator 设置页）移入范围，新增 S2.10–S2.14 与任务 T9–T13；下方已交付的 T1–T8 状态保持有效。
+
+**已交付**——`@prism/prism-core`（`packages/prism/prism-core`）：Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报家族成员的加载状态（`family()`），持有在宿主 schedule 服务上按日运行的 memory/wiki 卫生 pass 的 Curator 调度（`curatorHour`，volatile，未设置即关闭；`wikiCuratorAutoReview`），并为每个在场的兄弟保留一个 Curator 会话，其投递恰好触发一次 pass 和一帧带计数与分母的报告。`/prism` 操作员命令打印家族表、Curator 状态与每条自有行的调度状态。客户端面承载「关于」设置节（自退役的 `plugins/prism-about` 并入）与官方品牌面（自删除的 `packages/client/ui-brand-official` 并入），均经 web-app bundle 行加载，源码运行与已安装组合行为一致。行确保在一个 in-flight promise 后串行并修复同标题重复行，任何未跟踪的 Curator 会话都无法绕过豁免；`prism-memory` 对 Curator 会话跳过轮末蒸馏与召回尾部，`prism-wiki` 跳过候选捕获，memory 蒸馏器在约定规则上拒绝瞬态进度措辞。新的 `prism-core` 消息来源已按 `docs/persistence-changes/2026-12-05-prism-core-message-source.md` 确认（同版本）。
 
 ## [S1] 问题
 
@@ -79,10 +81,35 @@ schedule 绑定走结构化路线：`ctx.inject(['schedule'], …)` fiber，配 
 
 memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补豁免用例。prism-core 自建套件，在真实 harness 脊上挂一个 stub schedule 服务：行确保（创建一次、重复 init 不重复、停用删除、操作员编辑保留）、投递触发（每次投递一帧、通知忽略、非 Curator 会话忽略、pass 失败具名入帧）、家族命令输出、客户端面注册。`packages/prism/prism-core/src` 适用 `packages/prism/prism-wiki` 式的逐文件 100% 覆盖率；被迁移的品牌客户端带着现有规格一起搬。
 
+### S2.10 Flag 工具
+
+文章的第一项代理职责——标记缺失或错误的知识——落为 `prism-wiki` 的 `wiki_flag` 工具（参数 `about`、`note`）：工具入列一条 `sourceKind: 'flag'` 的评审候选，`title` 取 `about` 命名的主题，`summary` 取说明文字，`about` 能解析到既有页面时 `sourceRef` 为该页路径，否则为 null。`'flag'` 加入 `WikiCandidateSourceKind` 与 `candidates.ts` 的 zod enum——这是一次拓宽，磁盘上既有的候选存储保持向后兼容，因为存量判别值仍是拓宽后枚举的成员。客户端的来源键映射（`CANDIDATE_ORIGIN_KEYS`、`CANDIDATE_SOURCE_KINDS`）与词典获得 `flag` 臂，被标记的候选与轮次、手动候选一样出现在知识页的评审队列里。
+
+### S2.11 硬写闸
+
+蒸馏的 `exclude` 正则从 `plugins/prism-memory/src/distill.ts` 抽出，收进一个共享助手 `containsTransientProgress(text)`，由 `@prism/prism-core`（`src/admission.ts`）持有——家族里零依赖的核心是唯一能让两个写方都依赖而不产生新兄弟边的包。三个调用点：
+
+- `memory_remember` 增加 volatile 配置 `progressAdmission`（`'allow' | 'pending' | 'reject'`，默认 `'reject'`）。`'reject'` 以 isError 结果拒绝写入，具名瞬态措辞；`'pending'` 强制以低置信度存为待定记录；`'allow'` 保持现有行为。
+- `wiki_write` 用同一助手扫描标题与正文，wiki 的 volatile 开关 `progressWriteGate` 开启（默认开）时以 isError 结果拒绝写入，把模型指向任务板或候选队列。
+
+蒸馏规则保留其每规则的 `exclude`，改为由共享助手构造，T2 的行为不变。
+
+### S2.12 wiki 新鲜度 TTL
+
+`WikiLintKind` 增加 `'stale-page'`。`lintVault` 接受可选的尾部 options 对象 `{ staleDays?: number; today?: string }`；设置 `staleDays` 时，`updated` 日期早于 `today − staleDays` 天的每个 current 页各产生一条指向该页的 `'stale-page'` 发现。wiki 服务的 volatile 配置 `freshnessDays`（未设置即关闭）把该选项经 `service.lint()` 与 `wiki_lint` 工具接入，Curator 的 wiki pass 因此也能汇报陈旧。客户端的 `LINT_KINDS`、`WikiPage.tsx` 的标签映射与词典获得 `stale-page` 臂。
+
+### S2.13 memory→wiki 晋升
+
+prism-core 的 Host 配置增加 volatile 开关 `wikiPromotion`（默认 `false`）。开启时，成功的 memory pass 把视图中的晋升 memory id 经 memory 兄弟映射到其存储文本，逐条入列 `sourceKind: 'memory'`、`sourceRef` = memory 记录 id 的 wiki 评审候选——进的是操作员本来就手工批准的队列，不是自动写入。`WikiCuratorView` 携带晋升计数，报告帧增加 `promoted to wiki candidates: N` 一行；晋升失败在帧内具名，绝不使 pass 失败。
+
+### S2.14 Curator 设置页
+
+第三条 web-app bundle 行（`prism-core-web`，`@prism/prism-core/web`）按 `prism-wiki` 的路由先例在 `/api/prism-core` 下注册 Connection fetch 路由：该行声明 `['prismCore', 'settings', 'connection', 'webServer']`，没有 web 服务器的组合让它保持 pending 而不是失败。路由 GET 应答 Curator 当前设置（`curatorHour`、`wikiCuratorAutoReview`）与设置描述符的 revision；经校验的 PUT 调 `ctx.settings.update('prism-core', patch, expectedRevision)` 落地——settings 服务就是受认可的 volatile 写通道：它校验每个被改字段确为 volatile，经 loader 的配置编辑器落盘，loader 再把解析后的值提交进本插件读取的同一批引用，运行中的行在下一次 `loader/volatile-update` 重新确保，无需重启。客户端面增加 `curator` 设置节，承载小时字段、自动评审开关与从同一路由渲染的行状态。
+
 ## [S3] 范围
 
-- 纳入：prism-core 包及其 `plugins/` 镜像（Host 服务、`/prism` 命令、客户端面）、经 `dsh-schedule` 的 memory/wiki Curator 调度、投递触发与报告帧、两插件的 Curator 会话豁免、蒸馏状态句闸门、About 并入与桌面壳退役、品牌并入与 A2 所有权变更、README/文档/目录更新、升级指南。
-- 排除：文章里的 Flag 工具、`memory_remember`/`wiki_write` 的硬写闸、wiki 页面新鲜度/TTL、memory→wiki 晋升、Curator 的设置页开关、干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、以及 headless/ACP 的 Curator 支持（行在 web-app bundle 里，headless 与 SDK 组合不挂载它）。
+- 纳入：prism-core 包及其 `plugins/` 镜像（Host 服务、`/prism` 命令、客户端面）、经 `dsh-schedule` 的 memory/wiki Curator 调度、投递触发与报告帧、两插件的 Curator 会话豁免、蒸馏状态句闸门、About 并入与桌面壳退役、品牌并入与 A2 所有权变更、共享瞬态进度助手与 `memory_remember`/`wiki_write` 硬写闸、`wiki_flag` 工具、wiki 页面新鲜度 lint、memory→wiki 晋升候选、Curator 设置页、README/文档/目录更新、升级指南。
+- 排除：干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、以及 headless/ACP 的 Curator 支持（行在 web-app bundle 里，headless 与 SDK 组合不挂载它）。
 
 ## Tasks
 
@@ -94,6 +121,12 @@ memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补�
 - [ ] T6: 品牌并入——迁移客户端代码与资产、重指 bundle/liveshare/test-support、更新 A2 分歧行、再生成目录（covers: S2.8）
 - [ ] T7: 文档——prism-core README 双语、prism 组 README 双语、memory README 更正（失效的 schedule 建议）、patch 注释、pairing 记录（covers: S2.1, S2.2）
 - [ ] T8: 验证与评审（covers: S4）
+- [ ] T9: `wiki_flag` 工具——types/zod/客户端映射加 `'flag'` 来源、工具与测试（covers: S2.10）
+- [ ] T10: 硬写闸——prism-core 共享 `containsTransientProgress`、`memory_remember` 的 `progressAdmission`、`wiki_write` 的 `progressWriteGate`，与测试（covers: S2.11）
+- [ ] T11: wiki 新鲜度 TTL——`'stale-page'` lint 种类、`lintVault` options、`freshnessDays` 配置、客户端映射，与测试（covers: S2.12）
+- [ ] T12: memory→wiki 晋升——`wikiPromotion` 配置、memory pass 内候选入列、视图/帧计数，与测试（covers: S2.13）
+- [ ] T13: Curator 设置页——经 `settings.update` 的 `/api/prism-core` 路由、`prism-core-web` bundle 行、客户端 `curator` 节，与测试（covers: S2.14）
+- [ ] T14: 修订的验证与评审（covers: S4）
 
 ## [S4] 验收
 
@@ -107,3 +140,8 @@ memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补�
 - [ ] `plugins/prism-about` 删除，`RETIRED_LOCAL_BUNDLES` 从 profile 清掉它，升级指南存在。
 - [ ] `packages/client/ui-brand-official` 消失；liveshare 与 test-support 以新名编译通过；分歧 A2 行指明 prism-core 为新所有者。
 - [ ] 不需要持久化确认（`verify-persistence-changes` 干净）；prism-core `src` 逐文件覆盖率 100%；typecheck、lint、build、doc-sync、翻译 pairing、克隆检测各门禁通过或带 `PRE-EXISTING` 标记。
+- [ ] `wiki_flag` 入列一条 `flag` 来源候选，知识页以 flag 来源标签渲染它；拓宽前写入的候选存储仍能加载。
+- [ ] 默认 `progressAdmission: 'reject'` 下 `memory_remember` 拒绝瞬态进度文本，`'pending'` 下入待定队列，`'allow'` 下照常写入；`wiki_write` 在闸开时拒绝瞬态进度正文，闸关时照常写入。
+- [ ] 设置 `freshnessDays` 后，`wiki_lint` 与 Curator 的 wiki pass 对每个超龄 current 页各报一条 `stale-page` 发现；未设置时无陈旧发现。
+- [ ] `wikiPromotion` 开启时，晋升了记录的 memory pass 逐条入列 wiki 候选并在帧内计数；关闭或失败时帧内说明，pass 照常完成。
+- [ ] Curator 设置节读到实时值，经 `settings.update` 应用小时与开关修改，运行中的行免重启重新确保到新调度；revision 过期的 PUT 被拒绝。

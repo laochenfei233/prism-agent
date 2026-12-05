@@ -146,4 +146,34 @@ describe('WikiCandidateStore', () => {
     await writeFile(store.filePath, JSON.stringify({ version: 2, candidates: [] }), 'utf8')
     await expect(store.list()).rejects.toThrow(/does not match schema/u)
   })
+
+  it('round-trips flagged and promoted candidates and still reads a store written before the wider origins', async () => {
+    const flagged = await store.add({
+      title: 'Missing runbook', sourceKind: 'flag', sourceRef: null, workspace: null,
+      summary: 'No runbook page exists.', maxPending: 5, maxChars: 200,
+    })
+    const promoted = await store.add({
+      title: 'Routing rule', sourceKind: 'memory', sourceRef: 'mem_1234', workspace: '/repo/a',
+      summary: 'Promoted from a memory record.', maxPending: 5, maxChars: 200,
+    })
+
+    expect((await store.list()).map(item => item.sourceKind)).toEqual(['memory', 'flag'])
+    expect(await store.get(flagged.id)).toEqual(flagged)
+    expect(await store.get(promoted.id)).toEqual(promoted)
+
+    // A store written before the flag/memory origins carried only the three
+    // original discriminants; the widened reader must still accept it.
+    await writeFile(store.filePath, JSON.stringify({
+      version: 1,
+      candidates: [{
+        id: 'cand_legacy', title: 'Legacy', sourceKind: 'manual', sourceRef: null,
+        workspace: null, summary: 'Written by an older build.', createdAt: '2026-01-01T00:00:00.000Z',
+        status: 'pending', reviewSessionId: null, note: null,
+      }],
+    }), 'utf8')
+
+    const legacy = await store.list()
+    expect(legacy.map(item => item.id)).toEqual(['cand_legacy'])
+    expect(legacy[0]?.sourceKind).toBe('manual')
+  })
 })

@@ -441,6 +441,32 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     expect(await ctx.wikiVault.candidates()).toEqual([])
   })
 
+  it('files candidates with the caller-supplied origin and defaults the manual origin when omitted', async () => {
+    const { ctx } = await bootWiki()
+
+    const flagged = await ctx.wikiVault.addCandidate({
+      title: 'Missing runbook',
+      summary: 'The vault lacks a deployment runbook.',
+      sourceKind: 'flag',
+    })
+    expect(flagged.sourceKind).toBe('flag')
+    expect(flagged.sourceRef).toBeNull()
+
+    const promoted = await ctx.wikiVault.addCandidate({
+      title: 'Routing rule',
+      summary: 'Promoted from a memory record.',
+      sourceKind: 'memory',
+      sourceRef: 'mem_1234',
+      workspace: '/work/prism-agent',
+    })
+    expect(promoted.sourceKind).toBe('memory')
+    expect(promoted.sourceRef).toBe('mem_1234')
+
+    const manual = await ctx.wikiVault.addCandidate({ title: 'Plain note', summary: 'Submitted by hand.' })
+    expect(manual.sourceKind).toBe('manual')
+    expect(manual.sourceRef).toBeNull()
+  })
+
   it('dispatches an independent Review-Compiler Agent on user approval and fails cleanly when ctx.agents is absent', async () => {
     const { ctx } = await bootWiki()
     const manual = await ctx.wikiVault.addCandidate({

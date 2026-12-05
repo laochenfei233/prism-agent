@@ -79,17 +79,18 @@ kind: "package-bundle"
 <a id="model-facing-tools"></a>
 ## 面向模型的工具
 
-`./tools` 行注册五个定义。每次调用都会把该会话标记为欠一次知识库 schema 帧；每次拒绝都以结果返回，携带 `ok: false`、稳定的 `code` 和模型可以据此行动的消息，而不是未处理的工具错误。
+`./tools` 行注册六个定义。每次调用都会把该会话标记为欠一次知识库 schema 帧；每次拒绝都以结果返回，携带 `ok: false`、稳定的 `code` 和模型可以据此行动的消息，而不是未处理的工具错误。
 
 | 工具 | 输入 | 返回内容 |
 |---|---|---|
 | `wiki_search` | `query`（必填）、`type`、`tags`、`status`、`limit` | 排好序的命中（路径、标题、类型、状态、更新日期，以及首个匹配词周围的摘录），`bm25()` 最优者在前，数量不超过 `maxSearchResults`。 |
 | `wiki_read` | `path`（必填） | 一整页：它的前置数据字段、正文、出链、反向链接，以及它引用的原始来源。 |
 | `wiki_write` | `path`、`title`、`type`、`body`（必填）；`status`、`tags`、`sources`、`aliases`、`contradicts`、`confidence`、`expectedRevision` | 存储路径、新的 SHA-256 修订号，以及本次写入是否新建了页面。过期的 `expectedRevision` 以 `WIKI_REVISION_CONFLICT` 拒绝。前置数据文本含有换行时，写入发生前即以 `WIKI_FRONTMATTER_INVALID` 拒绝。 |
+| `wiki_flag` | `about`、`note`（必填） | 入列的评审候选 id；`about` 指向既有页面时另带 `resolvedPage`。标记以 `flag` 来源进入操作员的评审队列。 |
 | `wiki_source` | `action`（必填：`list`、`read`、`add` 或 `integrate`）；`path`、`text`、`maxChars` | 按 action 分别为：每个来源及其引用页面，单个来源的有界文本及是否被截断，登记后的路径，或引用某个来源的页面。 |
 | `wiki_lint` | 无 | 检查过的页面数和来源数，以及每条发现及其种类、页面（知识库级发现为 null）和说明。 |
 
-五个定义是刻意的上限：工具 schema 位于被缓存的请求前缀中，冷启动和每次切换 profile 都要为它付费。
+六个定义是刻意的上限：工具 schema 位于被缓存的请求前缀中，冷启动和每次切换 profile 都要为它付费。
 
 -----
 
@@ -224,11 +225,11 @@ A wiki vault is a persistent, interlinked body of markdown pages that is compile
 
 #### 模型看到的内容
 
-五个工具定义，`wiki_search`、`wiki_read`、`wiki_write`、`wiki_source` 和 `wiki_lint`，带上面表格描述的参数和输出 schema。
+六个工具定义，`wiki_search`、`wiki_read`、`wiki_write`、`wiki_flag`、`wiki_source` 和 `wiki_lint`，带上面表格描述的参数和输出 schema。
 
 #### Token 影响
 
-工具行挂载时每个请求都有五个固定定义；`/wiki` 命令不增加任何定义。
+工具行挂载时每个请求都有六个固定定义；`/wiki` 命令不增加任何定义。
 
 #### KV 缓存影响
 
