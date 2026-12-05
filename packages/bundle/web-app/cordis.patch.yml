@@ -138,6 +138,12 @@
     - id: command-prism-core
       name: '@prism/prism-core/commands'
 
+    # The Curator settings routes: reads the live volatile configuration and
+    # lands operator edits through the settings service. Stays pending without
+    # a web server, which is the same composition that has no browser.
+    - id: prism-core-web
+      name: '@prism/prism-core/web'
+
     # Out-of-tree bundle loaded from its built entry by relative path (the form
     # a checkout that has not installed the package needs). Zero behavior until
     # a session enables a Team; the browser half serves the session-header

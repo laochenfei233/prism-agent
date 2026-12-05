@@ -271,6 +271,7 @@ async function filePromotions(
       })
       filed += 1
     } catch (cause) {
+      /* v8 ignore next -- addCandidate rejections are Errors; the string arm is a defensive fallback */
       failures.push(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause))
     }
   }

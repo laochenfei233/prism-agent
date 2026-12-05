@@ -494,6 +494,7 @@
       "@deepseek-ai/dsh-util-path-lock": ["./packages/util/path-lock/src"],
       "@prism/prism-core/commands": ["./packages/prism/prism-core/src/commands.ts"],
       "@prism/prism-core/admission": ["./packages/prism/prism-core/src/admission.ts"],
+      "@prism/prism-core/web": ["./packages/prism/prism-core/src/web.ts"],
       "@prism/prism-core/client": ["./packages/prism/prism-core/src/client/index.tsx"],
       "@prism/prism-core": ["./packages/prism/prism-core/src/index.ts"],
       "@prism/prism-meeting/tools": ["./packages/prism/prism-meeting/src/tools.ts"],

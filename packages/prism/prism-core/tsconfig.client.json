@@ -6,7 +6,8 @@
     "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
   },
   "include": [
-    "src/client"
+    "src/client",
+    "src/web-contract.ts"
   ],
   "references": [
     { "path": "../../../vendor/cordis" },

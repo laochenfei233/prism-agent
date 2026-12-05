@@ -132,10 +132,11 @@ export class PrismCoreService extends Service {
    * The curator choices this deployment runs with.
    * @returns the configured hour (unset keeps scheduling off) and the wiki auto-review switch.
    */
-  curatorSettings(): { readonly hour: number | undefined; readonly wikiAutoReview: boolean } {
+  curatorSettings(): { readonly hour: number | undefined; readonly wikiAutoReview: boolean; readonly wikiPromotion: boolean } {
     return {
       hour: this.config.curatorHour.get(),
       wikiAutoReview: this.config.wikiCuratorAutoReview.get(),
+      wikiPromotion: this.config.wikiPromotion.get(),
     }
   }
 

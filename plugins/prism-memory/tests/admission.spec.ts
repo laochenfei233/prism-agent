@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent, ToolExecutionResult } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createAgent, mountMemory } from './fixtures/harness.ts'
 
 const owned: Context[] = []
@@ -23,7 +23,7 @@ const TRANSIENT = 'the migration is still in progress'
 const DURABLE = 'the default storage backend is sqlite'
 
 /** One `memory_remember` call through the real tool executor. */
-async function remember(ctx: Context, agent: Agent, text: string): Promise<ToolExecutionResult> {
+async function remember(ctx: Context, agent: Agent, text: string): Promise<Awaited<ReturnType<typeof executeModelToolFixture>>> {
   return await executeModelToolFixture(ctx, {
     signal: new AbortController().signal,
     callId: ToolCallId(`admission-${text.length}-${text.slice(0, 12)}`),

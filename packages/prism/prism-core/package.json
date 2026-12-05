@@ -30,6 +30,10 @@
       "types": "./lib/types/commands.d.ts",
       "default": "./lib/types/commands.js"
     },
+    "./web": {
+      "types": "./lib/types/web.d.ts",
+      "default": "./lib/types/web.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
@@ -64,7 +68,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "link:../../../vendor/schemastery",
-    "@deepseek-ai/dsh-llm": "workspace:*"
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "zod": "^4.4.3"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"

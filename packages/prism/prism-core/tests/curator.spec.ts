@@ -263,6 +263,21 @@ describe('the delivery trigger', () => {
     expect(scheduleViewOf(halfSchedule)).toBeUndefined()
   })
 
+  it('narrowing passes candidate filings through to the wiki service', async () => {
+    const ctx = new Context()
+    const { wiki } = mountStubs(ctx)
+    const view = wikiCuratorViewOf(ctx)
+    if (view === undefined) throw new Error('the stub wiki service did not narrow')
+
+    await view.addCandidate({
+      title: 'promoted claim', summary: 'its text', sourceKind: 'memory', sourceRef: 'm2', workspace: null,
+    })
+
+    expect(wiki.addedCandidates).toEqual([{
+      title: 'promoted claim', summary: 'its text', sourceKind: 'memory', sourceRef: 'm2', workspace: null,
+    }])
+  })
+
   it('lists orphaned records and non-text blocks in the report', async () => {
     const memory = mountStubs(new Context()).memory
     memory.report = {
@@ -460,6 +475,17 @@ describe('structural-view guards and report arms', () => {
 
     expect(wiki.addedCandidates[0]?.title).toBe(`${'a'.repeat(60)}…`)
     expect(wiki.addedCandidates[0]?.summary).toBe(long)
+  })
+
+  it('skips a promoted id the store no longer holds', async () => {
+    const { memory, wiki } = mountStubs(new Context())
+    memory.report = { ...memory.report, promoted: ['m1', 'm99'] }
+
+    const report = await runMemoryPass(memory, { promotion: true, wiki })
+
+    expect(wiki.addedCandidates).toHaveLength(1)
+    expect(wiki.addedCandidates[0]?.sourceRef).toBe('m1')
+    expect(report.text).toContain('- promoted to wiki candidates: 1 of 2')
   })
 
   it('reports a zero-finding wiki pass without dispatching under auto-review', async () => {
