@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for prism-core.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/prism-core.md
+/:
+  en: 94edf99d5ad416d8
+  zh: e5bf9c88c29473bd
+/prism-core:
+  en: 4c8e52418a836e78
+  zh: 32b23e4ba259e6d5
+/prism-core/report:
+  en: a44e45fa5922ac21
+  zh: 803af0e6236f6df3
+/prism-core/s1-problem:
+  en: 41a77afd7c2ca13b
+  zh: c2f138691fe18d91
+/prism-core/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/prism-core/s2-design/s2-1-package-and-faces:
+  en: 803f47809ad0931f
+  zh: e50c51d53e853ff4
+/prism-core/s2-design/s2-2-curator-scheduling:
+  en: e1f3bb1fc0207139
+  zh: 11de5bf8829a82f3
+/prism-core/s2-design/s2-3-delivery-trigger-and-the-pass:
+  en: 825490d5035585a7
+  zh: 62031a62d0bd9adf
+/prism-core/s2-design/s2-4-curator-session-exclusions:
+  en: 88e676b363ecb950
+  zh: be3d9794802d5fce
+/prism-core/s2-design/s2-5-distill-status-gate:
+  en: dca09a0e7c2a709f
+  zh: 7ed159025f0cd981
+/prism-core/s2-design/s2-6-family-assist:
+  en: 6e6260e79560f1f6
+  zh: 6d4f72ed65095bbf
+/prism-core/s2-design/s2-7-about-absorption:
+  en: fd1577a7774aae8f
+  zh: 654e88093c8a601a
+/prism-core/s2-design/s2-8-brand-absorption:
+  en: 61d869752911efbd
+  zh: ace6f654032ffee2
+/prism-core/s2-design/s2-9-tests:
+  en: e1af41a25f603c74
+  zh: 743f27aaf4b79a7b
+/prism-core/s3-scope:
+  en: cfe64f38656e34e5
+  zh: 3c4726fd860129c0
+/prism-core/tasks:
+  en: 8077630e53e874b7
+  zh: 2b6dd4f5b548d14b
+/prism-core/s4-acceptance:
+  en: 3d16b584390fe6d5
+  zh: 5ba048a26bbc2d31
