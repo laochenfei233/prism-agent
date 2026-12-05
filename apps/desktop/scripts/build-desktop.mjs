@@ -51,8 +51,11 @@ function assertNsisPathBudget(startedAtMs) {
         scanned += 1;
         for (const line of readFileSync(full, 'utf8').split('\n')) {
           if (!line.trimStart().startsWith('File')) continue;
-          const match = /"([^"]+)"/.exec(line);
-          if (match && match[1].length > MAX_NSIS_PATH) offenders.push(`${full}: ${match[1].length} chars`);
+          // A File line carries the /oname= destination and the source path;
+          // both must fit the budget.
+          for (const match of line.matchAll(/"([^"]+)"/g)) {
+            if (match[1].length > MAX_NSIS_PATH) offenders.push(`${full}: ${match[1].length} chars`);
+          }
         }
       }
     }
