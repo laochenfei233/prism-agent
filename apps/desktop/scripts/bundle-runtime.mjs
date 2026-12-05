@@ -27,6 +27,14 @@ const RUNTIME = join(ROOT, 'runtime');
 const NODE_DIR = join(RUNTIME, 'node');
 const DSH_DIR = join(RUNTIME, 'prism');
 const PLUGINS_DIR = join(RUNTIME, 'plugins');
+// Bundling scratch, kept across runs. It lives inside the repository on
+// purpose: some environments EPERM-intercept process-tree writes into the
+// user or Temp tree, and a scratch under runtime/ would leak npm debug logs
+// into the NSIS input tree (docs/compose/specs/desktop-packaging-robustness.md).
+const PACKAGING = join(ROOT, '.packaging');
+const NPM_CACHE = join(PACKAGING, 'npm-cache');
+const NODE_ARCHIVE_DIR = join(PACKAGING, 'node-archive');
+const PNPM_PREFIX = join(PACKAGING, 'pnpm-prefix');
 
 const args = process.argv.slice(2);
 
@@ -209,7 +217,7 @@ async function installNode() {
   const version = nodeArg ?? (await latestLtsV22());
   const os = PLATFORM === 'win' ? 'win' : PLATFORM === 'mac' ? 'darwin' : 'linux';
   const archiveInfo = nodeArchive(version, os, arch);
-  const tmp = join(RUNTIME, '.tmp');
+  const tmp = NODE_ARCHIVE_DIR;
   mkdirSync(tmp, { recursive: true });
   const archive = join(tmp, archiveInfo.name);
   await download(archiveInfo.url, archive);
@@ -282,17 +290,18 @@ async function deployDsh() {
   }
   step('install pnpm into runtime');
   const pnpmVersion = '11.7.0'; // must match the pnpm used by pnpm deploy
-  const scratch = join(RUNTIME, '.tmp', 'pnpm-prefix');
-  rmSync(scratch, { recursive: true, force: true });
+  // The bundled npm gets its download cache from the repository scratch root:
+  // writes into the user or Temp cache are EPERM-intercepted, and the cached
+  // tarball plus the kept prefix make repeat bootstrap runs offline-capable.
+  const scratch = PNPM_PREFIX;
   mkdirSync(scratch, { recursive: true });
-  execFileSync(nodeExe, [npmCli, 'install', '--no-save', '--no-audit', '--no-fund', '--prefix', scratch, `pnpm@${pnpmVersion}`], { stdio: 'inherit' });
+  execFileSync(nodeExe, [npmCli, 'install', '--no-save', '--no-audit', '--no-fund', '--cache', NPM_CACHE, '--prefix', scratch, `pnpm@${pnpmVersion}`], { stdio: 'inherit' });
   const pnpmPkg = join(scratch, 'node_modules', 'pnpm');
   if (!existsSync(pnpmPkg)) {
     throw new Error('pnpm did not install into scratch prefix');
   }
   rmSync(join(NODE_DIR, 'node_modules', 'pnpm'), { recursive: true, force: true });
   cpSync(pnpmPkg, join(NODE_DIR, 'node_modules', 'pnpm'), { recursive: true });
-  rmSync(scratch, { recursive: true, force: true });
   step(`pnpm@${pnpmVersion} installed`);
 
   // The scratch install's .bin shims die with it; recreate them so the market
@@ -305,6 +314,7 @@ async function deployDsh() {
   flattenClosure();
   patchBrokenLinks(repo);
   patchMissingPeers(repo);
+  pruneInspectorDevtoolsDocs();
   patchDesktopBrowserAuth();
   buildLocalPlugins(repo);
   copyLocalPlugins(repo);
@@ -652,6 +662,29 @@ function pruneForeignNativeModules() {
   };
   visit(topNm);
   step(`pruned ${removed} foreign-arch native module(s) from ${PLATFORM} closure`);
+}
+
+// The inspector ships web-dev diagnostic description models whose file names
+// run past 70 characters; on the flattened closure they drove NSIS input paths
+// to the Windows MAX_PATH limit and killed the installer build. The runtime
+// never reads them, so drop the .md files after the flatten and patch passes
+// have rebuilt node_modules.
+function pruneInspectorDevtoolsDocs() {
+  const devtools = join(DSH_DIR, 'node_modules', '@deepseek-ai', 'dsh-experimental-inspector', 'lib', 'devtools');
+  if (!existsSync(devtools)) return;
+  let removed = 0;
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.md')) {
+        rmSync(full, { force: true });
+        removed += 1;
+      }
+    }
+  };
+  walk(devtools);
+  step(`pruned ${removed} inspector devtools doc file(s)`);
 }
 
 // The POSIX flock binding resolves `node-addon-system-<platform>-<arch>` at
@@ -1037,9 +1070,11 @@ async function installWinTerminalInspector() {
   // codeload.github.com is reachable from build sandboxes where github.com's
   // git port is not; a tarball also avoids shipping a nested .git.
   const url = 'https://codeload.github.com/clearkurt/dsh-win-terminal-inspector/tar.gz/refs/heads/main';
-  const archive = join(RUNTIME, '.wti.tar.gz');
+  // Transient writes stay in the scratch root so a failed run can never leave
+  // bundling residue inside runtime/ for the NSIS step to choke on.
+  const archive = join(PACKAGING, 'wti.tar.gz');
   await download(url, archive);
-  const tmp = join(PLUGINS_DIR, '.wti-tmp');
+  const tmp = join(PACKAGING, 'wti-tmp');
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   execFileSync(tarBinary(), ['-xzf', archive, '-C', tmp], { stdio: 'inherit' });
@@ -1066,7 +1101,6 @@ function writeManifest() {
 async function main() {
   step(`platform=${PLATFORM} root=${ROOT}`);
   mkdirSync(RUNTIME, { recursive: true });
-  rmSync(join(RUNTIME, '.tmp'), { recursive: true, force: true });
 
   const nodeComplete = existsSync(join(NODE_DIR, 'node_modules', 'npm', 'bin', 'npm-cli.js'));
   if (nodeComplete) {
