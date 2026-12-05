@@ -26,9 +26,10 @@
       "types": "./lib/types/commands.d.ts",
       "default": "./lib/types/commands.js"
     },
-    "./cordis.patch.yml": "./cordis.patch.yml",
     "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./assets/*": "./lib/assets/*"
   },
   "files": [
     "lib/index.js",
@@ -36,13 +37,11 @@
     "lib/client.js.map",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
-    "cordis.patch.yml"
+    "lib/assets",
+    "locale/*.json"
   ],
   "license": "MIT",
   "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
     "client": {
       "platform": "web",
       "inject": [

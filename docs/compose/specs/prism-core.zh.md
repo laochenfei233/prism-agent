@@ -26,7 +26,7 @@ commits: 基线 44cc706959；区间在交付时记录
 
 ### S2.1 包与双面
 
-新建工作区包 `@prism/prism-core`，位于 `packages/prism/prism-core`，沿用 `prism-wiki` 的包形态：`dsh.bundle.patch` 指向自己的 `cordis.patch.yml`，一个 `dsh.client` web 面，导出 `.`, `./client`, `./commands`, `./cordis.patch.yml`, `./src/*`, `./package.json`，peer 依赖 `@deepseek-ai/cordis` 用 `workspace:~`。加载走 `prism-wiki` 的路径而不是 bundle 行：随货的 `plugins/prism-core` 镜像（跟踪清单、patch 与 README 三件套；`lib/` 在发布时构建）由桌面壳的本地 bundle 步骤复制进 profile，因此不添加 web-app 或 base 的 patch 行。跨插件调用保持结构化：schedule 与 wiki 服务沿用真实工作区类型（`@deepseek-ai/dsh-schedule`、`@prism/prism-wiki` 作为仅类型 devDependency），memory 服务则是本包内声明的结构化 facade，因为 `plugins/prism-memory` 在工作区类型图之外。
+新建工作区包 `@prism/prism-core`，位于 `packages/prism/prism-core`：一个普通工作区包（如 `prism-data`），带 `dsh.client` web 面，导出 `.`, `./client`, `./commands`, `./src/*`, `./locale/*.json`, `./assets/*`, `./package.json`，peer 依赖 `@deepseek-ai/cordis` 用 `workspace:~`。加载走 **web-app bundle**：服务一行（带随货的 `wikiCuratorAutoReview` 配置）、`./commands` 入口一行，两行都带 `PRISM-DIVERGENCE` 标记；客户端面挂在服务行的 `dsh.client` 声明上。这样源码运行与已安装组合的加载完全一致，也正是 About 与品牌并入安全的前提——若走 profile bundle，桌面会与 web 组合的品牌行相撞（重复 loader id），源码 web 则会丢品牌。bundle 层先于 profile 的本地插件行组合，兄弟服务可能在本插件 init 之后才到场：行状态机在启动后的定时器与每次 `loader/volatile-update` 时重读。跨插件调用保持结构化：schedule 服务、memory 的 dream pass、wiki 的 lint 都收窄为 `src/schedule.ts` 与 `src/passes.ts` 里声明的结构化视图，本包不对任何兄弟产生跨包依赖。
 
 Host 半提供 `PrismCoreService`（`ctx.prismCore`），通过 `./commands` 注册 `/prism` 操作员命令，并声明新的消息来源 `prism-core`（可合并扩展的 `MessageSourceMap` 成员，复用 `ContextFormed` 的 `form: 'notice'`）。插件声明的来源种类不是内核持久化联合；预期不需要 `SESSION_FORMAT_VERSION` 提升、也不需要持久化确认——由 `verify-persistence-changes` 证实。
 
@@ -73,7 +73,7 @@ schedule 绑定走结构化路线：`ctx.inject(['schedule'], …)` fiber，配 
 
 ### S2.8 品牌并入
 
-`packages/client/ui-brand-official` 迁入 prism-core 客户端面：侧栏品牌槽、首页鲸鱼帧层、品牌词典、locale JSON 文件与图集资产，代码除导入与包名外不变。web-app bundle 的品牌行改指 `@prism/prism-core` 的客户端面。该包退出分歧索引 A2 的上游重放集合——这些文件在 `packages/prism/prism-core` 下成为 fork 自有——A2 行相应更新。`liveshare` 的 devDependency 与 `test-support/client-runtime` 的两个 assembly 规格重指新名；`packages/client` README 双语删行，prism 组 README 双语加包行，生成物目录（`config-catalog`、`slot-catalog`、`dsh-doc` packages、module graph、dependency catalog、`.changelog` 监视清单）重新生成。
+`packages/client/ui-brand-official` 迁入 prism-core 客户端面：侧栏品牌槽、首页鲸鱼帧层、品牌词典、locale JSON 文件与图集资产，代码除导入与包名外不变。web-app bundle 的品牌行被 S2.1 的 prism-core 行取代，品牌客户端与其余包同行走加载。该包退出分歧索引 A2 的上游重放集合——这些文件在 `packages/prism/prism-core` 下成为 fork 自有——A2 行相应更新。`liveshare` 的 devDependency 与 `test-support/client-runtime` 的两个 assembly 规格重指新名；`packages/client` README 双语删行，prism 组 README 双语加包行，生成物目录（`config-catalog`、`slot-catalog`、`dsh-doc` packages、dependency catalog、`.changelog` 监视清单）重新生成；`module-graph` 保持陈旧，因为 `gen-doc-graphs` 与 master 一样败在十三条既有 `ctx.wikiVault` 类型链接违规上。
 
 ### S2.9 测试
 
@@ -82,11 +82,11 @@ memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补�
 ## [S3] 范围
 
 - 纳入：prism-core 包及其 `plugins/` 镜像（Host 服务、`/prism` 命令、客户端面）、经 `dsh-schedule` 的 memory/wiki Curator 调度、投递触发与报告帧、两插件的 Curator 会话豁免、蒸馏状态句闸门、About 并入与桌面壳退役、品牌并入与 A2 所有权变更、README/文档/目录更新、升级指南。
-- 排除：文章里的 Flag 工具、`memory_remember`/`wiki_write` 的硬写闸、wiki 页面新鲜度/TTL、memory→wiki 晋升、Curator 的设置页开关、干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、headless/ACP 的 Curator 支持（schedule 服务只随 web 组合发布，桌面 profile 会组合它）、以及 bundle 行接线（桌面壳的本地 bundle 步骤无需行即可拾起镜像）。
+- 排除：文章里的 Flag 工具、`memory_remember`/`wiki_write` 的硬写闸、wiki 页面新鲜度/TTL、memory→wiki 晋升、Curator 的设置页开关、干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、以及 headless/ACP 的 Curator 支持（行在 web-app bundle 里，headless 与 SDK 组合不挂载它）。
 
 ## Tasks
 
-- [ ] T1: 包骨架与接线——源码、tsconfig 面、别名、引用、`plugins/prism-core` 镜像清单与 patch、包策略检查、prism 组 README 双语、生成物目录（covers: S2.1）
+- [ ] T1: 包骨架与接线——源码、tsconfig 面、别名、引用、web-app 行与依赖、包策略检查、prism 组 README 双语、生成物目录（covers: S2.1）
 - [ ] T2: `prism-memory` 蒸馏状态句闸门与测试（covers: S2.5）
 - [ ] T3: Curator 调度、投递触发、报告帧、家族服务、`/prism` 命令，及 stub-schedule 套件（covers: S2.2, S2.3, S2.6, S2.9）
 - [ ] T4: `prism-memory` 与 `prism-wiki` 的 Curator 会话豁免与测试（covers: S2.4）

@@ -13,8 +13,10 @@
  */
 
 // Type-only: activates the `loader/volatile-update` merge the row state
-// machine re-arms through when the curator hour is edited live.
+// machine re-arms through when the curator hour is edited live, and the
+// `ctx.timeout` merge the post-boot re-read arms through.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type {} from '@deepseek-ai/cordis-plugin-timer'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -59,6 +61,9 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/** Delay before the post-boot re-read, so later bundle layers have mounted. */
+const CURATOR_ENSURE_DELAY_MS = 3_000
+
 /** Deployment-owned curator choices. */
 export interface Config {
   /** Hour of day (0–23, host time zone) the curator passes run at; unset keeps scheduling off. */
@@ -71,6 +76,9 @@ export interface Config {
  * The Prism family's Host-side core service.
  */
 export class PrismCoreService extends Service {
+  /** The kernel timer plugin backs the post-boot re-read. */
+  static inject = ['timer']
+
   /** Deployment-owned curator choices, all runtime-changeable. */
   static readonly Config = z.object({
     curatorHour: z.number().step(1).min(0).max(23).volatile(),
@@ -107,6 +115,10 @@ export class PrismCoreService extends Service {
       return { ...decision, messages: [...decision.messages, frame] }
     }, { prepend: true })
     void this.ensureCuratorRows()
+    // Bundle layers compose before the profile's local plugin rows, so the
+    // sibling services may arrive after this plugin's init; re-read the rows
+    // once boot has settled, and again on every live config edit.
+    this.ctx.timeout(() => { void this.ensureCuratorRows() }, CURATOR_ENSURE_DELAY_MS)
     this.ctx.on('loader/volatile-update', () => {
       void this.ensureCuratorRows()
     })

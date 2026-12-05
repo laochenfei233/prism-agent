@@ -96,11 +96,11 @@ export function AboutSection({ t }: AboutSectionProps) {
     const unsubscribe = carrier.subscribe((next) => setState(next))
     void carrier.status().then(
       (initial) => setState((previous) => previous ?? initial),
-      (error: unknown) => console.error('prism-about: update status unavailable:', error),
+      (error: unknown) => console.error('prism-core: update status unavailable:', error),
     )
     void carrier.sources?.().then(
       (list) => setSourcesState(list),
-      (error: unknown) => console.error('prism-about: update sources unavailable:', error),
+      (error: unknown) => console.error('prism-core: update sources unavailable:', error),
     )
     return unsubscribe
   }, [carrier])
@@ -139,7 +139,7 @@ export function AboutSection({ t }: AboutSectionProps) {
     void check().then(
       () => setChecked(true),
       (error: unknown) => {
-        console.error('prism-about: update check failed:', error)
+        console.error('prism-core: update check failed:', error)
         setChecked(true)
       },
     )
@@ -149,7 +149,7 @@ export function AboutSection({ t }: AboutSectionProps) {
     setLastAction('install')
     void carrier.open().then(
       () => undefined,
-      (error: unknown) => console.error('prism-about: update install failed:', error),
+      (error: unknown) => console.error('prism-core: update install failed:', error),
     )
   }
 
@@ -186,7 +186,7 @@ export function AboutSection({ t }: AboutSectionProps) {
     void setter(endpoints).then(
       (next) => setSourcesState(next),
       (error: unknown) => {
-        console.error('prism-about: update sources rejected:', error)
+        console.error('prism-core: update sources rejected:', error)
         setSourceNote(String(error))
       },
     )

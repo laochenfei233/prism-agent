@@ -4,12 +4,15 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import TimerPlugin from '@deepseek-ai/cordis-plugin-timer'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
-import { describe, expect, it } from 'vitest'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { describe, expect, it, vi } from 'vitest'
 import PrismCore from '../src/index.ts'
-import { messageText } from '../src/passes.ts'
-import { hostTimeZone, MEMORY_CURATOR_TITLE, type CuratorRowEntry, WIKI_CURATOR_TITLE } from '../src/schedule.ts'
+import * as CoreCommands from '../src/commands.ts'
+import { messageText, runMemoryPass, runWikiPass } from '../src/passes.ts'
+import { curatorRowStates, hostTimeZone, MEMORY_CURATOR_TITLE, type CuratorRowEntry, WIKI_CURATOR_TITLE } from '../src/schedule.ts'
 import {
   createAgent,
   drivePreStep,
@@ -34,8 +37,10 @@ async function mountCurator(config: Record<string, unknown> = {}): Promise<{
 }> {
   const ctx = new Context()
   await ctx.plugin(CommandRuntime)
+  await ctx.plugin(TimerPlugin)
   const stubs = mountStubs(ctx)
   await ctx.plugin(PrismCore, config)
+  await ctx.plugin(CoreCommands)
   return { ctx, ...stubs }
 }
 
@@ -97,6 +102,7 @@ describe('the owned rows', () => {
   it('deletes owned rows and forgets the sessions when the hour is unset', async () => {
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
+    await ctx.plugin(TimerPlugin)
     const { schedule } = mountStubs(ctx)
     // Leftovers from an earlier deployment that had the hour set.
     schedule.rows.set('curator-memory', storedRow(MEMORY_CURATOR_TITLE, 'curator-session-9'))
@@ -111,6 +117,7 @@ describe('the owned rows', () => {
   it('creates no row for an absent sibling', async () => {
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
+    await ctx.plugin(TimerPlugin)
     const schedule = new StubScheduleService(ctx)
     new StubWikiService(ctx)
     await ctx.plugin(PrismCore, { curatorHour: 3 })
@@ -123,6 +130,7 @@ describe('the owned rows', () => {
   it('keeps no row when the schedule service is absent', async () => {
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
+    await ctx.plugin(TimerPlugin)
     new StubMemoryService(ctx)
     await ctx.plugin(PrismCore, { curatorHour: 3 })
     await ctx.prismCore.ensureCuratorRows()
@@ -208,5 +216,146 @@ describe('the delivery trigger', () => {
     expect(frameText).toContain('The memory curator pass failed')
     expect(frameText).toContain('store locked')
     expect(decision.messages.at(-1)?.source).toHaveProperty('form', 'notice')
+  })
+})
+
+describe('the row-state report and re-arm paths', () => {
+  it('reports active rows and falls back to active without a status', async () => {
+    const { ctx, schedule } = await mountCurator({ curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    const states = await curatorRowStates(ctx)
+    expect(states.map(state => state.state)).toEqual(['active', 'active'])
+    const wiki = (await schedule.catalog()).find(row => row.title === WIKI_CURATOR_TITLE)
+    schedule.rows.set(wiki?.id ?? '', { ...wiki, status: undefined } as CuratorRowEntry)
+    const refreshed = await curatorRowStates(ctx)
+    expect(refreshed.find(state => state.title === WIKI_CURATOR_TITLE)?.state).toBe('active')
+  })
+
+  it('reports no row after a delete and unavailable without the schedule service', async () => {
+    const { ctx, schedule } = await mountCurator({ curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    schedule.rows.clear()
+    expect((await curatorRowStates(ctx)).every(state => state.state === 'no row')).toBe(true)
+    const bare = new Context()
+    await bare.plugin(TimerPlugin)
+    await bare.plugin(PrismCore, {})
+    expect((await curatorRowStates(bare)).every(state => state.state.includes('unavailable'))).toBe(true)
+  })
+
+  it('logs and swallows a failing ensure', async () => {
+    const { ctx, schedule } = await mountCurator({ curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    schedule.rows.clear()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const original = schedule.create.bind(schedule)
+    schedule.create = () => Promise.reject(new Error('disk full'))
+    try {
+      await ctx.prismCore.ensureCuratorRows()
+    } finally {
+      schedule.create = original
+    }
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('re-reads the rows when the loader announces a volatile update', async () => {
+    const { ctx, schedule } = await mountCurator({})
+    await ctx.prismCore.ensureCuratorRows()
+    expect((await schedule.catalog()).length).toBe(0)
+    await ctx.emit('loader/volatile-update', {})
+    // The hour is still unset, so the re-read stays at zero rows; the pass
+    // must simply complete.
+    expect((await schedule.catalog()).length).toBe(0)
+  })
+
+  it('prints both curator arms in the command output', async () => {
+    const { ctx } = await mountCurator({ curatorHour: 5, wikiCuratorAutoReview: false })
+    await ctx.prismCore.ensureCuratorRows()
+    const execution = await ctx.commands.execute(createAgent('session-prism'), '/prism', [], new AbortController().signal)
+    expect(execution?.result.kind, JSON.stringify(execution?.result)).toBe('success')
+    const text = execution?.result.kind === 'success' ? execution.result.text ?? '' : ''
+    expect(text).toContain('Curator: daily at 05:00 (wiki auto-review off)')
+    expect(text).toContain('Prism memory curator: active')
+    expect(text).toContain('Prism wiki curator: active')
+  })
+})
+
+describe('structural-view guards and report arms', () => {
+  it('treats malformed sibling services as absent', async () => {
+    const ctx = new Context()
+    await ctx.plugin(CommandRuntime)
+    await ctx.plugin(TimerPlugin)
+    new StubScheduleService(ctx)
+    const broken = { dream: 'not a function', all: 42 }
+    ctx.provide('prismMemory', broken)
+    ctx.provide('wikiVault', { lint: true })
+    await ctx.plugin(PrismCore, { curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    expect(ctx.prismCore.curatorSessions()).toEqual([])
+  })
+
+  it('renders the no-maintenance, clean, and truncated report arms', async () => {
+    const memory = mountStubs(new Context()).memory
+    memory.report = {
+      applied: true,
+      scanned: 2,
+      corroborated: [],
+      topics: [],
+      conflicts: Array.from({ length: 7 }, (_, index) => ({ left: `left ${String(index)}`, right: `right ${String(index)}`, similarity: 0.5 })),
+      resolved: [],
+      promoted: [],
+      maintenance: null,
+      journalId: 'journal-9',
+      reflectionId: 'reflection-9',
+    }
+    const report = await runMemoryPass(memory)
+    expect(report.summary).toBe('memory pass ran, 7 unresolved contradictions')
+    expect((report.text.match(/- left \d/g) ?? []).length).toBe(5)
+    expect(report.text).toContain('hygiene pass: not run')
+    expect(report.text).toContain('- journal: journal-9')
+    expect(report.text).toContain('- reflection: reflection-9')
+
+    memory.report = { ...memory.report, conflicts: [], journalId: null, reflectionId: null }
+    const clean = await runMemoryPass(memory)
+    expect(clean.summary).toBe('memory pass ran clean')
+  })
+
+  it('reports a zero-finding wiki pass without dispatching under auto-review', async () => {
+    const wiki = mountStubs(new Context()).wiki
+    wiki.findings = []
+    const report = await runWikiPass(wiki, true)
+    expect(report.text).toContain('0 findings over 3 pages and 5 sources')
+    expect(report.text).toContain('- lint review: not dispatched (no findings)')
+    expect(wiki.dispatches).toEqual([])
+  })
+
+  it('lists at most five pending candidate titles', async () => {
+    const wiki = mountStubs(new Context()).wiki
+    wiki.findings = []
+    const six = Array.from({ length: 6 }, (_, index) => ({
+      title: `candidate ${String(index)}`,
+      createdAt: `2026-12-0${String(index + 1)}T00:00:00.000Z`,
+      status: 'pending',
+    }))
+    const report = await runWikiPass({
+      lint: wiki.lint.bind(wiki),
+      candidates: () => Promise.resolve([
+        ...six,
+        { title: 'settled', createdAt: '2026-11-01T00:00:00.000Z', status: 'rejected' },
+      ]),
+      dispatchReview: wiki.dispatchReview.bind(wiki),
+    }, false)
+    expect((report.text.match(/- candidate \d/g) ?? []).length).toBe(5)
+    expect(report.text).not.toContain('settled')
+  })
+
+  it('ignores a user-sourced batch in a curator session', async () => {
+    const { ctx, memory } = await mountCurator({ curatorHour: 3 })
+    await ctx.prismCore.ensureCuratorRows()
+    const agent = createAgent(String(ctx.prismCore.curatorSessions()[0]))
+    const userMessage = createUserMessage({ content: [{ type: 'text', text: 'plain user words' }], source: { kind: 'user' } })
+    const decision = await drivePreStep(ctx, agent, [userMessage])
+    expect(decision.kind === 'enter' ? decision.messages : []).toHaveLength(1)
+    expect(memory.dreamCalls).toEqual([])
   })
 })

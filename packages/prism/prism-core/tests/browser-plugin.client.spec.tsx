@@ -4,9 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { apply, inject } from '../src/client/index.ts'
-import { OfficialBrandMark, OfficialBrandName } from '../src/client/Brand.tsx'
-import { apply as hostApply } from '../src/index.ts'
+import { apply, inject } from '../src/client/index.tsx'
+import { OfficialBrandMark, OfficialBrandName } from '../src/client/brand/Brand.tsx'
 
 afterEach(() => {
   cleanup()
@@ -40,10 +39,6 @@ async function bench(declare = true) {
 }
 
 describe('official browser-brand plugin', () => {
-  it('keeps the host Loader entry inert', () => {
-    expect(hostApply).not.toThrow()
-  })
-
   it('declares only the services it uses', () => {
     expect(inject).toEqual(['slots', 'locale'])
   })

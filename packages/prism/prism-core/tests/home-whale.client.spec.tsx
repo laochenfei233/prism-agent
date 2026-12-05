@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WHALE_ARTWORK, type WhaleArtwork } from '../src/client/home-whale/artwork.ts'
-import { attachPixelWhale } from '../src/client/home-whale/renderer.ts'
+import { WHALE_ARTWORK, type WhaleArtwork } from '../src/client/brand/home-whale/artwork.ts'
+import { attachPixelWhale } from '../src/client/brand/home-whale/renderer.ts'
 
 const releases: (() => void)[] = []
 afterEach(() => {

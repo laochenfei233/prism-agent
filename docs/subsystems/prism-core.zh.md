@@ -40,6 +40,19 @@ curatorSettings(): { readonly hour: number | undefined, readonly wikiAutoReview:
  * @returns one entry per family member, in presentation order.
  */
 family(): PrismFamilyEntry[]
+
+/**
+ * The curator sessions the owned rows reserved.
+ * @returns the reserved session ids, memory first, without an absent row.
+ */
+curatorSessions(): readonly SessionId[]
+
+/**
+ * Drive every sibling row to its configured state; a failure is logged and
+ * otherwise dropped, because scheduling must never break the plugin. This is
+ * the entry the `loader/volatile-update` event re-arms through.
+ */
+ensureCuratorRows(): Promise<void>
 ```
 
 <!-- END GENERATED cordis-surface -->

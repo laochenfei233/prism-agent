@@ -57,7 +57,7 @@
     "packages/client/ui-agent-preset/package.json",
     "packages/client/ui-approval/package.json",
     "packages/client/ui-attachment/package.json",
-    "packages/client/ui-brand-official/package.json",
+    "packages/prism/prism-core/package.json",
     "packages/client/ui-chat/package.json",
     "packages/client/ui-commands/package.json",
     "packages/client/ui-conversation/package.json",

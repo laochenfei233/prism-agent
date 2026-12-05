@@ -4,6 +4,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import TimerPlugin from '@deepseek-ai/cordis-plugin-timer'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -26,6 +27,7 @@ import WikiVaultService from '../../prism-wiki/src/index.ts'
 async function mountCore(config: Record<string, unknown> = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(CommandRuntime)
+  await ctx.plugin(TimerPlugin)
   await ctx.plugin(PrismCore, config)
   await ctx.plugin(CoreCommands)
   return ctx

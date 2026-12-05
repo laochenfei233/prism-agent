@@ -40,7 +40,7 @@ Prism core 是 Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报�
 <a id="安装"></a>
 ## 安装
 
-随货的桌面组合把 `plugins/prism-core` 镜像作为 profile bundle 加载；源码运行解析工作区包。不需要 bundle patch 行——桌面壳的本地 bundle 步骤会拾起镜像。
+随货的 web 组合通过 web-app bundle 挂载 `@prism/prism-core`：服务一行、`./commands` 入口一行，客户端面挂在服务行的 `dsh.client` 声明上。源码运行经同样的行解析工作区包。
 
 <a id="模型体验"></a>
 ## 模型体验
@@ -61,6 +61,20 @@ Curator 会话中每次投递一条通知来源的消息，说明 pass 结果，
 
 Curator 会话之外没有；普通会话绝不携带这些帧。
 
+### 关于与品牌面
+
+#### 模型看到什么
+
+没有。关于设置节与侧栏标志、首页鲸鱼及其词典都是浏览器呈现，不贡献任何模型输入。
+
+#### Token 影响
+
+零。
+
+#### KV Cache 影响
+
+无。
+
 <a id="已知限制与延期工作"></a>
 ## 已知限制与延期工作
 
@@ -70,6 +84,6 @@ Curator 会话之外没有；普通会话绝不携带这些帧。
 <a id="开发备注"></a>
 ### 开发备注
 
-- 加载沿用 `prism-wiki` 的路径：源真身在本包，`plugins/prism-core` 镜像承载清单、patch 与 README 三件套，桌面壳的本地 bundle 步骤把它复制进 profile。
-- 跨插件调用保持结构化：schedule 与 wiki 服务沿用真实工作区类型，memory 服务是 `src/service.ts` 里声明的结构化 facade，因为 `plugins/prism-memory` 在工作区类型图之外。
-- cordis Service Definition 记录在[子系统页](../../docs/subsystems/prism-core.zh.md)，由 `pnpm run gen-cordis-catalog` 生成。
+- 本包经 web-app bundle 行发布：关于节、品牌面与 Curator 调度在源码运行与已安装组合里走同一条加载路径——没有外置镜像，也没有 profile 复制步骤。
+- 跨插件调用保持结构化：schedule 服务、memory 插件的 dream pass、wiki 知识库的 lint 都收窄为 `src/schedule.ts` 与 `src/passes.ts` 里声明的结构化视图，任一缺席只失去对应的行。
+- cordis Service Definition 记录在[子系统页](../../docs/subsystems/prism-core.zh.md)；在 `pnpm run gen-cordis-catalog` 因十三条既有 `ctx.wikiVault` 类型链接违规而失败期间，其生成目录节为手写投影。

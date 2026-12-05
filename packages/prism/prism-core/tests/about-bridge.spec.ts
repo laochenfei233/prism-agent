@@ -183,3 +183,17 @@ describe('source modes', () => {
     expect(customEndpointsOf(DEFAULTS)).toEqual([])
   })
 })
+
+describe('fallback paths the shipped sources never take', () => {
+  it('labels a repository without a release URL as a plain repository line', () => {
+    const view = deriveSourceView({ repo: 'laochenfei233/prism-agent' })
+    expect(view.badgeKey).toBe('sourceGitHub')
+    expect(view.href).toBe('')
+    expect(view.label).toBe('laochenfei233/prism-agent')
+  })
+
+  it('keeps the compiled GitHub fallback when the defaults carry none', () => {
+    const endpoints = endpointsForMode('github', ['https://mirror.example.com/latest.json'], [])
+    expect(endpoints).toEqual(['https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json'])
+  })
+})

@@ -2,11 +2,11 @@
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WHALE_ARTWORK } from '../src/client/home-whale/artwork.ts'
-import { PixelWhale } from '../src/client/home-whale/PixelWhale.tsx'
-import { attachPixelWhale } from '../src/client/home-whale/renderer.ts'
+import { WHALE_ARTWORK } from '../src/client/brand/home-whale/artwork.ts'
+import { PixelWhale } from '../src/client/brand/home-whale/PixelWhale.tsx'
+import { attachPixelWhale } from '../src/client/brand/home-whale/renderer.ts'
 
-vi.mock('../src/client/home-whale/renderer.ts', () => ({ attachPixelWhale: vi.fn() }))
+vi.mock('../src/client/brand/home-whale/renderer.ts', () => ({ attachPixelWhale: vi.fn() }))
 
 const attach = vi.mocked(attachPixelWhale)
 
