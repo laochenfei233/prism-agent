@@ -3,23 +3,59 @@
  * `ctx.prismCore`.
  *
  * The service holds no durable state and issues no model request. It reports
- * the family from the live context, and it owns the curator scheduling that
- * runs the memory and wiki hygiene passes on the host schedule service: one
- * daily row per present sibling, the reserved curator session answering with
- * report frames this service furnishes. Compositions without the schedule
- * service keep every surface except the rows.
+ * the family from the live context, and it owns the curator scheduling: one
+ * daily schedule row per present sibling (memory, wiki), the reserved curator
+ * session answering with report frames this service furnishes on the
+ * `agent/pre-step` waterfall. Compositions without the schedule service or a
+ * sibling keep every other surface.
  *
  * @module @prism/prism-core/service
  */
 
+// Type-only: activates the `loader/volatile-update` merge the row state
+// machine re-arms through when the curator hour is edited live.
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
+import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import z from '@deepseek-ai/schemastery'
 import { familyOf, type PrismFamilyEntry } from './family.ts'
+import {
+  curatorFrame,
+  isScheduleDelivery,
+  memoryCuratorViewOf,
+  runMemoryPass,
+  runWikiPass,
+  wikiCuratorViewOf,
+} from './passes.ts'
+import {
+  ensureCuratorRow,
+  hostTimeZone,
+  MEMORY_CURATOR_TITLE,
+  memoryCuratorBrief,
+  scheduleViewOf,
+  wikiCuratorBrief,
+  WIKI_CURATOR_TITLE,
+} from './schedule.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** The Prism family's Host-side core service. */
     prismCore: PrismCoreService
+  }
+}
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** One curator pass report frame. */
+    'prism-core': { kind: 'prism-core' } & ContextFormed
+    /**
+     * The schedule delivery source, declared identically to the schedule
+     * package's own merge (its runtime entry is outside this program), so the
+     * delivery filter reads the same union a deployment composes.
+     */
+    'schedule': { kind: 'schedule' } & ContextFormed
   }
 }
 
@@ -50,7 +86,31 @@ export class PrismCoreService extends Service {
     this.config = config
   }
 
+  /** The curator session the memory row reserved, when its row exists. */
+  private memorySession: SessionId | undefined = undefined
+
+  /** The curator session the wiki row reserved, when its row exists. */
+  private wikiSession: SessionId | undefined = undefined
+
+  /** Deliveries this service already ran a pass for, keyed by message object. */
+  private readonly ranDeliveries = new WeakSet<object>()
+
   private readonly config: Config
+
+  /** Register the pre-step curator trigger, arm the rows, and re-arm on live config edits. */
+  [Service.init](): void {
+    this.ctx.on('agent/pre-step', async ({ agent, signal }, next): Promise<PreStepDecision> => {
+      const decision = await next()
+      if (decision.kind !== 'enter' || signal.aborted) return decision
+      const frame = await this.curatorFrameFor(agent.session.id, decision.messages)
+      if (frame === undefined) return decision
+      return { ...decision, messages: [...decision.messages, frame] }
+    }, { prepend: true })
+    void this.ensureCuratorRows()
+    this.ctx.on('loader/volatile-update', () => {
+      void this.ensureCuratorRows()
+    })
+  }
 
   /**
    * The curator choices this deployment runs with.
@@ -69,5 +129,110 @@ export class PrismCoreService extends Service {
    */
   family(): PrismFamilyEntry[] {
     return familyOf(this.ctx)
+  }
+
+  /**
+   * The curator sessions the owned rows reserved.
+   * @returns the reserved session ids, memory first, without an absent row.
+   */
+  curatorSessions(): readonly SessionId[] {
+    return [this.memorySession, this.wikiSession].filter(id => id !== undefined)
+  }
+
+  /**
+   * Drive every sibling row to its configured state; a failure is logged and
+   * otherwise dropped, because scheduling must never break the plugin. This is
+   * the entry the `loader/volatile-update` event re-arms through.
+   */
+  ensureCuratorRows(): Promise<void> {
+    return this.ensureRows().catch((cause: unknown) => {
+      this.ctx.logger.warn('prism-core: curator rows not updated:', cause instanceof Error ? cause.message : String(cause))
+    })
+  }
+
+  /**
+   * Ensure one owned schedule row per present sibling, and track the session
+   * each row reserved.
+   */
+  private async ensureRows(): Promise<void> {
+    const schedule = scheduleViewOf(this.ctx)
+    const hour = this.config.curatorHour.get()
+    if (schedule === undefined) {
+      this.memorySession = undefined
+      this.wikiSession = undefined
+      return
+    }
+    const siblings = [
+      { title: MEMORY_CURATOR_TITLE, brief: memoryCuratorBrief(), present: memoryCuratorViewOf(this.ctx) !== undefined },
+      { title: WIKI_CURATOR_TITLE, brief: wikiCuratorBrief(), present: wikiCuratorViewOf(this.ctx) !== undefined },
+    ]
+    for (const sibling of siblings) {
+      const outcome = await ensureCuratorRow(schedule, sibling, hour, hostTimeZone())
+      const reserved = outcome.entry?.target?.kind === 'new_once' ? outcome.entry.target.sessionId : undefined
+      if (sibling.title === MEMORY_CURATOR_TITLE) this.memorySession = reserved
+      else this.wikiSession = reserved
+    }
+  }
+
+  /**
+   * The sibling a session is the reserved curator session of.
+   * @param sessionId - the entering session.
+   * @returns `'memory'` or `'wiki'` for a curator session, else `undefined`.
+   */
+  private siblingFor(sessionId: SessionId): 'memory' | 'wiki' | undefined {
+    if (this.memorySession !== undefined && sessionId === this.memorySession) return 'memory'
+    if (this.wikiSession !== undefined && sessionId === this.wikiSession) return 'wiki'
+    return undefined
+  }
+
+  /**
+   * The report frame one delivery earns, or `undefined` when this step is not
+   * a curator delivery.
+   *
+   * A pass runs at most once per delivered message; a pass that throws is
+   * named in the frame instead of failing the step.
+   * @param sessionId - the entering session.
+   * @param messages - the messages admitted to the step.
+   * @returns the frame to append, or `undefined`.
+   */
+  private async curatorFrameFor(sessionId: SessionId, messages: readonly UserMessage[]): Promise<UserMessage | undefined> {
+    const sibling = this.siblingFor(sessionId)
+    if (sibling === undefined) return undefined
+    const deliveries = messages.filter(message => isScheduleDelivery(message) && !this.ranDeliveries.has(message))
+    if (deliveries.length === 0) return undefined
+    for (const delivery of deliveries) this.ranDeliveries.add(delivery)
+    try {
+      const report = sibling === 'memory'
+        ? await runMemoryPass(this.requireMemoryView())
+        : await runWikiPass(this.requireWikiView(), this.config.wikiCuratorAutoReview.get())
+      return curatorFrame(report.text, report.summary)
+    } catch (cause) {
+      const detail = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause)
+      this.ctx.logger.warn(`prism-core: the ${sibling} curator pass failed:`, detail)
+      const text = `The ${sibling} curator pass failed before it could report:\n${detail}\nNo store change is behind this report; run /prism for the family state.`
+      return curatorFrame(text, `${sibling} curator pass failed`)
+    }
+  }
+
+  /**
+   * The memory view a pass needs.
+   * @returns the narrowed view.
+   * @throws when the memory plugin vanished between scheduling and delivery.
+   */
+  private requireMemoryView() {
+    const view = memoryCuratorViewOf(this.ctx)
+    if (view === undefined) throw new Error('the memory plugin is not available for this curator pass')
+    return view
+  }
+
+  /**
+   * The wiki view a pass needs.
+   * @returns the narrowed view.
+   * @throws when the wiki plugin vanished between scheduling and delivery.
+   */
+  private requireWikiView() {
+    const view = wikiCuratorViewOf(this.ctx)
+    if (view === undefined) throw new Error('the wiki plugin is not available for this curator pass')
+    return view
   }
 }

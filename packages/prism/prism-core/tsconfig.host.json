@@ -9,6 +9,8 @@
     "src/index.ts",
     "src/service.ts",
     "src/family.ts",
+    "src/passes.ts",
+    "src/schedule.ts",
     "src/commands.ts"
   ],
   "references": [

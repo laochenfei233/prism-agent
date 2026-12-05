@@ -14,6 +14,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { PrismFamilyEntry } from './family.ts'
+import { curatorRowStates } from './schedule.ts'
 import type { PrismCoreService } from './service.ts'
 
 /** Cordis plugin name for the command registrant. */
@@ -36,16 +37,19 @@ export function renderFamilyReport(entries: readonly PrismFamilyEntry[]): string
 
 /**
  * Handle one `/prism` invocation.
- * @param core - the live core service whose context the family is probed against.
+ * @param ctx - the context the family is probed against and the rows read from.
+ * @param core - the live core service.
  * @param _invocation - the invocation; the report takes no arguments today.
  * @returns the report as a successful command result.
  */
-export async function execute(core: PrismCoreService, _invocation: CommandInvocation): Promise<CommandResult> {
+export async function execute(ctx: Context, core: PrismCoreService, _invocation: CommandInvocation): Promise<CommandResult> {
   const settings = core.curatorSettings()
   const hourLine = settings.hour === undefined
     ? 'Curator: off (set curatorHour to schedule the daily passes)'
     : `Curator: daily at ${String(settings.hour).padStart(2, '0')}:00 (wiki auto-review ${settings.wikiAutoReview ? 'on' : 'off'})`
-  return { kind: 'success', text: `${renderFamilyReport(core.family())}\n${hourLine}` }
+  const rows = await curatorRowStates(ctx)
+  const rowLines = rows.map(row => `  ${row.title}: ${row.state}`)
+  return { kind: 'success', text: [renderFamilyReport(core.family()), hourLine, ...rowLines].join('\n') }
 }
 
 /**
@@ -61,7 +65,7 @@ export function apply(ctx: Context): void {
       definitionId: brandString<CommandDefinitionId>('@prism/prism-core'),
       name: 'prism',
       description: 'Show the Prism family status',
-      handler: invocation => execute(core, invocation),
+      handler: invocation => execute(ctx, core, invocation),
     })
   }, 'prism-core-commands lifecycle')
 }
