@@ -29,6 +29,7 @@ Prism core is the Prism family's Host-side core package. The `ctx.prismCore` ser
 |---|---|---|
 | `curatorHour` | unset | Hour of day (0–23, host time zone) the daily curator passes run at. Unset keeps scheduling off; the family surfaces stay usable. |
 | `wikiCuratorAutoReview` | `false` | Whether a wiki curator pass that reports lint findings dispatches one lint review by itself. Candidates are never dispatched automatically. |
+| `wikiPromotion` | `false` | Whether the memory pass files each claim it promoted as one pending wiki review candidate with the `memory` origin, for the operator's usual hand approval. |
 
 Every field is volatile: a change re-arms the scheduling without a restart.
 

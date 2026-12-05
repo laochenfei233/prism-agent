@@ -277,9 +277,10 @@ describe('the delivery trigger', () => {
         totalAfter: 5,
       },
     }
-    const report = await runMemoryPass(memory)
+    const report = await runMemoryPass(memory, { promotion: false, wiki: undefined })
     expect(report.text).toContain('records with dangling supersede links: 1')
     expect(report.text).toContain('records with dangling derivation parents: 1')
+    expect(report.text).toContain('- promoted to wiki candidates: not run (wikiPromotion is off)')
     const message = createUserMessage({
       content: [{ type: 'text', text: 'plain' }, { type: 'image', id: 'img-1' }],
       source: { kind: 'user' },
@@ -392,7 +393,7 @@ describe('structural-view guards and report arms', () => {
       journalId: 'journal-9',
       reflectionId: 'reflection-9',
     }
-    const report = await runMemoryPass(memory)
+    const report = await runMemoryPass(memory, { promotion: false, wiki: undefined })
     expect(report.summary).toBe('memory pass ran, 7 unresolved contradictions')
     expect((report.text.match(/- left \d/g) ?? []).length).toBe(5)
     expect(report.text).toContain('hygiene pass: not run')
@@ -400,8 +401,65 @@ describe('structural-view guards and report arms', () => {
     expect(report.text).toContain('- reflection: reflection-9')
 
     memory.report = { ...memory.report, conflicts: [], journalId: null, reflectionId: null }
-    const clean = await runMemoryPass(memory)
+    const clean = await runMemoryPass(memory, { promotion: false, wiki: undefined })
     expect(clean.summary).toBe('memory pass ran clean')
+  })
+
+  it('files each promoted claim as one wiki candidate while promotion is on', async () => {
+    const { memory, wiki } = mountStubs(new Context())
+    const report = await runMemoryPass(memory, { promotion: true, wiki })
+
+    expect(wiki.addedCandidates).toEqual([{
+      title: 'routing picks the cheapest healthy provider first',
+      summary: 'routing picks the cheapest healthy provider first',
+      sourceKind: 'memory',
+      sourceRef: 'm2',
+      workspace: null,
+    }])
+    expect(report.text).toContain('- promoted to wiki candidates: 1 of 1')
+    expect(report.text).not.toContain('promotion failed')
+  })
+
+  it('files nothing and names the reason with promotion off or the wiki sibling absent', async () => {
+    const { memory, wiki } = mountStubs(new Context())
+
+    const off = await runMemoryPass(memory, { promotion: false, wiki })
+    expect(off.text).toContain('- promoted to wiki candidates: not run (wikiPromotion is off)')
+    expect(wiki.addedCandidates).toEqual([])
+
+    const absent = await runMemoryPass(memory, { promotion: true, wiki: undefined })
+    expect(absent.text).toContain('- promoted to wiki candidates: not run (the wiki plugin is absent)')
+    expect(wiki.addedCandidates).toEqual([])
+
+    memory.report = { ...memory.report, promoted: [] }
+    const nothing = await runMemoryPass(memory, { promotion: true, wiki })
+    expect(nothing.text).toContain('- promoted to wiki candidates: 0 of 0')
+    expect(wiki.addedCandidates).toEqual([])
+  })
+
+  it('names a promotion failure in the frame and still reports the pass', async () => {
+    const { memory, wiki } = mountStubs(new Context())
+    wiki.addFailure = new Error('queue is closed')
+
+    const report = await runMemoryPass(memory, { promotion: true, wiki })
+
+    expect(wiki.addedCandidates).toEqual([])
+    expect(report.text).toContain('- promoted to wiki candidates: 0 of 1')
+    expect(report.text).toContain('promotion failed: Error: queue is closed')
+    expect(report.summary).toBe('memory pass ran, 1 unresolved contradictions')
+  })
+
+  it('truncates a long promoted claim into the candidate title', async () => {
+    const { memory, wiki } = mountStubs(new Context())
+    const long = 'a'.repeat(80)
+    memory.report = { ...memory.report, promoted: ['m1'] }
+    const records = memory.all().map(record => record.id === 'm1' ? { ...record, text: long } : record)
+    memory.all = () => records
+
+    await runMemoryPass(memory, { promotion: true, wiki })
+
+    expect(wiki.addedCandidates[0]?.title).toBe(`${'a'.repeat(60)}…`)
+    expect(wiki.addedCandidates[0]?.summary).toBe(long)
   })
 
   it('reports a zero-finding wiki pass without dispatching under auto-review', async () => {

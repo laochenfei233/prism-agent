@@ -61,8 +61,8 @@ export interface MemoryDreamView {
 export interface MemoryCuratorView {
   /** Run the consolidation pass, committing it. */
   dream(options: { readonly apply: boolean }): Promise<MemoryDreamView>
-  /** Every record, for the approval denominator. */
-  all(): readonly { readonly status: string }[]
+  /** Every record, for the approval denominator and for promotion text lookup. */
+  all(): readonly { readonly id: string; readonly status: string; readonly text: string }[]
 }
 
 /**
@@ -74,7 +74,7 @@ export function memoryCuratorViewOf(ctx: Context): MemoryCuratorView | undefined
   const value: unknown = ctx.get('prismMemory')
   if (typeof value !== 'object' || value === null) return undefined
   const dream = (value as { dream?: (options: { readonly apply: boolean }) => Promise<MemoryDreamView> }).dream
-  const all = (value as { all?: () => readonly { readonly status: string }[] }).all
+  const all = (value as { all?: () => readonly { readonly id: string; readonly status: string; readonly text: string }[] }).all
   if (typeof dream !== 'function' || typeof all !== 'function') return undefined
   return {
     dream: options => dream.call(value, options),
@@ -118,6 +118,14 @@ export interface WikiCuratorView {
   lint(): Promise<WikiLintView>
   /** Every review candidate. */
   candidates(): Promise<readonly WikiCandidateView[]>
+  /** Queue one pending review candidate with an explicit origin. */
+  addCandidate(input: {
+    readonly title: string
+    readonly summary: string
+    readonly sourceKind: 'flag' | 'memory'
+    readonly sourceRef: string | null
+    readonly workspace: string | null
+  }): Promise<unknown>
   /** Dispatch one review agent; used only when the deployment turned auto-review on. */
   dispatchReview(request: { readonly kind: 'lint' }): Promise<{ readonly sessionId: string }>
 }
@@ -132,11 +140,23 @@ export function wikiCuratorViewOf(ctx: Context): WikiCuratorView | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const lint = (value as { lint?: () => Promise<WikiLintView> }).lint
   const candidates = (value as { candidates?: () => Promise<readonly WikiCandidateView[]> }).candidates
+  const add = (value as {
+    addCandidate?: (input: {
+      readonly title: string
+      readonly summary: string
+      readonly sourceKind: 'flag' | 'memory'
+      readonly sourceRef: string | null
+      readonly workspace: string | null
+    }) => Promise<unknown>
+  }).addCandidate
   const dispatch = (value as { dispatchReview?: (request: { readonly kind: 'lint' }) => Promise<{ readonly sessionId: string }> }).dispatchReview
-  if (typeof lint !== 'function' || typeof candidates !== 'function' || typeof dispatch !== 'function') return undefined
+  if (typeof lint !== 'function' || typeof candidates !== 'function' || typeof add !== 'function' || typeof dispatch !== 'function') {
+    return undefined
+  }
   return {
     lint: () => lint.call(value),
     candidates: () => candidates.call(value),
+    addCandidate: input => add.call(value, input),
     dispatchReview: request => dispatch.call(value, request),
   }
 }
@@ -152,12 +172,26 @@ export interface PassReport {
 /** How many conflict texts and candidate titles a frame lists before truncating. */
 const FRAME_LIST_CAP = 5
 
+/** Characters of a promoted claim's text a wiki candidate title keeps. */
+const PROMOTION_TITLE_CHARS = 60
+
 /**
- * Run the memory pass and render its report.
+ * Run the memory pass and render its report, filing each promoted claim as one
+ * wiki review candidate when the deployment turned promotion on and the wiki
+ * sibling is present.
  * @param memory - the narrowed memory view.
+ * @param promotion - promotion switch and the wiki view to file into.
  * @returns the report text and summary.
  */
-export async function runMemoryPass(memory: MemoryCuratorView): Promise<PassReport> {
+export async function runMemoryPass(
+  memory: MemoryCuratorView,
+  promotion: {
+    /** Whether promoted claims are filed as wiki candidates. */
+    readonly promotion: boolean
+    /** The narrowed wiki view, absent without the plugin. */
+    readonly wiki: WikiCuratorView | undefined
+  },
+): Promise<PassReport> {
   const report = await memory.dream({ apply: true })
   const records = memory.all()
   const pending = records.filter(record => record.status === 'pending').length
@@ -184,10 +218,63 @@ export async function runMemoryPass(memory: MemoryCuratorView): Promise<PassRepo
   }
   if (report.journalId !== null) lines.push(`- journal: ${report.journalId}`)
   if (report.reflectionId !== null) lines.push(`- reflection: ${report.reflectionId}`)
+  const wiki = promotion.wiki
+  const promoted = promotion.promotion && wiki !== undefined
+    ? await filePromotions(memory, wiki, report.promoted)
+    : { filed: 0, failures: [] as readonly string[] }
+  if (!promotion.promotion) {
+    lines.push('- promoted to wiki candidates: not run (wikiPromotion is off)')
+  } else if (wiki === undefined) {
+    lines.push('- promoted to wiki candidates: not run (the wiki plugin is absent)')
+  } else {
+    lines.push(`- promoted to wiki candidates: ${promoted.filed} of ${report.promoted.length}`)
+    for (const failure of promoted.failures.slice(0, FRAME_LIST_CAP)) {
+      lines.push(`  - promotion failed: ${failure}`)
+    }
+  }
   const summary = report.conflicts.length > 0
     ? `memory pass ran, ${report.conflicts.length} unresolved contradictions`
     : 'memory pass ran clean'
   return { text: lines.join('\n'), summary }
+}
+
+/**
+ * File each promoted memory record as one pending wiki review candidate with
+ * the `memory` origin. A record whose id no longer resolves is skipped; one
+ * whose filing fails is named in the report without failing the pass.
+ * @param memory - the narrowed memory view the promoted ids belong to.
+ * @param wiki - the narrowed wiki view, absent without the plugin.
+ * @param promoted - the ids the dream pass promoted.
+ * @returns how many candidates were filed and each failure's text.
+ */
+async function filePromotions(
+  memory: MemoryCuratorView,
+  wiki: WikiCuratorView | undefined,
+  promoted: readonly string[],
+): Promise<{ readonly filed: number; readonly failures: readonly string[] }> {
+  const failures: string[] = []
+  if (wiki === undefined || promoted.length === 0) return { filed: 0, failures }
+  const byId = new Map(memory.all().map(record => [record.id, record]))
+  let filed = 0
+  for (const id of promoted) {
+    const record = byId.get(id)
+    if (record === undefined) continue
+    const claim = record.text.trim()
+    const title = claim.length <= PROMOTION_TITLE_CHARS ? claim : `${claim.slice(0, PROMOTION_TITLE_CHARS)}…`
+    try {
+      await wiki.addCandidate({
+        title,
+        summary: record.text,
+        sourceKind: 'memory',
+        sourceRef: id,
+        workspace: null,
+      })
+      filed += 1
+    } catch (cause) {
+      failures.push(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause))
+    }
+  }
+  return { filed, failures }
 }
 
 /**

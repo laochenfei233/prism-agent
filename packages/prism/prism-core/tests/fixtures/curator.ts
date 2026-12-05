@@ -112,9 +112,9 @@ export class StubMemoryService extends Service implements MemoryCuratorView {
   readonly dreamCalls: boolean[] = []
 
   private readonly records = [
-    { status: 'active' },
-    { status: 'pending' },
-    { status: 'pending' },
+    { id: 'm1', status: 'active', text: 'the default storage backend is sqlite' },
+    { id: 'm2', status: 'pending', text: 'routing picks the cheapest healthy provider first' },
+    { id: 'm3', status: 'pending', text: 'never commit credentials to the repository' },
   ]
 
   /**
@@ -140,7 +140,7 @@ export class StubMemoryService extends Service implements MemoryCuratorView {
    * The canned store.
    * @returns every record.
    */
-  all(): readonly { readonly status: string }[] {
+  all(): readonly { readonly id: string; readonly status: string; readonly text: string }[] {
     return this.records
   }
 }
@@ -161,6 +161,18 @@ export class StubWikiService extends Service implements WikiCuratorView {
 
   /** Receipts of every dispatch. */
   readonly dispatches: string[] = []
+
+  /** Every addCandidate call's input, in order. */
+  readonly addedCandidates: {
+    readonly title: string
+    readonly summary: string
+    readonly sourceKind: 'flag' | 'memory'
+    readonly sourceRef: string | null
+    readonly workspace: string | null
+  }[] = []
+
+  /** The rejection the next addCandidate call throws, when set. */
+  addFailure: unknown = undefined
 
   /**
    * @param ctx - Owning Cordis context.
@@ -187,6 +199,24 @@ export class StubWikiService extends Service implements WikiCuratorView {
       { title: 'Older candidate', createdAt: '2026-12-01T00:00:00.000Z', status: 'pending' },
       { title: 'Settled candidate', createdAt: '2026-11-30T00:00:00.000Z', status: 'rejected' },
     ])
+  }
+
+  /**
+   * Record one candidate filing.
+   * @param input - the candidate's origin fields.
+   * @returns nothing; the stub keeps only the call record.
+   */
+  addCandidate(input: {
+    readonly title: string
+    readonly summary: string
+    readonly sourceKind: 'flag' | 'memory'
+    readonly sourceRef: string | null
+    readonly workspace: string | null
+  }): Promise<unknown> {
+    const failure = this.addFailure
+    if (failure !== undefined) return Promise.reject(failure instanceof Error ? failure : new Error('queue refused the candidate'))
+    this.addedCandidates.push(input)
+    return Promise.resolve(undefined)
   }
 
   /**

@@ -70,6 +70,8 @@ export interface Config {
   curatorHour: Volatile<number | undefined>
   /** Whether a wiki pass reporting lint findings dispatches one lint review by itself. */
   wikiCuratorAutoReview: Volatile<boolean>
+  /** Whether the memory pass files each promoted claim as one wiki review candidate. */
+  wikiPromotion: Volatile<boolean>
 }
 
 /**
@@ -83,6 +85,7 @@ export class PrismCoreService extends Service {
   static readonly Config = z.object({
     curatorHour: z.number().step(1).min(0).max(23).volatile(),
     wikiCuratorAutoReview: z.boolean().default(false).volatile(),
+    wikiPromotion: z.boolean().default(false).volatile(),
   })
 
   /**
@@ -227,7 +230,10 @@ export class PrismCoreService extends Service {
     this.ranDeliveries.add(delivery)
     try {
       const report = sibling === 'memory'
-        ? await runMemoryPass(this.requireMemoryView())
+        ? await runMemoryPass(this.requireMemoryView(), {
+          promotion: this.config.wikiPromotion.get(),
+          wiki: wikiCuratorViewOf(this.ctx),
+        })
         : await runWikiPass(this.requireWikiView(), this.config.wikiCuratorAutoReview.get())
       return curatorFrame(report.text, report.summary)
     } catch (cause) {
