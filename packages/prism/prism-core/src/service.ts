@@ -66,8 +66,10 @@ const CURATOR_ENSURE_DELAY_MS = 3_000
 
 /** Deployment-owned curator choices. */
 export interface Config {
-  /** Hour of day (0–23, host time zone) the curator passes run at; unset keeps scheduling off. */
-  curatorHour: Volatile<number | undefined>
+  /** Whether the daily curator passes run at all; `false` deletes the owned rows and creates none. */
+  curatorEnabled: Volatile<boolean>
+  /** Hour of day (0–23, host time zone) the curator passes run at. */
+  curatorHour: Volatile<number>
   /** Whether a wiki pass reporting lint findings dispatches one lint review by itself. */
   wikiCuratorAutoReview: Volatile<boolean>
   /** Whether the memory pass files each promoted claim as one wiki review candidate. */
@@ -83,9 +85,10 @@ export class PrismCoreService extends Service {
 
   /** Deployment-owned curator choices, all runtime-changeable. */
   static readonly Config = z.object({
-    curatorHour: z.number().step(1).min(0).max(23).volatile(),
+    curatorEnabled: z.boolean().default(true).volatile(),
+    curatorHour: z.number().step(1).min(0).max(23).default(4).volatile(),
     wikiCuratorAutoReview: z.boolean().default(false).volatile(),
-    wikiPromotion: z.boolean().default(false).volatile(),
+    wikiPromotion: z.boolean().default(true).volatile(),
   })
 
   /**
@@ -130,10 +133,16 @@ export class PrismCoreService extends Service {
 
   /**
    * The curator choices this deployment runs with.
-   * @returns the configured hour (unset keeps scheduling off) and the wiki auto-review switch.
+   * @returns the enabled switch, the configured hour, and the wiki auto-review switch.
    */
-  curatorSettings(): { readonly hour: number | undefined; readonly wikiAutoReview: boolean; readonly wikiPromotion: boolean } {
+  curatorSettings(): {
+    readonly enabled: boolean
+    readonly hour: number
+    readonly wikiAutoReview: boolean
+    readonly wikiPromotion: boolean
+  } {
     return {
+      enabled: this.config.curatorEnabled.get(),
       hour: this.config.curatorHour.get(),
       wikiAutoReview: this.config.wikiCuratorAutoReview.get(),
       wikiPromotion: this.config.wikiPromotion.get(),
@@ -181,7 +190,9 @@ export class PrismCoreService extends Service {
    */
   private async ensureRows(): Promise<void> {
     const schedule = scheduleViewOf(this.ctx)
-    const hour = this.config.curatorHour.get()
+    // An undefined hour is the row machine's off state: owned rows are deleted
+    // and none is created, so the enabled switch reuses that path.
+    const hour = this.config.curatorEnabled.get() ? this.config.curatorHour.get() : undefined
     if (schedule === undefined) {
       this.memorySession = undefined
       this.wikiSession = undefined

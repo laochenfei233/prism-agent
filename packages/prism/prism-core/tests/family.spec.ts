@@ -108,20 +108,20 @@ describe('familyOf', () => {
 
 describe('the /prism command', () => {
   it('prints one line per member with presence and the off curator state', async () => {
-    const ctx = await mountCore()
+    const ctx = await mountCore({ curatorEnabled: false })
     const text = await runPrismCommand(ctx)
     expect(text).toContain('Prism family:')
     expect(text).toContain('core')
     expect(text).toContain('loaded')
     expect(text).toContain('memory')
     expect(text).toContain('absent')
-    expect(text).toContain('Curator: off (set curatorHour to schedule the daily passes)')
+    expect(text).toContain('Curator: off (enable it on the settings page to schedule the daily passes)')
   })
 
   it('prints the daily hour and the auto-review switch once the curator is configured', async () => {
-    const ctx = await mountCore({ curatorHour: 3, wikiCuratorAutoReview: true })
+    const ctx = await mountCore({ curatorHour: 3, wikiCuratorAutoReview: true, wikiPromotion: false })
     const text = await runPrismCommand(ctx)
-    expect(text).toContain('Curator: daily at 03:00 (wiki auto-review on)')
+    expect(text).toContain('Curator: daily at 03:00 (wiki auto-review on, promotion off)')
   })
 
   it('renders the report lines through the pure renderer', () => {

@@ -56,7 +56,8 @@ function readValue(value: unknown): CuratorSettingsValue {
   const hour = record.hour
   const rows = record.rows
   return {
-    hour: hour === null || typeof hour === 'number' ? hour : null,
+    enabled: record.enabled === true,
+    hour: typeof hour === 'number' ? hour : 0,
     wikiAutoReview: record.wikiAutoReview === true,
     wikiPromotion: record.wikiPromotion === true,
     revision: typeof record.revision === 'number' ? record.revision : 0,

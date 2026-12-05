@@ -1,6 +1,7 @@
 /**
- * Settings · Curator section: the hour the daily knowledge passes run at, the
- * switches the passes act on, and the owned schedule rows' states.
+ * Settings · Curator section: whether the daily knowledge passes run, the hour
+ * they run at, the switches the passes act on, and the owned schedule rows'
+ * states.
  *
  * The section reads and writes through the prism-core Host routes; a load
  * failure renders one actionable line instead of dead controls.
@@ -22,7 +23,9 @@ const api: CuratorApi = createCuratorApi()
 
 /** The editable draft the form controls bind to. */
 interface Draft {
-  /** The hour field's text; empty means scheduling off. */
+  /** The enabled switch. */
+  readonly enabled: boolean
+  /** The hour field's text. */
   readonly hour: string
   /** The auto-review switch. */
   readonly wikiAutoReview: boolean
@@ -31,9 +34,15 @@ interface Draft {
 }
 
 /** The draft read from one loaded settings value. */
-function draftOf(value: { hour: number | null; wikiAutoReview: boolean; wikiPromotion: boolean }): Draft {
+function draftOf(value: {
+  enabled: boolean
+  hour: number
+  wikiAutoReview: boolean
+  wikiPromotion: boolean
+}): Draft {
   return {
-    hour: value.hour === null ? '' : String(value.hour),
+    enabled: value.enabled,
+    hour: String(value.hour),
     wikiAutoReview: value.wikiAutoReview,
     wikiPromotion: value.wikiPromotion,
   }
@@ -57,7 +66,8 @@ interface Notice {
  */
 export function CuratorSection({ t }: CuratorSectionProps) {
   const [value, setValue] = useState<{
-    readonly hour: number | null
+    readonly enabled: boolean
+    readonly hour: number
     readonly wikiAutoReview: boolean
     readonly wikiPromotion: boolean
     readonly revision: number
@@ -98,7 +108,7 @@ export function CuratorSection({ t }: CuratorSectionProps) {
   }
   if (value === null || draft === null) return <div className="pa-curator"><style>{CURATOR_CSS}</style></div>
 
-  const dirty = value.hour === null ? draft.hour !== '' : draft.hour !== String(value.hour)
+  const dirty = draft.enabled !== value.enabled || draft.hour !== String(value.hour)
   const dirtySwitches = draft.wikiAutoReview !== value.wikiAutoReview || draft.wikiPromotion !== value.wikiPromotion
 
   /** Apply the draft through the Host route and refresh the view. */
@@ -107,9 +117,10 @@ export function CuratorSection({ t }: CuratorSectionProps) {
     if (saving) return
     setSaving(true)
     setNotice(null)
-    const hour = draft.hour.trim() === '' ? null : Number(draft.hour)
+    const hour = Number(draft.hour)
     try {
       const fresh = await api.apply({
+        ...(draft.enabled === value.enabled ? {} : { enabled: draft.enabled }),
         ...(value.hour === hour ? {} : { hour }),
         ...(draft.wikiAutoReview === value.wikiAutoReview ? {} : { wikiAutoReview: draft.wikiAutoReview }),
         ...(draft.wikiPromotion === value.wikiPromotion ? {} : { wikiPromotion: draft.wikiPromotion }),
@@ -143,10 +154,23 @@ export function CuratorSection({ t }: CuratorSectionProps) {
     <div className="pa-curator">
       <style>{CURATOR_CSS}</style>
       <p>{t('intro')}</p>
+      <label className="pa-switch">
+        <input
+          type="checkbox" checked={draft.enabled}
+          onChange={(event) => {
+            setDraft({ ...draft, enabled: event.target.checked })
+          }}
+        />
+        <span>
+          {t('enabledLabel')}
+          <br />
+          <span className="pa-hint">{t('enabledHint')}</span>
+        </span>
+      </label>
       <label>
         <span>{t('hourLabel')}</span>
         <input
-          type="number" min={0} max={23} value={draft.hour} placeholder={t('hourOff')}
+          type="number" min={0} max={23} value={draft.hour}
           onChange={(event) => {
             setDraft({ ...draft, hour: event.target.value })
           }}

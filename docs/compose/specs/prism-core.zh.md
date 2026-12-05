@@ -13,7 +13,9 @@ commits: 基线 44cc706959；区间在交付时记录
 
 ## Report
 
-**修订（2026-12-05，已交付）**——先前排除的五项能力（Flag 工具、硬写闸、wiki 新鲜度 TTL、memory→wiki 晋升、Curator 设置页）以 S2.10–S2.14 与任务 T9–T13 落地。`wiki_flag` 工具入列 `flag` 来源候选，拓宽后的来源联合与既有候选存储保持兼容；共享助手 `containsTransientProgress`（`@prism/prism-core/admission`）把守 `memory_remember`（`progressAdmission`，默认 `reject`）与 `wiki_write`（`progressWriteGate`，默认开），memory 蒸馏器的约定规则改由同一助手构造排除式；`freshnessDays` 经 `lintVault` options 让超龄 current 页报 `stale-page`；`wikiPromotion` 把每条晋升主张入列 wiki 候选并在帧内计数；第三条 bundle 行（`prism-core-web`）经 `ctx.settings.update` 提供 `/api/prism-core` 的读取与落地——这是受认可的 volatile 写通道——客户端增加 `curator` 设置节。prism-core 与 prism-wiki 的 `src` 重新达到逐文件 100% 覆盖（145 与 347 个测试），memory 套件 243/243，typecheck 与 lint 清零；typecheck 聚合仅剩十二条既有 `prism-wiki` 测试类型错误，与 master 检出逐一相同。
+**修订（2026-12-05，已交付）**——先前排除的五项能力（Flag 工具、硬写闸、wiki 新鲜度 TTL、memory→wiki 晋升、Curator 设置页）以 S2.10–S2.14 与任务 T9–T13 落地。`wiki_flag` 工具入列 `flag` 来源候选，拓宽后的来源联合与既有候选存储保持兼容；共享助手 `containsTransientProgress`（`@prism/prism-core/admission`）把守 `memory_remember`（`progressAdmission`，默认 `reject`）与 `wiki_write`（`progressWriteGate`，默认开），memory 蒸馏器的约定规则改由同一助手构造排除式；`freshnessDays` 经 `lintVault` options 让超龄 current 页报 `stale-page`；`wikiPromotion` 把每条晋升主张入列 wiki 候选并在帧内计数；第三条 bundle 行（`prism-core-web`）经 `ctx.settings.update` 提供 `/api/prism-core` 的读取与落地——这是受认可的 volatile 写通道——客户端增加 `curator` 设置节。
+
+**自动化默认值（2026-12-05，任务 T15）**——调度默认开启：`curatorEnabled` 默认 `true`，`curatorHour` 默认 `4`（每日本地时间 04:00），全新组合零配置即运行两个 pass；`wikiPromotion` 同样默认 `true`，自动喂给人工批准的 wiki 队列。`curatorEnabled: false` 仍是总开关（删除自有行、不再创建），`wikiCuratorAutoReview` 保持 opt-in——每次派发都会生成一个评审代理。设置页新增启用开关。prism-core 与 prism-wiki 的 `src` 重新达到逐文件 100% 覆盖（146 与 347 个测试），memory 套件 243/243，typecheck 与 lint 清零；typecheck 聚合仅剩十二条既有 `prism-wiki` 测试类型错误，与 master 检出逐一相同。
 
 **已交付**——`@prism/prism-core`（`packages/prism/prism-core`）：Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报家族成员的加载状态（`family()`），持有在宿主 schedule 服务上按日运行的 memory/wiki 卫生 pass 的 Curator 调度（`curatorHour`，volatile，未设置即关闭；`wikiCuratorAutoReview`），并为每个在场的兄弟保留一个 Curator 会话，其投递恰好触发一次 pass 和一帧带计数与分母的报告。`/prism` 操作员命令打印家族表、Curator 状态与每条自有行的调度状态。客户端面承载「关于」设置节（自退役的 `plugins/prism-about` 并入）与官方品牌面（自删除的 `packages/client/ui-brand-official` 并入），均经 web-app bundle 行加载，源码运行与已安装组合行为一致。行确保在一个 in-flight promise 后串行并修复同标题重复行，任何未跟踪的 Curator 会话都无法绕过豁免；`prism-memory` 对 Curator 会话跳过轮末蒸馏与召回尾部，`prism-wiki` 跳过候选捕获，memory 蒸馏器在约定规则上拒绝瞬态进度措辞。新的 `prism-core` 消息来源已按 `docs/persistence-changes/2026-12-05-prism-core-message-source.md` 确认（同版本）。
 
@@ -41,9 +43,10 @@ Host 半提供 `PrismCoreService`（`ctx.prismCore`），通过 `./commands` 注
 
 ### S2.2 Curator 调度
 
-配置放在 Host 插件上，全部字段 volatile（在 `loader/volatile-update` 时重读，沿用 `prism-memory` 先例）：
+配置放在 Host 插件上，全部字段 volatile（在 `loader/volatile-update` 时重读，沿用 `prism-memory` 先例）。调度**默认开启**：全新组合无需任何配置即每日运行两个 pass。
 
-- `curatorHour?: number` — 0–23。未设置时整体停用调度（默认）。
+- `curatorEnabled: boolean` — 默认 `true`。`false` 是总开关：删除自有行且不再创建；家族界面照常可用。
+- `curatorHour: number` — 0–23，默认 `4`（每日本地时间 04:00）。
 - `wikiCuratorAutoReview: boolean` — 默认 `false`；为 `true` 且 wiki pass 有 lint 发现时，恰好派发一次 lint 评审。
 
 每个兄弟插件一行，由标题拥有并识别：`Prism memory curator` 与 `Prism wiki curator`。timing `{ kind: 'daily', daily: { time: 'HH:00:00', time_zone: <Intl.DateTimeFormat 取的宿主时区> } }`，target `{ kind: 'new_once' }`——首次投递创建一个会话，后续投递复用；保留的会话 id 从创建返回的目录条目读取。行提示词是代码里固定的 Curator brief：声明这是一次定时巡检、结果将以下一条消息到达，要求模型写一份简短的操作员摘要——每项检查一行、带计数和分母、pass 改了什么、哪些需要操作员决定及对应命令——并禁止在本会话调用工具或写记忆。
@@ -107,11 +110,11 @@ memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补�
 
 ### S2.13 memory→wiki 晋升
 
-prism-core 的 Host 配置增加 volatile 开关 `wikiPromotion`（默认 `false`）。开启时，成功的 memory pass 把视图中的晋升 memory id 经 memory 兄弟映射到其存储文本，逐条入列 `sourceKind: 'memory'`、`sourceRef` = memory 记录 id 的 wiki 评审候选——进的是操作员本来就手工批准的队列，不是自动写入。`WikiCuratorView` 携带晋升计数，报告帧增加 `promoted to wiki candidates: N` 一行；晋升失败在帧内具名，绝不使 pass 失败。
+prism-core 的 Host 配置携带 volatile 开关 `wikiPromotion`，**默认开启**。开启时，成功的 memory pass 把视图中的晋升 memory id 经 memory 兄弟映射到其存储文本，逐条入列 `sourceKind: 'memory'`、`sourceRef` = memory 记录 id 的 wiki 评审候选——进的是操作员本来就手工批准的队列，不是自动写入。`WikiCuratorView` 携带晋升计数，报告帧增加 `promoted to wiki candidates: N` 一行；晋升失败在帧内具名，绝不使 pass 失败。
 
 ### S2.14 Curator 设置页
 
-第三条 web-app bundle 行（`prism-core-web`，`@prism/prism-core/web`）按 `prism-wiki` 的路由先例在 `/api/prism-core` 下注册 Connection fetch 路由：该行声明 `['prismCore', 'settings', 'connection', 'webServer']`，没有 web 服务器的组合让它保持 pending 而不是失败。路由 GET 应答 Curator 当前设置（`curatorHour`、`wikiCuratorAutoReview`）与设置描述符的 revision；经校验的 PUT 调 `ctx.settings.update('prism-core', patch, expectedRevision)` 落地——settings 服务就是受认可的 volatile 写通道：它校验每个被改字段确为 volatile，经 loader 的配置编辑器落盘，loader 再把解析后的值提交进本插件读取的同一批引用，运行中的行在下一次 `loader/volatile-update` 重新确保，无需重启。客户端面增加 `curator` 设置节，承载小时字段、自动评审开关与从同一路由渲染的行状态。
+第三条 web-app bundle 行（`prism-core-web`，`@prism/prism-core/web`）按 `prism-wiki` 的路由先例在 `/api/prism-core` 下注册 Connection fetch 路由：该行声明 `['prismCore', 'settings', 'connection', 'webServer']`，没有 web 服务器的组合让它保持 pending 而不是失败。路由 GET 应答 Curator 当前设置（`curatorEnabled`、`curatorHour`、`wikiCuratorAutoReview`、`wikiPromotion`）与设置描述符的 revision；经校验的 PUT 调 `ctx.settings.update('prism-core', patch, expectedRevision)` 落地——settings 服务就是受认可的 volatile 写通道：它校验每个被改字段确为 volatile，经 loader 的配置编辑器落盘，loader 再把解析后的值提交进本插件读取的同一批引用，运行中的行在下一次 `loader/volatile-update` 重新确保，无需重启。客户端面增加 `curator` 设置节，承载启用开关、小时字段、自动评审与晋升开关，以及从同一路由渲染的行状态。
 
 ## [S3] 范围
 
@@ -134,11 +137,12 @@ prism-core 的 Host 配置增加 volatile 开关 `wikiPromotion`（默认 `false
 - [x] T12: memory→wiki 晋升——`wikiPromotion` 配置、memory pass 内候选入列、视图/帧计数，与测试（covers: S2.13）
 - [x] T13: Curator 设置页——经 `settings.update` 的 `/api/prism-core` 路由、`prism-core-web` bundle 行、客户端 `curator` 节，与测试（covers: S2.14）
 - [x] T14: 修订的验证与评审（covers: S4）
+- [x] T15: 自动化默认值——`curatorEnabled` 默认开、`curatorHour` 默认 4、`wikiPromotion` 默认开、设置页启用开关，与测试（covers: S2.2, S2.13, S2.14）
 
 ## [S4] 验收
 
 - [ ] 无 schedule 服务时插件照常加载，`/prism` 报告调度不可用，且不存在任何行。
-- [ ] 设置 `curatorHour` 后，init 对每个在场的兄弟恰好创建一行，daily timing 与 `new_once` target 正确；二次 init 不再创建；取消小时删除自有行；操作员改过的行绝不被重写。
+- [ ] 仅凭默认值，init 对每个在场的兄弟恰好创建一行，daily timing 定在 4 点、`new_once` target 正确；二次 init 不再创建；`curatorEnabled: false` 删除自有行；操作员改过的行绝不被重写。
 - [ ] 投递进 Curator 会话恰好产生一帧通知，带分子与分母；`[SCHEDULE CHANGE]` 通知不产生；同轮第二个 step 不产生；抛错的 pass 在帧内具名且 step 照常进入。
 - [ ] Curator 会话不产生记忆蒸馏候选、尾部召回块、wiki 轮候选；prism-core 缺席时两插件行为与从前完全一致。
 - [ ] 蒸馏跳过中英文瞬态进度句，仍从同一文本捕获持久约束与约定，其余三条规则不动。

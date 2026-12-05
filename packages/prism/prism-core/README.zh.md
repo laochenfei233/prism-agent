@@ -27,9 +27,10 @@ Prism core 是 Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报�
 
 | 字段 | 默认 | 含义 |
 |---|---|---|
-| `curatorHour` | 未设置 | 每日 Curator pass 运行的小时（0–23，宿主时区）。未设置时调度关闭；家族界面照常可用。 |
+| `curatorEnabled` | `true` | 每日 Curator pass 是否运行。关闭后删除两条自有行且不再创建。 |
+| `curatorHour` | `4` | 每日 Curator pass 运行的小时（0–23，宿主时区）。 |
 | `wikiCuratorAutoReview` | `false` | wiki Curator pass 报告 lint 发现时是否自动派发一次 lint 评审。候选绝不自动派发。 |
-| `wikiPromotion` | `false` | memory pass 是否把它晋升的每条主张以 `memory` 来源入列一条待批准的 wiki 评审候选，交给操作员照常人工批准。 |
+| `wikiPromotion` | `true` | memory pass 是否把它晋升的每条主张以 `memory` 来源入列一条待批准的 wiki 评审候选，交给操作员照常人工批准。 |
 
 所有字段均为 volatile：修改后无需重启即重新武装调度。
 

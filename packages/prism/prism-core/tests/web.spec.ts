@@ -135,9 +135,10 @@ describe('the settings read', () => {
     expect(answer.body).toMatchObject({
       ok: true,
       value: {
+        enabled: true,
         hour: 5,
         wikiAutoReview: false,
-        wikiPromotion: false,
+        wikiPromotion: true,
         revision: 3,
         rows: [
           { title: 'Prism memory curator', state: 'unavailable (no schedule service)' },
@@ -147,13 +148,13 @@ describe('the settings read', () => {
     })
   })
 
-  it('answers null hour and bumped revision after the loader moved', async () => {
-    const harness = await webHarness({})
+  it('answers the disabled switch and bumped revision after the loader moved', async () => {
+    const harness = await webHarness({ curatorEnabled: false })
     harness.bumpRevision()
 
     const answer = await harness.post('settings', '{}')
 
-    expect(answer.body).toMatchObject({ ok: true, value: { hour: null, revision: 4 } })
+    expect(answer.body).toMatchObject({ ok: true, value: { enabled: false, hour: 4, revision: 4 } })
   })
 
   it('answers revision zero when the namespace carries no descriptor', async () => {
@@ -203,14 +204,14 @@ describe('the settings apply', () => {
     expect(answer.body).toMatchObject({ ok: true, value: { revision: 4 } })
   })
 
-  it('lands an unset hour as null and a promotion switch alone', async () => {
+  it('lands the enabled switch alone and a promotion switch alone', async () => {
     const harness = await webHarness()
 
-    const off = await harness.post('settings-apply', '{"hour":null,"expectedRevision":3}')
-    const promotion = await harness.post('settings-apply', '{"wikiPromotion":true,"expectedRevision":3}')
+    const off = await harness.post('settings-apply', '{"enabled":false,"expectedRevision":3}')
+    const promotion = await harness.post('settings-apply', '{"wikiPromotion":false,"expectedRevision":3}')
 
-    expect(harness.updates[0]).toEqual({ ns: 'prism-core', patch: { curatorHour: null }, expected: 3 })
-    expect(harness.updates[1]).toEqual({ ns: 'prism-core', patch: { wikiPromotion: true }, expected: 3 })
+    expect(harness.updates[0]).toEqual({ ns: 'prism-core', patch: { curatorEnabled: false }, expected: 3 })
+    expect(harness.updates[1]).toEqual({ ns: 'prism-core', patch: { wikiPromotion: false }, expected: 3 })
     expect(off.body).toMatchObject({ ok: true })
     expect(promotion.body).toMatchObject({ ok: true })
   })

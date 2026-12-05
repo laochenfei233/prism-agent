@@ -38,6 +38,7 @@ function saveButtonOf(rendered: RenderResult): HTMLButtonElement {
 /** One settings read the stub fetch answers with. */
 function settingsValue(overrides: Partial<CuratorSettingsValue> = {}): CuratorSettingsValue {
   return {
+    enabled: true,
     hour: 5,
     wikiAutoReview: false,
     wikiPromotion: false,
@@ -113,6 +114,7 @@ describe('the Curator section', () => {
     expect(hour).toBeDefined()
     expect(screen.getByText(translate('rowsTitle'))).toBeDefined()
     expect(screen.getByText('Prism memory curator')).toBeDefined()
+    expect(screen.getByRole('checkbox', { name: /Enable the daily passes/, checked: true })).toBeDefined()
     expect(screen.getByRole('checkbox', { name: /Dispatch lint reviews automatically/, checked: false })).toBeDefined()
     expect(screen.getByRole('checkbox', { name: /Promote memory claims/, checked: false })).toBeDefined()
   })
@@ -158,17 +160,16 @@ describe('the Curator section', () => {
     expect(saveButtonOf(rendered).disabled).toBe(true)
   })
 
-  it('clears the hour to null when the field is emptied', async () => {
-    const stub = stubFetch(settingsValue(), settingsValue({ hour: null, revision: 4 }))
+  it('turns the daily passes off with the enabled switch alone', async () => {
+    const stub = stubFetch(settingsValue(), settingsValue({ enabled: false, revision: 4 }))
     renderSection()
 
     await screen.findByDisplayValue('5')
-    fireEvent.change(screen.getByDisplayValue('5'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: /Enable the daily passes/ }))
     fireEvent.click(screen.getByText(translate('save')))
 
     await waitNotice(translate('saved'))
-    expect(bodyOf(stub, 'settings-apply')).toEqual({ hour: null, expectedRevision: 3 })
-    expect(screen.getByPlaceholderText(translate('hourOff'))).toBeDefined()
+    expect(bodyOf(stub, 'settings-apply')).toEqual({ enabled: false, expectedRevision: 3 })
   })
 
   it('saves a switch alone and omits the untouched hour', async () => {
@@ -236,9 +237,9 @@ describe('the curator api narrowing', () => {
 
     const value = await api.read()
 
-    expect(value).toEqual(settingsValue({ hour: null, wikiAutoReview: false, wikiPromotion: false, revision: 0, rows: [{ title: '', state: '' }] }))
+    expect(value).toEqual(settingsValue({ enabled: false, hour: 0, wikiAutoReview: false, wikiPromotion: false, revision: 0, rows: [{ title: '', state: '' }] }))
 
-    const absent = apiAnswering(okEnvelope({ hour: null, rows: 'none' }))
+    const absent = apiAnswering(okEnvelope({ enabled: 'yes', hour: 'late', rows: 'none' }))
     expect((await absent.read()).rows).toEqual([])
   })
 

@@ -44,9 +44,9 @@ export function renderFamilyReport(entries: readonly PrismFamilyEntry[]): string
  */
 export async function execute(ctx: Context, core: PrismCoreService, _invocation: CommandInvocation): Promise<CommandResult> {
   const settings = core.curatorSettings()
-  const hourLine = settings.hour === undefined
-    ? 'Curator: off (set curatorHour to schedule the daily passes)'
-    : `Curator: daily at ${String(settings.hour).padStart(2, '0')}:00 (wiki auto-review ${settings.wikiAutoReview ? 'on' : 'off'})`
+  const hourLine = settings.enabled
+    ? `Curator: daily at ${String(settings.hour).padStart(2, '0')}:00 (wiki auto-review ${settings.wikiAutoReview ? 'on' : 'off'}, promotion ${settings.wikiPromotion ? 'on' : 'off'})`
+    : 'Curator: off (enable it on the settings page to schedule the daily passes)'
   const rows = await curatorRowStates(ctx)
   const rowLines = rows.map(row => `  ${row.title}: ${row.state}`)
   return { kind: 'success', text: [renderFamilyReport(core.family()), hourLine, ...rowLines].join('\n') }

@@ -102,19 +102,34 @@ describe('the owned rows', () => {
     expect(schedule.deletedIds).toEqual([])
   })
 
-  it('deletes owned rows and forgets the sessions when the hour is unset', async () => {
+  it('deletes owned rows and forgets the sessions when the curator is disabled', async () => {
     const ctx = new Context()
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(TimerPlugin)
     const { schedule } = mountStubs(ctx)
-    // Leftovers from an earlier deployment that had the hour set.
+    // Leftovers from an earlier deployment that had the passes enabled.
     schedule.rows.set('curator-memory', storedRow(MEMORY_CURATOR_TITLE, 'curator-session-9'))
     schedule.rows.set('curator-wiki', storedRow(WIKI_CURATOR_TITLE, 'curator-session-8'))
-    await ctx.plugin(PrismCore, {})
+    await ctx.plugin(PrismCore, { curatorEnabled: false })
     await ctx.prismCore.ensureCuratorRows()
     expect([...schedule.deletedIds].sort()).toEqual(['curator-memory', 'curator-wiki'])
     expect(await schedule.catalog()).toEqual([])
     expect(ctx.prismCore.curatorSessions()).toEqual([])
+  })
+
+  it('creates both rows from the defaults alone, with no config set', async () => {
+    const ctx = new Context()
+    await ctx.plugin(CommandRuntime)
+    await ctx.plugin(TimerPlugin)
+    const { schedule } = mountStubs(ctx)
+    await ctx.plugin(PrismCore, {})
+    await ctx.prismCore.ensureCuratorRows()
+    const rows = await schedule.catalog()
+    expect(rows).toHaveLength(2)
+    expect(rows.map(row => row.timing)).toEqual([
+      { kind: 'daily', daily: { time: '04:00:00', time_zone: hostTimeZone() } },
+      { kind: 'daily', daily: { time: '04:00:00', time_zone: hostTimeZone() } },
+    ])
   })
 
   it('creates no row for an absent sibling', async () => {
@@ -366,12 +381,12 @@ describe('the row-state report and re-arm paths', () => {
   })
 
   it('re-reads the rows when the loader announces a volatile update', async () => {
-    const { ctx, schedule } = await mountCurator({})
+    const { ctx, schedule } = await mountCurator({ curatorEnabled: false })
     await ctx.prismCore.ensureCuratorRows()
     expect((await schedule.catalog()).length).toBe(0)
-    ctx.emit('loader/volatile-update', [['prism-core', 'curatorHour']])
-    // The hour is still unset, so the re-read stays at zero rows; the pass
-    // must simply complete.
+    ctx.emit('loader/volatile-update', [['prism-core', 'curatorEnabled']])
+    // The switch is still off, so the re-read keeps zero rows; the pass must
+    // simply complete (the creation path has its own case above).
     expect((await schedule.catalog()).length).toBe(0)
   })
 
@@ -381,7 +396,7 @@ describe('the row-state report and re-arm paths', () => {
     const execution = await ctx.commands.execute(createAgent('session-prism'), '/prism', [], new AbortController().signal)
     expect(execution?.result.kind, JSON.stringify(execution?.result)).toBe('success')
     const text = execution?.result.kind === 'success' ? execution.result.text ?? '' : ''
-    expect(text).toContain('Curator: daily at 05:00 (wiki auto-review off)')
+    expect(text).toContain('Curator: daily at 05:00 (wiki auto-review off, promotion on)')
     expect(text).toContain('Prism memory curator: active')
     expect(text).toContain('Prism wiki curator: active')
   })

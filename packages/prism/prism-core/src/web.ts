@@ -49,7 +49,8 @@ const settingsReadBody = z.object({}).strict()
 
 /** One JSON body applying an operator edit; every field is optional. */
 const settingsApplyBody = z.object({
-  hour: z.number().int().min(0).max(23).nullable().optional(),
+  enabled: z.boolean().optional(),
+  hour: z.number().int().min(0).max(23).optional(),
   wikiAutoReview: z.boolean().optional(),
   wikiPromotion: z.boolean().optional(),
   expectedRevision: z.number().int().min(0),
@@ -75,7 +76,8 @@ async function readValue(ctx: Context): Promise<CuratorSettingsValue> {
   const revision = revisionOf(ctx)
   const rows = await curatorRowStates(ctx)
   return {
-    hour: settings.hour === undefined ? null : settings.hour,
+    enabled: settings.enabled,
+    hour: settings.hour,
     wikiAutoReview: settings.wikiAutoReview,
     wikiPromotion: settings.wikiPromotion,
     revision: revision ?? 0,
@@ -122,8 +124,9 @@ export function apply(ctx: Context): void {
       })
     }
     const body = parsed.data as CuratorSettingsApplyRequest
-    // The wire names the hour `hour`; the config field it patches is `curatorHour`.
+    // The wire names the hour `hour`; the config fields it patches are `curatorEnabled` and `curatorHour`.
     const patch: Record<string, unknown> = {}
+    if (body.enabled !== undefined) patch.curatorEnabled = body.enabled
     if (body.hour !== undefined) patch.curatorHour = body.hour
     if (body.wikiAutoReview !== undefined) patch.wikiAutoReview = body.wikiAutoReview
     if (body.wikiPromotion !== undefined) patch.wikiPromotion = body.wikiPromotion

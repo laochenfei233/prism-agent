@@ -10,8 +10,9 @@ export const NS = 'settings.curator'
 export type CuratorLocaleKey =
   | 'nav'
   | 'intro'
+  | 'enabledLabel'
+  | 'enabledHint'
   | 'hourLabel'
-  | 'hourOff'
   | 'autoReviewLabel'
   | 'autoReviewHint'
   | 'promotionLabel'
@@ -27,9 +28,10 @@ export type CuratorLocaleKey =
 /** Chinese copy. */
 export const zh: Record<CuratorLocaleKey, string> = {
   nav: '知识管家',
-  intro: '每日巡检的运行时刻与自动行为。修改无需重启，下一次调度即生效。',
+  intro: '每日巡检默认开启。这里的开关与时刻修改后无需重启，下一次调度即生效。',
+  enabledLabel: '启用每日巡检',
+  enabledHint: '关闭后删除两条巡检行，也不再创建。',
   hourLabel: '运行时刻（小时）',
-  hourOff: '留空关闭每日巡检',
   autoReviewLabel: '自动派发 lint 评审',
   autoReviewHint: 'wiki 巡检发现问题时自动派发一次评审会话；候选仍需人工批准。',
   promotionLabel: '记忆晋升入列',
@@ -46,9 +48,10 @@ export const zh: Record<CuratorLocaleKey, string> = {
 /** English copy. */
 export const en: Record<CuratorLocaleKey, string> = {
   nav: 'Knowledge curator',
-  intro: 'When the daily passes run and what they may do on their own. Changes apply on the next schedule tick without a restart.',
+  intro: 'The daily passes are on by default. Switches and the hour here apply on the next schedule tick without a restart.',
+  enabledLabel: 'Enable the daily passes',
+  enabledHint: 'Turning this off deletes both curator rows and creates none.',
   hourLabel: 'Run hour',
-  hourOff: 'Leave empty to turn the daily passes off',
   autoReviewLabel: 'Dispatch lint reviews automatically',
   autoReviewHint: 'A wiki pass that finds problems dispatches one review session; candidates still wait for approval.',
   promotionLabel: 'Promote memory claims',
