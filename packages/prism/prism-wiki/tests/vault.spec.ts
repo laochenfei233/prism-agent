@@ -474,6 +474,24 @@ describe('the lint report', () => {
     expect(report.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
   })
 
+  it('skips staleness when today or a page date is unreadable', () => {
+    const badToday = lintVault(
+      [parsed('concepts/old.md', 'Body.', { updated: '2020-01-01' })],
+      [],
+      [],
+      { staleDays: 30, today: 'not a date' },
+    )
+    expect(badToday.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+
+    const badUpdated = lintVault(
+      [parsed('concepts/broken.md', 'Body.', { updated: 'whenever' })],
+      [],
+      [],
+      { staleDays: 30, today: '2026-12-05' },
+    )
+    expect(badUpdated.findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+  })
+
   it('counts what it examined', () => {
     const report = lintVault([parsed('concepts/a.md', 'Body.')], [source('one.md'), source('two.md')])
 

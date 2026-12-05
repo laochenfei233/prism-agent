@@ -441,6 +441,34 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     expect(await ctx.wikiVault.candidates()).toEqual([])
   })
 
+  it('captures normally when a Prism-core stand-in lacks the curatorSessions reader', async () => {
+    const { ctx } = await bootWiki({ candidateMinChars: 80 })
+    await ctx.wikiVault.ready()
+    const worker = createAgent('service-capture-hollow-core')
+    ctx.provide('prismCore', { id: 'hollow' })
+
+    worker.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'How should we structure the knowledge router?' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    worker.session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Use a deterministic four-signal router combining routes.yml rules, frontmatter metadata, FTS5, and 1-hop wikilinks.' }],
+        source: { kind: 'model', provider: 'mock', model: 'mock' },
+      }),
+    }, { surfaceOp: 'append' })
+
+    await agentEvents(ctx, worker).serial('agent/turn-stopping', {
+      turn: 1,
+      signal: new AbortController().signal,
+    })
+    expect(await ctx.wikiVault.candidates()).toHaveLength(1)
+  })
+
   it('files candidates with the caller-supplied origin and defaults the manual origin when omitted', async () => {
     const { ctx } = await bootWiki()
 

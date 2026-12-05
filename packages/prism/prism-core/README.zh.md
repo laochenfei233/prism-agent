@@ -13,16 +13,16 @@ Prism core 是 Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报�
 
 ## 目录
 
-- [配置](#配置)
-- [`/prism` 命令](#prism-命令)
-- [安装](#安装)
-- [模型体验](#模型体验)
-- [已知限制与延期工作](#已知限制与延期工作)
-- [开发备注](#开发备注)
+- [配置](#configuration)
+- [`/prism` 命令](#the-prism-command)
+- [安装](#installation)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
-<a id="配置"></a>
+<a id="configuration"></a>
 ## 配置
 
 | 字段 | 默认 | 含义 |
@@ -33,17 +33,17 @@ Prism core 是 Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报�
 
 所有字段均为 volatile：修改后无需重启即重新武装调度。
 
-<a id="prism-命令"></a>
+<a id="the-prism-command"></a>
 ## `/prism` 命令
 
 `/prism` 为每个已知家族成员打印一行，含在场状态与角色，并附 Curator 状态。它是人主动运行的巡检：不占工具 schema，模型无法调用。
 
-<a id="安装"></a>
+<a id="installation"></a>
 ## 安装
 
 随货的 web 组合通过 web-app bundle 挂载 `@prism/prism-core`：服务一行、`./commands` 入口一行，客户端面挂在服务行的 `dsh.client` 声明上。源码运行经同样的行解析工作区包。
 
-<a id="模型体验"></a>
+<a id="model-experience"></a>
 ## 模型体验
 
 间接地，经本包供给的保留 Curator 会话：Host 半为兄弟卫生 pass 排期，并把每次投递的报告作为一帧通知追加；它自身不发出任何模型请求。
@@ -52,12 +52,14 @@ Prism core 是 Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报�
 
 这些帧只存在于专用 Curator 会话；普通会话绝不携带。关于设置节与品牌面是浏览器呈现，不增加模型输入。
 
+<a id="known-limitations-and-deferred-work"></a>
+
 ## 已知限制与延期工作
 
 - 家族在场状态通过 Host 服务名探测，暴露不了服务的成员（privacy、progress、guardrails、session-autoarchive 包）不会列出。
 - Curator pass 与客户端面按 [prism-core](../../../docs/compose/specs/prism-core.zh.md) 交付；本 README 随各界面落地逐步更新。
 
-<a id="开发备注"></a>
+<a id="dev-note"></a>
 ### 开发备注
 
 - 本包经 web-app bundle 行发布：关于节、品牌面与 Curator 调度在源码运行与已安装组合里走同一条加载路径——没有外置镜像，也没有 profile 复制步骤。

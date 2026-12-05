@@ -9,6 +9,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
+import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { describe, expect, it, vi } from 'vitest'
 import PrismCore from '../src/index.ts'
 import * as CoreCommands from '../src/commands.ts'
@@ -297,7 +298,13 @@ describe('the delivery trigger', () => {
     expect(report.text).toContain('records with dangling derivation parents: 1')
     expect(report.text).toContain('- promoted to wiki candidates: not run (wikiPromotion is off)')
     const message = createUserMessage({
-      content: [{ type: 'text', text: 'plain' }, { type: 'image', id: 'img-1' }],
+      content: [
+        { type: 'text', text: 'plain' },
+        {
+          type: 'image',
+          attachment: { attachmentId: AttachmentId('att-1'), mediaType: 'image/png', bytes: 4, width: 2, height: 2 },
+        },
+      ],
       source: { kind: 'user' },
     })
     expect(messageText(message)).toBe('plain')
@@ -511,6 +518,7 @@ describe('structural-view guards and report arms', () => {
         ...six,
         { title: 'settled', createdAt: '2026-11-01T00:00:00.000Z', status: 'rejected' },
       ]),
+      addCandidate: wiki.addCandidate.bind(wiki),
       dispatchReview: wiki.dispatchReview.bind(wiki),
     }, false)
     expect((report.text.match(/- candidate \d/g) ?? []).length).toBe(5)

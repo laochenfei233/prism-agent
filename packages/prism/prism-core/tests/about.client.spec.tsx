@@ -331,13 +331,15 @@ describe('the About section with a carrier', () => {
       currentVersion: '1',
       source: { host: 'backup.example.com', repo: 'laochenfei233/prism-agent', releaseUrl: 'https://github.com/laochenfei233/prism-agent/releases' },
     })
+    const seedSources = carrier.sources.current
+    if (seedSources === undefined) throw new Error('the carrier lost its source list')
     carrier.sources.current = {
       endpoints: [
         'https://backup.example.com/latest.json',
         'https://mirror.example.com/latest.json',
         'https://github.com/laochenfei233/prism-agent/releases/latest/download/latest.json',
       ],
-      defaultEndpoints: carrier.sources.current.defaultEndpoints,
+      defaultEndpoints: seedSources.defaultEndpoints,
     }
     renderSection()
     await screen.findAllByText(en.sourcesCustomHint)
@@ -347,7 +349,9 @@ describe('the About section with a carrier', () => {
     fireEvent.click(add)
     expect(carrier.persisted).toEqual([])
     const removes = await screen.findAllByRole('button', { name: en.sourcesRemove })
-    fireEvent.click(removes[0])
+    const firstRemove = removes[0]
+    if (firstRemove === undefined) throw new Error('no remove button rendered')
+    fireEvent.click(firstRemove)
     await vi.waitFor(() => { expect(carrier.persisted).toHaveLength(1) })
     expect(carrier.persisted[0]?.filter(endpoint => endpoint.includes('backup.example.com'))).toHaveLength(0)
     expect(carrier.persisted[0]?.filter(endpoint => endpoint.includes('mirror.example.com'))).toHaveLength(1)

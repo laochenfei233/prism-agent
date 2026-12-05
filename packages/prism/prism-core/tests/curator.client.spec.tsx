@@ -6,8 +6,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { CuratorResponse, CuratorSettingsValue } from '../src/web-contract.ts'
+import { cleanup, fireEvent, render, screen, waitFor, type RenderResult } from '@testing-library/react'
+import type { CuratorSettingsValue } from '../src/web-contract.ts'
 import { createCuratorApi, type CuratorApi } from '../src/client/curator/api.ts'
 import { CuratorSection, type CuratorSectionProps } from '../src/client/curator/CuratorSection.tsx'
 import { en, type CuratorLocaleKey } from '../src/client/curator/locales.ts'
@@ -23,9 +23,16 @@ function translate(key: CuratorLocaleKey, params?: Record<string, string | numbe
 }
 
 /** Render the section with the seat's translator and nothing else bound. */
-function renderSection(): void {
+function renderSection(): RenderResult {
   const props = { t: translate } as CuratorSectionProps
-  render(<CuratorSection {...props} />)
+  return render(<CuratorSection {...props} />)
+}
+
+/** The section's save button, queried through the rendered container. */
+function saveButtonOf(rendered: RenderResult): HTMLButtonElement {
+  const button = rendered.container.querySelector<HTMLButtonElement>('button[data-variant="primary"]')
+  if (button === null) throw new Error('the section rendered no save button')
+  return button
 }
 
 /** One settings read the stub fetch answers with. */
@@ -40,14 +47,14 @@ function settingsValue(overrides: Partial<CuratorSettingsValue> = {}): CuratorSe
   }
 }
 
-/** Serialize one OK envelope. */
-function okEnvelope(value: CuratorSettingsValue): string {
-  return JSON.stringify({ ok: true, value } satisfies CuratorResponse<CuratorSettingsValue>)
+/** Serialize one OK envelope; the payload is loose JSON, not the settings type. */
+function okEnvelope(value: unknown): string {
+  return JSON.stringify({ ok: true, value })
 }
 
 /** Serialize one refusal envelope. */
 function errorEnvelope(code: string, message: string): string {
-  return JSON.stringify({ ok: false, error: { code, message } } satisfies CuratorResponse<CuratorSettingsValue>)
+  return JSON.stringify({ ok: false, error: { code, message } })
 }
 
 /** The URL one fetch stub call addressed. */
@@ -106,8 +113,8 @@ describe('the Curator section', () => {
     expect(hour).toBeDefined()
     expect(screen.getByText(translate('rowsTitle'))).toBeDefined()
     expect(screen.getByText('Prism memory curator')).toBeDefined()
-    expect(screen.getByRole('checkbox', { name: /Dispatch lint reviews automatically/ }).checked).toBe(false)
-    expect(screen.getByRole('checkbox', { name: /Promote memory claims/ }).checked).toBe(false)
+    expect(screen.getByRole('checkbox', { name: /Dispatch lint reviews automatically/, checked: false })).toBeDefined()
+    expect(screen.getByRole('checkbox', { name: /Promote memory claims/, checked: false })).toBeDefined()
   })
 
   it('degrades to one actionable line on a load failure', async () => {
@@ -120,20 +127,20 @@ describe('the Curator section', () => {
 
   it('keeps the save disabled until a field changes', async () => {
     const stub = stubFetch(settingsValue())
-    renderSection()
+    const rendered = renderSection()
 
     await screen.findByDisplayValue('5')
-    expect(screen.getByText(translate('save')).disabled).toBe(true)
+    expect(saveButtonOf(rendered).disabled).toBe(true)
     expect(calledEndpoint(stub, 'settings-apply')).toBe(false)
 
     fireEvent.change(screen.getByDisplayValue('5'), { target: { value: '7' } })
-    expect(screen.getByText(translate('save')).disabled).toBe(false)
+    expect(saveButtonOf(rendered).disabled).toBe(false)
     expect(screen.getByText(translate('dirty'))).toBeDefined()
   })
 
   it('saves an hour change and the switches, then shows the saved notice', async () => {
     const stub = stubFetch(settingsValue(), settingsValue({ hour: 7, wikiAutoReview: true, wikiPromotion: true, revision: 4 }))
-    renderSection()
+    const rendered = renderSection()
 
     await screen.findByDisplayValue('5')
     fireEvent.change(screen.getByDisplayValue('5'), { target: { value: '7' } })
@@ -148,7 +155,7 @@ describe('the Curator section', () => {
       wikiPromotion: true,
       expectedRevision: 3,
     })
-    expect(screen.getByText(translate('save')).disabled).toBe(true)
+    expect(saveButtonOf(rendered).disabled).toBe(true)
   })
 
   it('clears the hour to null when the field is emptied', async () => {
@@ -202,7 +209,7 @@ describe('the Curator section', () => {
     fireEvent.click(screen.getByText(translate('save')))
 
     await waitNotice(translate('applyFailed', { reason: 'storage sealed' }))
-    expect(screen.getByDisplayValue('7').value).toBe('7')
+    expect(screen.getByDisplayValue('7')).toBeDefined()
   })
 })
 

@@ -1,6 +1,6 @@
 ---
 feature: prism-core
-status: in-progress
+status: delivered
 updated: 2026-12-05
 branch: feat/prism-core
 worktree: .worktrees/prism-core
@@ -13,7 +13,7 @@ English | [中文](prism-core.zh.md)
 
 ## Report
 
-**Amendment (2026-12-05, in progress)** — the five capabilities previously excluded (Flag tool, hard write gates, wiki freshness TTL, memory→wiki promotion, curator settings page) moved into scope as S2.10–S2.14 with tasks T9–T13; the delivered T1–T8 state below stands.
+**Amendment (2026-12-05, delivered)** — the five capabilities previously excluded (Flag tool, hard write gates, wiki freshness TTL, memory→wiki promotion, curator settings page) landed as S2.10–S2.14 with tasks T9–T13. The `wiki_flag` tool files `flag`-origin candidates and the wider origin union stays store-compatible; the shared `containsTransientProgress` helper from `@prism/prism-core/admission` gates `memory_remember` (`progressAdmission`, default `reject`) and `wiki_write` (`progressWriteGate`, default on), and the memory distiller's convention rule now builds its exclusion from the same helper; `freshnessDays` feeds `lintVault` options so aged current pages report `stale-page`; `wikiPromotion` files each promoted claim as one wiki candidate with the count in the frame; and a third bundle row (`prism-core-web`) serves `/api/prism-core` reads and applies over `ctx.settings.update`, the sanctioned volatile write channel, with a client `curator` settings section. prism-core and prism-wiki `src` report 100% per-file coverage again (145 and 347 tests), the memory suite is 243/243, and typecheck/lint are clean; the typecheck aggregates stay red only on the twelve pre-existing `prism-wiki` test errors verified identical on the master checkout.
 
 **What was built** — `@prism/prism-core` at `packages/prism/prism-core`: the Prism family's Host-side core package. The `ctx.prismCore` service reports which family members are loaded (`family()`), owns the curator scheduling that runs the memory and wiki hygiene passes once a day on the host schedule service (`curatorHour`, volatile, unset = off; `wikiCuratorAutoReview`), and reserves one curator session per present sibling whose delivered task triggers exactly one pass and one report frame with counts and denominators. The `/prism` operator command prints the family table, the curator state, and each owned row's schedule state. The client face carries the About settings section (absorbed from the retired `plugins/prism-about`) and the official brand surfaces (absorbed from the deleted `packages/client/ui-brand-official`), both loading through the web-app bundle rows so source runs and installed compositions behave identically. Row ensures serialize behind one in-flight promise and repair same-title duplicates, so no untracked curator session can bypass the exclusions; `prism-memory` skips its turn-end distill and recall tail for curator sessions, `prism-wiki` skips candidate capture, and the memory distiller rejects transient progress wording on the convention rule. The new `prism-core` message source is acknowledged in `docs/persistence-changes/2026-12-05-prism-core-message-source.md` (same-version).
 
@@ -130,12 +130,12 @@ A third web-app bundle row (`prism-core-web`, `@prism/prism-core/web`) registers
 - [x] T6: Brand absorption — move client code and assets, re-point bundle/liveshare/test-support, update A2 divergence row, regenerate catalogs (covers: S2.8)
 - [x] T7: Docs — prism-core README pair, prism group README pair, memory README correction (the broken schedule advice), patch comments, pairing records (covers: S2.1, S2.2)
 - [x] T8: Verification and review pass (covers: S4)
-- [ ] T9: `wiki_flag` tool — `'flag'` source kind in types/zod/client maps, tool with tests (covers: S2.10)
-- [ ] T10: Hard write gates — shared `containsTransientProgress` in prism-core, `progressAdmission` on `memory_remember`, `progressWriteGate` on `wiki_write`, with tests (covers: S2.11)
-- [ ] T11: Wiki freshness TTL — `'stale-page'` lint kind, `lintVault` options, `freshnessDays` config, client maps, with tests (covers: S2.12)
-- [ ] T12: Memory→wiki promotion — `wikiPromotion` config, candidate filing in the memory pass, view/frame count, with tests (covers: S2.13)
-- [ ] T13: Curator settings page — `/api/prism-core` routes over `settings.update`, `prism-core-web` bundle row, client `curator` section, with tests (covers: S2.14)
-- [ ] T14: Verification and review pass for the amendment (covers: S4)
+- [x] T9: `wiki_flag` tool — `'flag'` source kind in types/zod/client maps, tool with tests (covers: S2.10)
+- [x] T10: Hard write gates — shared `containsTransientProgress` in prism-core, `progressAdmission` on `memory_remember`, `progressWriteGate` on `wiki_write`, with tests (covers: S2.11)
+- [x] T11: Wiki freshness TTL — `'stale-page'` lint kind, `lintVault` options, `freshnessDays` config, client maps, with tests (covers: S2.12)
+- [x] T12: Memory→wiki promotion — `wikiPromotion` config, candidate filing in the memory pass, view/frame count, with tests (covers: S2.13)
+- [x] T13: Curator settings page — `/api/prism-core` routes over `settings.update`, `prism-core-web` bundle row, client `curator` section, with tests (covers: S2.14)
+- [x] T14: Verification and review pass for the amendment (covers: S4)
 
 ## [S4] Acceptance
 

@@ -1,6 +1,6 @@
 ---
 feature: prism-core
-status: in-progress
+status: delivered
 updated: 2026-12-05
 branch: feat/prism-core
 worktree: .worktrees/prism-core
@@ -13,9 +13,16 @@ commits: 基线 44cc706959；区间在交付时记录
 
 ## Report
 
-**修订（2026-12-05，进行中）**——先前排除的五项能力（Flag 工具、硬写闸、wiki 新鲜度 TTL、memory→wiki 晋升、Curator 设置页）移入范围，新增 S2.10–S2.14 与任务 T9–T13；下方已交付的 T1–T8 状态保持有效。
+**修订（2026-12-05，已交付）**——先前排除的五项能力（Flag 工具、硬写闸、wiki 新鲜度 TTL、memory→wiki 晋升、Curator 设置页）以 S2.10–S2.14 与任务 T9–T13 落地。`wiki_flag` 工具入列 `flag` 来源候选，拓宽后的来源联合与既有候选存储保持兼容；共享助手 `containsTransientProgress`（`@prism/prism-core/admission`）把守 `memory_remember`（`progressAdmission`，默认 `reject`）与 `wiki_write`（`progressWriteGate`，默认开），memory 蒸馏器的约定规则改由同一助手构造排除式；`freshnessDays` 经 `lintVault` options 让超龄 current 页报 `stale-page`；`wikiPromotion` 把每条晋升主张入列 wiki 候选并在帧内计数；第三条 bundle 行（`prism-core-web`）经 `ctx.settings.update` 提供 `/api/prism-core` 的读取与落地——这是受认可的 volatile 写通道——客户端增加 `curator` 设置节。prism-core 与 prism-wiki 的 `src` 重新达到逐文件 100% 覆盖（145 与 347 个测试），memory 套件 243/243，typecheck 与 lint 清零；typecheck 聚合仅剩十二条既有 `prism-wiki` 测试类型错误，与 master 检出逐一相同。
 
 **已交付**——`@prism/prism-core`（`packages/prism/prism-core`）：Prism 家族的 Host 侧核心包。`ctx.prismCore` 服务汇报家族成员的加载状态（`family()`），持有在宿主 schedule 服务上按日运行的 memory/wiki 卫生 pass 的 Curator 调度（`curatorHour`，volatile，未设置即关闭；`wikiCuratorAutoReview`），并为每个在场的兄弟保留一个 Curator 会话，其投递恰好触发一次 pass 和一帧带计数与分母的报告。`/prism` 操作员命令打印家族表、Curator 状态与每条自有行的调度状态。客户端面承载「关于」设置节（自退役的 `plugins/prism-about` 并入）与官方品牌面（自删除的 `packages/client/ui-brand-official` 并入），均经 web-app bundle 行加载，源码运行与已安装组合行为一致。行确保在一个 in-flight promise 后串行并修复同标题重复行，任何未跟踪的 Curator 会话都无法绕过豁免；`prism-memory` 对 Curator 会话跳过轮末蒸馏与召回尾部，`prism-wiki` 跳过候选捕获，memory 蒸馏器在约定规则上拒绝瞬态进度措辞。新的 `prism-core` 消息来源已按 `docs/persistence-changes/2026-12-05-prism-core-message-source.md` 确认（同版本）。
+
+**过程记录**——
+- 加载路径两次折转：计划从 web-app bundle 行开始，照 wiki 先例改走 `plugins/` profile-bundle 镜像，又因品牌并入使两条路径相撞（桌面 profile-bundle 行会与 web 组合的品牌行重复）折回。最终形态——经 web-app bundle 挂载的普通工作区包——正是让并入安全的前提，记入 S2.1。
+- 计划假设新的插件消息来源不需要持久化确认；`verify-persistence-changes` 证明并非如此，过渡按同版本记录并写明两个读方向的兼容。
+- cordis 目录的手投影节存在，是因为 `gen-cordis-catalog` 败在十三条既有 `ctx.wikiVault` 类型链接违规上，与 master 完全相同；模块图文档因同一原因保持陈旧。
+- schedule 行特意在启动后 3 秒的定时器上重读：bundle 层先于 profile 的本地插件行组合，兄弟服务可能晚于本插件 init 到场。
+- oxlint 的严格 `packages/*/*/` 覆盖同样作用于迁移代码：并入的 About/品牌文件需要约 70 处机械合规修复（箭头括号、成员分隔、unbound 方法），外置原包从未面对过这些规则。
 
 ## [S1] 问题
 
@@ -121,12 +128,12 @@ prism-core 的 Host 配置增加 volatile 开关 `wikiPromotion`（默认 `false
 - [ ] T6: 品牌并入——迁移客户端代码与资产、重指 bundle/liveshare/test-support、更新 A2 分歧行、再生成目录（covers: S2.8）
 - [ ] T7: 文档——prism-core README 双语、prism 组 README 双语、memory README 更正（失效的 schedule 建议）、patch 注释、pairing 记录（covers: S2.1, S2.2）
 - [ ] T8: 验证与评审（covers: S4）
-- [ ] T9: `wiki_flag` 工具——types/zod/客户端映射加 `'flag'` 来源、工具与测试（covers: S2.10）
-- [ ] T10: 硬写闸——prism-core 共享 `containsTransientProgress`、`memory_remember` 的 `progressAdmission`、`wiki_write` 的 `progressWriteGate`，与测试（covers: S2.11）
-- [ ] T11: wiki 新鲜度 TTL——`'stale-page'` lint 种类、`lintVault` options、`freshnessDays` 配置、客户端映射，与测试（covers: S2.12）
-- [ ] T12: memory→wiki 晋升——`wikiPromotion` 配置、memory pass 内候选入列、视图/帧计数，与测试（covers: S2.13）
-- [ ] T13: Curator 设置页——经 `settings.update` 的 `/api/prism-core` 路由、`prism-core-web` bundle 行、客户端 `curator` 节，与测试（covers: S2.14）
-- [ ] T14: 修订的验证与评审（covers: S4）
+- [x] T9: `wiki_flag` 工具——types/zod/客户端映射加 `'flag'` 来源、工具与测试（covers: S2.10）
+- [x] T10: 硬写闸——prism-core 共享 `containsTransientProgress`、`memory_remember` 的 `progressAdmission`、`wiki_write` 的 `progressWriteGate`，与测试（covers: S2.11）
+- [x] T11: wiki 新鲜度 TTL——`'stale-page'` lint 种类、`lintVault` options、`freshnessDays` 配置、客户端映射，与测试（covers: S2.12）
+- [x] T12: memory→wiki 晋升——`wikiPromotion` 配置、memory pass 内候选入列、视图/帧计数，与测试（covers: S2.13）
+- [x] T13: Curator 设置页——经 `settings.update` 的 `/api/prism-core` 路由、`prism-core-web` bundle 行、客户端 `curator` 节，与测试（covers: S2.14）
+- [x] T14: 修订的验证与评审（covers: S4）
 
 ## [S4] 验收
 

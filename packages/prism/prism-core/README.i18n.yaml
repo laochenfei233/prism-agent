@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/prism/prism-core/README.md
 /:
-  en: f76e8fd05cde62b9
-  zh: a2c47bfd0e6d4b08
+  en: 7c42e9aee6d60830
+  zh: d71cbc55b697a00b
 /prism-prism-core:
   en: 2b3603cebb892676
   zh: 287996090079b36f
@@ -13,25 +13,25 @@
   zh: 3e313d8707f3bf24
 /prism-prism-core/table-of-contents:
   en: cb3e64e17b738a2a
-  zh: 1047057967fe60f8
+  zh: 2bab812506ef4650
 /prism-prism-core/configuration:
-  en: 978e9d7058b5dccf
-  zh: 5c22ad5c5b9610eb
+  en: 81bc854c2f2e238e
+  zh: d81eb72c16d0df18
 /prism-prism-core/the-prism-command:
   en: 4a58f21390152f38
-  zh: 7dc9b40b4e16b328
+  zh: 00e4200ac3d9c637
 /prism-prism-core/installation:
   en: 6303c317abaf2b7c
-  zh: f4c96b02e9f34634
+  zh: d99e5c78418fcf3d
 /prism-prism-core/model-experience:
   en: 3971a53a8453890c
   zh: aa0cb2602ff58006
 /prism-prism-core/model-experience/kv-cache-effect:
   en: 0628304221bf95bd
-  zh: d0887f644ed396f6
+  zh: 6e2622f3f939406a
 /prism-prism-core/known-limitations-and-deferred-work:
   en: 7e0739cb5988f41b
-  zh: 1c79796f4b447e72
+  zh: 3bfbe5c7706d29af
 /prism-prism-core/known-limitations-and-deferred-work/dev-note:
   en: f46218581f943274
   zh: 3ed3eb31fbbe5e10

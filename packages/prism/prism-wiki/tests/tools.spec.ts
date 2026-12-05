@@ -325,6 +325,40 @@ describe('flagging knowledge gaps', () => {
     expect(candidates[0]?.sourceRef).toBeNull()
   })
 
+  it('keeps no referent when about ends in .md but is not a page path', async () => {
+    const { ctx } = await boot()
+    const agent = createAgent('tools-flag-invalid-path')
+
+    const flagged = await callTool(ctx, 'wiki_flag', {
+      about: '../escape.md',
+      note: 'A path shape the vault would never brand.',
+    }, agent)
+
+    expect(flagged.isError).toBe(false)
+    expect(valueJson(flagged)).not.toContain('resolvedPage')
+
+    const candidates = await ctx.wikiVault.candidates()
+    expect(candidates[0]?.sourceRef).toBeNull()
+  })
+
+  it('propagates an unclassified candidate failure as a tool error', async () => {
+    const { ctx, root } = await boot()
+    const agent = createAgent('tools-flag-sealed')
+    await callTool(ctx, 'wiki_write', {
+      path: 'concepts/anchor.md', title: 'Anchor', type: 'concept', body: 'Seeds the vault.',
+    }, agent)
+    // A directory where the queue's file belongs makes the store fail with a
+    // raw filesystem error no wiki tool classifies.
+    await mkdir(join(root, '.wiki', 'candidates.json'), { recursive: true })
+
+    const refused = await callTool(ctx, 'wiki_flag', {
+      about: 'runbook',
+      note: 'The queue is unreachable.',
+    }, agent)
+
+    expect(refused.isError).toBe(true)
+  })
+
   it('reports a store refusal as a tool failure', async () => {
     const { ctx } = await boot()
     const agent = createAgent('tools-flag-invalid')

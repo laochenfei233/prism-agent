@@ -349,12 +349,7 @@ async function pageExists(vault: WikiVaultService, path: WikiPagePath): Promise<
  */
 async function resolveFlagRef(vault: WikiVaultService, about: string): Promise<WikiPagePath | null> {
   if (!about.endsWith('.md')) return null
-  let path: WikiPagePath
-  try {
-    path = brandPagePath(about)
-  } catch {
-    return null
-  }
+  const path = brandPagePath(about)
   return await pageExists(vault, path) ? path : null
 }
 
