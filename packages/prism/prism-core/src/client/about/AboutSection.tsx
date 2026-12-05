@@ -9,6 +9,7 @@
  * facts rather than pretending to know them.
  */
 import { useEffect, useState } from 'react'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   customEndpointsOf,
   deriveButtonState,
@@ -24,18 +25,16 @@ import {
   type SourceMode,
   type UpdateFailureKind,
 } from './about-bridge.ts'
+import { NS, type AboutLocaleKey } from './locales.ts'
 import { ABOUT_CSS } from './styles.ts'
 
-/** Props bound by the settings renderer. */
-export interface AboutSectionProps {
-  /** Closes the settings modal; the renderer binds it for every section. */
-  close: () => void
-  /** Translator bound to this plugin's namespace. */
-  t: (key: string, params?: Record<string, string | number>) => string
-}
+/** Props bound by the settings renderer: the section runtime and this namespace's translator. */
+export type AboutSectionProps =
+  PropsRuntime<'settings.section'>
+  & PropsLocale<typeof NS>
 
 /** Dictionary key of a classified failure's copy. */
-const FAILURE_KEYS: Readonly<Record<UpdateFailureKind, string>> = {
+const FAILURE_KEYS: Readonly<Record<UpdateFailureKind, AboutLocaleKey>> = {
   check: 'failureCheck',
   'check-network': 'failureCheckNetwork',
   download: 'failureDownload',

@@ -1,10 +1,10 @@
 /** Product copy for the About settings section. */
 
-/** Dictionary namespace owned by this plugin. */
+/** Dictionary namespace owned by the About section. */
 export const NS = 'settings.about'
 
-/** Chinese dictionary; the key set is this plugin's copy contract. */
-export const zh: Record<string, string> = {
+/** Chinese dictionary; the key set is this section's copy contract. */
+export const zh = {
   nav: '关于',
   appName: 'Prism Agent',
   tagline: '桌面内的 Agent 工作台',
@@ -46,10 +46,13 @@ export const zh: Record<string, string> = {
   failureInstall: '安装更新失败，请重试。',
   failureInstallNetwork: '下载安装包时网络中断，请重试。',
   failureStop: '无法停止本地服务，请重启应用后重试。',
-}
+} satisfies Record<string, string>
+
+/** Dictionary key of the About copy. */
+export type AboutLocaleKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
-export const en: Record<string, string> = {
+export const en: Record<AboutLocaleKey, string> = {
   nav: 'About',
   appName: 'Prism Agent',
   tagline: 'An agent workbench on your desktop',

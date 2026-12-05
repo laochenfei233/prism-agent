@@ -11,7 +11,7 @@ import {
   readCarrier,
   withPrimary,
   type DesktopUpdateCarrier,
-} from '../src/client/about-bridge.ts'
+} from '../src/client/about/about-bridge.ts'
 
 /** Installs one carrier-shaped stub on the global for a test. */
 function stubCarrier(value: unknown): void {

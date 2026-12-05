@@ -1,6 +1,6 @@
 /** Copy-parity guards for the About section's dictionaries. */
 import { describe, expect, it } from 'vitest'
-import { en, NS, zh } from '../src/client/locales.ts'
+import { en, NS, zh } from '../src/client/about/locales.ts'
 
 describe('settings.about dictionaries', () => {
   it('exposes one namespace and complete key parity', () => {
