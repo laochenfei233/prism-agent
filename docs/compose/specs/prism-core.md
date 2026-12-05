@@ -26,7 +26,7 @@ Two problems, one shared root: the Prism family has no core package to own cross
 
 ### S2.1 Package and faces
 
-New workspace package `@prism/prism-core` at `packages/prism/prism-core`, following the `prism-wiki` package shape: `dsh.bundle.patch` pointing at its own `cordis.patch.yml`, a `dsh.client` web face, exports for `.`, `./client`, `./commands`, `./cordis.patch.yml`, `./src/*`, `./package.json`, and `@deepseek-ai/cordis` as `workspace:~` peer. The web-app bundle gains the rows (with a `PRISM-DIVERGENCE` marker) and the `workspace:~` dependency, placed after the `prism-memory` and `prism-wiki` rows so the sibling services are provided first.
+New workspace package `@prism/prism-core` at `packages/prism/prism-core`, following the `prism-wiki` package shape: `dsh.bundle.patch` pointing at its own `cordis.patch.yml`, a `dsh.client` web face, exports for `.`, `./client`, `./commands`, `./cordis.patch.yml`, `./src/*`, `./package.json`, and `@deepseek-ai/cordis` as `workspace:~` peer. Loading follows the `prism-wiki` path, not a bundle row: the shipped `plugins/prism-core` mirror (tracked manifest, patch, and README trio; `lib/` built at release) is copied into the profile by the desktop shell's local-bundle step, so no web-app or base patch row is added. Cross-plugin calls stay structural: the schedule and wiki services keep their real workspace types (`@deepseek-ai/dsh-schedule`, `@prism/prism-wiki` as type-only devDependencies), while the memory service is a structural facade declared in this package because `plugins/prism-memory` lives outside the workspace type graph.
 
 The Host half provides `PrismCoreService` as `ctx.prismCore`, registers the `/prism` operator command through `./commands`, and declares a new message source kind `prism-core` (merge-extensible `MessageSourceMap` member, `form: 'notice'` reused from `ContextFormed`). Plugin-declared source kinds are not kernel persistence unions; no `SESSION_FORMAT_VERSION` bump and no persistence acknowledgement are expected — `verify-persistence-changes` must confirm that.
 
@@ -81,12 +81,12 @@ The memory suite grows the distill-gate and exclusion cases in its existing spec
 
 ## [S3] Scope
 
-- In scope: the prism-core package (Host service, `/prism` command, client face), curator scheduling for memory and wiki through `dsh-schedule`, the delivery trigger and report frames, curator-session exclusions in both plugins, the distill status gate, the About absorption with desktop-shell retirement, the brand absorption with A2 re-ownership, README/doc/catalog updates, the upgrade guide.
-- Out of scope: the Flag tool from the article, hard write gates on `memory_remember`/`wiki_write`, wiki page freshness/TTL, memory→wiki promotion, a settings-page toggle for the curator, silent-when-clean short-circuiting, changes to `prism-memory`'s own `ctx.interval` maintain pass, model-facing family tools or prompt sections, pinning an agent preset on curator sessions, headless/ACP curator support (the schedule service is web-composition-only), and the two plugins' own out-of-tree mirrors (prism-core is a workspace package and needs no `plugins/` mirror).
+- In scope: the prism-core package and its `plugins/` mirror (Host service, `/prism` command, client face), curator scheduling for memory and wiki through `dsh-schedule`, the delivery trigger and report frames, curator-session exclusions in both plugins, the distill status gate, the About absorption with desktop-shell retirement, the brand absorption with A2 re-ownership, README/doc/catalog updates, the upgrade guide.
+- Out of scope: the Flag tool from the article, hard write gates on `memory_remember`/`wiki_write`, wiki page freshness/TTL, memory→wiki promotion, a settings-page toggle for the curator, silent-when-clean short-circuiting, changes to `prism-memory`'s own `ctx.interval` maintain pass, model-facing family tools or prompt sections, pinning an agent preset on curator sessions, headless/ACP curator support (the schedule service only ships with the web composition, which desktop profiles compose), and bundle-row wiring (the desktop shell's local-bundle step picks the mirror up without one).
 
 ## Tasks
 
-- [ ] T1: Package skeleton and wiring — sources, tsconfig faces, aliases, references, web-app row and dependency, cordis.patch.yml, package policy check, README trio for the prism group, generated catalogs (covers: S2.1)
+- [ ] T1: Package skeleton and wiring — sources, tsconfig faces, aliases, references, the `plugins/prism-core` mirror manifest and patch, package policy check, README trio for the prism group, generated catalogs (covers: S2.1)
 - [ ] T2: Distill status gate in `prism-memory` with tests (covers: S2.5)
 - [ ] T3: Curator scheduling, delivery trigger, report frames, family service, `/prism` command, with the stub-schedule suite (covers: S2.2, S2.3, S2.6, S2.9)
 - [ ] T4: Curator-session exclusions in `prism-memory` and `prism-wiki` with tests (covers: S2.4)

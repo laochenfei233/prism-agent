@@ -172,6 +172,7 @@
     { "path": "./packages/client/ui-session-status/tsconfig.client.json" },
     { "path": "./packages/client/resources" },
     { "path": "./packages/api/workspace-files/tsconfig.client.json" },
+    { "path": "./packages/prism/prism-core/tsconfig.client.json" },
     { "path": "./packages/prism/prism-wiki/tsconfig.client.json" },
     { "path": "./packages/prism/prism-meeting/tsconfig.client.json" },
     { "path": "./packages/client/web" },

@@ -26,7 +26,7 @@ commits: 基线 44cc706959；区间在交付时记录
 
 ### S2.1 包与双面
 
-新建工作区包 `@prism/prism-core`，位于 `packages/prism/prism-core`，沿用 `prism-wiki` 的包形态：`dsh.bundle.patch` 指向自己的 `cordis.patch.yml`，一个 `dsh.client` web 面，导出 `.`, `./client`, `./commands`, `./cordis.patch.yml`, `./src/*`, `./package.json`，peer 依赖 `@deepseek-ai/cordis` 用 `workspace:~`。web-app bundle 增加对应行（带 `PRISM-DIVERGENCE` 标记）和 `workspace:~` 依赖行，位置排在 `prism-memory`、`prism-wiki` 行之后，让兄弟服务先提供。
+新建工作区包 `@prism/prism-core`，位于 `packages/prism/prism-core`，沿用 `prism-wiki` 的包形态：`dsh.bundle.patch` 指向自己的 `cordis.patch.yml`，一个 `dsh.client` web 面，导出 `.`, `./client`, `./commands`, `./cordis.patch.yml`, `./src/*`, `./package.json`，peer 依赖 `@deepseek-ai/cordis` 用 `workspace:~`。加载走 `prism-wiki` 的路径而不是 bundle 行：随货的 `plugins/prism-core` 镜像（跟踪清单、patch 与 README 三件套；`lib/` 在发布时构建）由桌面壳的本地 bundle 步骤复制进 profile，因此不添加 web-app 或 base 的 patch 行。跨插件调用保持结构化：schedule 与 wiki 服务沿用真实工作区类型（`@deepseek-ai/dsh-schedule`、`@prism/prism-wiki` 作为仅类型 devDependency），memory 服务则是本包内声明的结构化 facade，因为 `plugins/prism-memory` 在工作区类型图之外。
 
 Host 半提供 `PrismCoreService`（`ctx.prismCore`），通过 `./commands` 注册 `/prism` 操作员命令，并声明新的消息来源 `prism-core`（可合并扩展的 `MessageSourceMap` 成员，复用 `ContextFormed` 的 `form: 'notice'`）。插件声明的来源种类不是内核持久化联合；预期不需要 `SESSION_FORMAT_VERSION` 提升、也不需要持久化确认——由 `verify-persistence-changes` 证实。
 
@@ -81,12 +81,12 @@ memory 套件在现有规格里补蒸馏闸门与豁免用例；wiki 套件补�
 
 ## [S3] 范围
 
-- 纳入：prism-core 包（Host 服务、`/prism` 命令、客户端面）、经 `dsh-schedule` 的 memory/wiki Curator 调度、投递触发与报告帧、两插件的 Curator 会话豁免、蒸馏状态句闸门、About 并入与桌面壳退役、品牌并入与 A2 所有权变更、README/文档/目录更新、升级指南。
-- 排除：文章里的 Flag 工具、`memory_remember`/`wiki_write` 的硬写闸、wiki 页面新鲜度/TTL、memory→wiki 晋升、Curator 的设置页开关、干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、headless/ACP 的 Curator 支持（schedule 服务只随 web 组合发布）、以及两个插件自身的外置镜像（prism-core 是工作区包，不需要 `plugins/` 镜像）。
+- 纳入：prism-core 包及其 `plugins/` 镜像（Host 服务、`/prism` 命令、客户端面）、经 `dsh-schedule` 的 memory/wiki Curator 调度、投递触发与报告帧、两插件的 Curator 会话豁免、蒸馏状态句闸门、About 并入与桌面壳退役、品牌并入与 A2 所有权变更、README/文档/目录更新、升级指南。
+- 排除：文章里的 Flag 工具、`memory_remember`/`wiki_write` 的硬写闸、wiki 页面新鲜度/TTL、memory→wiki 晋升、Curator 的设置页开关、干净时的静默短路、`prism-memory` 自身 `ctx.interval` 维护 pass 的改动、面向模型的家族工具或提示词节、给 Curator 会话钉 agentPreset、headless/ACP 的 Curator 支持（schedule 服务只随 web 组合发布，桌面 profile 会组合它）、以及 bundle 行接线（桌面壳的本地 bundle 步骤无需行即可拾起镜像）。
 
 ## Tasks
 
-- [ ] T1: 包骨架与接线——源码、tsconfig 面、别名、引用、web-app 行与依赖、cordis.patch.yml、包策略检查、prism 组 README 双语、生成物目录（covers: S2.1）
+- [ ] T1: 包骨架与接线——源码、tsconfig 面、别名、引用、`plugins/prism-core` 镜像清单与 patch、包策略检查、prism 组 README 双语、生成物目录（covers: S2.1）
 - [ ] T2: `prism-memory` 蒸馏状态句闸门与测试（covers: S2.5）
 - [ ] T3: Curator 调度、投递触发、报告帧、家族服务、`/prism` 命令，及 stub-schedule 套件（covers: S2.2, S2.3, S2.6, S2.9）
 - [ ] T4: `prism-memory` 与 `prism-wiki` 的 Curator 会话豁免与测试（covers: S2.4）

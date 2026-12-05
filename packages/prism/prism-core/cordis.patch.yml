@@ -1,0 +1,18 @@
+# Prism core bundle patch. Two rows: the core service (family status and the
+# scheduled curator passes for memory and wiki) and the /prism operator
+# command registrant.
+#
+# The curator hour is unset by default, so scheduling stays off until a
+# deployment sets curatorHour here or from a later patch layer. One row per
+# sibling plugin is created on the host schedule service when the hour is set;
+# rows are owned by title and an operator's own edits are never rewritten.
+
+- insert:
+    - id: prism-core
+      name: '@prism/prism-core'
+      config:
+        wikiCuratorAutoReview: false
+
+    # The /prism family report: operator-only, costs no tool schema.
+    - id: command-prism-core
+      name: '@prism/prism-core/commands'

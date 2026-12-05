@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/prism/prism-core/README.md
+/:
+  en: f76e8fd05cde62b9
+  zh: a2c47bfd0e6d4b08
+/prism-prism-core:
+  en: 2b3603cebb892676
+  zh: 287996090079b36f
+/prism-prism-core/summary:
+  en: 19cff6f3e97f08f3
+  zh: 29c6d6a19396667b
+/prism-prism-core/table-of-contents:
+  en: cb3e64e17b738a2a
+  zh: 1047057967fe60f8
+/prism-prism-core/configuration:
+  en: 978e9d7058b5dccf
+  zh: 5c22ad5c5b9610eb
+/prism-prism-core/the-prism-command:
+  en: 4a58f21390152f38
+  zh: 7dc9b40b4e16b328
+/prism-prism-core/installation:
+  en: 47e1730f8cf3273a
+  zh: 16d6c69195f42053
+/prism-prism-core/model-experience:
+  en: 3fdd4dc9191f386c
+  zh: 0110ed3423c03a55
+/prism-prism-core/model-experience/curator-report-frames:
+  en: 9249b36e7ede8f53
+  zh: b8ec53e800b1b9b7
+/prism-prism-core/model-experience/curator-report-frames/what-the-model-sees:
+  en: 669e51fb6071670c
+  zh: 6325939345995f7c
+/prism-prism-core/model-experience/curator-report-frames/token-effect:
+  en: 09b70ca68118aa96
+  zh: 08ff0648d9cc6289
+/prism-prism-core/model-experience/curator-report-frames/kv-cache-effect:
+  en: 8aac542d71f78024
+  zh: d6b487266bcd13a9
+/prism-prism-core/known-limitations-and-deferred-work:
+  en: 34446a71e1663bb1
+  zh: f8852ff1d00331e8
+/prism-prism-core/known-limitations-and-deferred-work/dev-note:
+  en: 1e7d3f460497f18e
+  zh: c6032bb69488ea3d

@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## Summary
 
-prism 组拥有扩展 DeepSeek Harness 的产品包，但不占用上游 DSH 包命名空间。`@prism/prism-meeting` 在 Session 日志之外持久化会议记录，提供录音转写、配置化摘要和持久化问答，把受控操作暴露为显式模型工具；`@prism/prism-wiki` 维护一个由互链 Markdown 页面构成的持久知识库，模型负责读原始来源、写页面，而该包只承担机械性的工作。两者都通过 `./web` 与 `./client` 两个半侧向[Web 客户端](../../docs/subsystems/web-client.zh.md)贡献自己的页面。
+prism 组拥有扩展 DeepSeek Harness 的产品包，但不占用上游 DSH 包命名空间。`@prism/prism-core` 是家族的 Host 侧核心：汇报哪些家族成员已加载、为 memory 与 wiki 插件调度每日 Curator pass，并承载「关于」设置节与官方品牌客户端；`@prism/prism-meeting` 在 Session 日志之外持久化会议记录，提供录音转写、配置化摘要和持久化问答，把受控操作暴露为显式模型工具；`@prism/prism-wiki` 维护一个由互链 Markdown 页面构成的持久知识库，模型负责读原始来源、写页面，而该包只承担机械性的工作。两个页面包都通过 `./web` 与 `./client` 两个半侧向[Web 客户端](../../docs/subsystems/web-client.zh.md)贡献自己的页面。
 
 ## Table of Contents
 
@@ -25,6 +25,7 @@ prism 组拥有扩展 DeepSeek Harness 的产品包，但不占用上游 DSH 包
 |---|---|---|
 | [`prism-meeting/`](prism-meeting/README.zh.md) | 存储会议和回答，转写完整录音，执行配置化摘要和回答，通过 `./tools` 注册模型工具，并通过 `./web` 与 `./client` 提供会议页面 | `ctx.meetingMinutes`；贡献会议工具与 `meeting-minutes` 主面板 |
 | [`prism-wiki/`](prism-wiki/README.zh.md) | 维护知识库：页面与来源操作、生成的目录与日志、全文检索、通过 `./tools` 提供的模型工具、通过 `./commands` 提供的 `/wiki` 命令，以及通过 `./web` 与 `./client` 提供的知识库页面 | `ctx.wikiVault`；贡献知识库工具、`wiki` 命令与 `wiki-vault` 主面板 |
+| [`prism-core/`](prism-core/README.zh.md) | 家族的 Host 侧核心：带 `/prism` 命令的家族状态面、面向 memory 与 wiki 的定时 Curator pass，以及「关于」与品牌的客户端面 | `ctx.prismCore`；贡献 `prism` 命令与客户端「关于」、品牌面 |
 
 -----
 
