@@ -3,13 +3,13 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/prism-core.md
 /:
-  en: 94edf99d5ad416d8
+  en: 213182dce14e2924
   zh: e5bf9c88c29473bd
 /prism-core:
   en: 4c8e52418a836e78
   zh: 32b23e4ba259e6d5
 /prism-core/report:
-  en: a44e45fa5922ac21
+  en: cae1e8328b0eb6a7
   zh: 803af0e6236f6df3
 /prism-core/s1-problem:
   en: 41a77afd7c2ca13b
@@ -48,7 +48,7 @@
   en: a2f42c98d32aa2e9
   zh: 36ab380a19588a19
 /prism-core/tasks:
-  en: 391f1287ab6d5aea
+  en: 2e6557363e51043b
   zh: a2db1e31add58ae9
 /prism-core/s4-acceptance:
   en: 3d16b584390fe6d5

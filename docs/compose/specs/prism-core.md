@@ -1,10 +1,10 @@
 ---
 feature: prism-core
-status: in-progress
+status: delivered
 updated: 2026-12-05
 branch: feat/prism-core
 worktree: .worktrees/prism-core
-commits: base 44cc706959; range recorded at delivery
+commits: 44cc706959..442a4097b2
 ---
 
 # Prism core
@@ -13,7 +13,16 @@ English | [中文](prism-core.zh.md)
 
 ## Report
 
-In progress. The Curator scheduling, the family status surface, the About absorption, and the brand absorption are specified below; implementation has not started.
+**What was built** — `@prism/prism-core` at `packages/prism/prism-core`: the Prism family's Host-side core package. The `ctx.prismCore` service reports which family members are loaded (`family()`), owns the curator scheduling that runs the memory and wiki hygiene passes once a day on the host schedule service (`curatorHour`, volatile, unset = off; `wikiCuratorAutoReview`), and reserves one curator session per present sibling whose delivered task triggers exactly one pass and one report frame with counts and denominators. The `/prism` operator command prints the family table, the curator state, and each owned row's schedule state. The client face carries the About settings section (absorbed from the retired `plugins/prism-about`) and the official brand surfaces (absorbed from the deleted `packages/client/ui-brand-official`), both loading through the web-app bundle rows so source runs and installed compositions behave identically. Row ensures serialize behind one in-flight promise and repair same-title duplicates, so no untracked curator session can bypass the exclusions; `prism-memory` skips its turn-end distill and recall tail for curator sessions, `prism-wiki` skips candidate capture, and the memory distiller rejects transient progress wording on the convention rule. The new `prism-core` message source is acknowledged in `docs/persistence-changes/2026-12-05-prism-core-message-source.md` (same-version).
+
+**Verification** — `npx tsc -b packages/prism/prism-core/tsconfig.json` 0 errors; `npx oxlint packages/prism/prism-core` 0 errors (72 baseline violations fixed); vitest prism-core 102/102 with per-file 100% coverage; memory 239/239; wiki 329/329; `verify-persistence-changes --json` clean after the record; `cargo test setup` 13/13; duplication count identical to master (39, pre-existing); doc gates match the master baseline (only the pre-existing `pocket-bot-upgrade` bilingual gap and `prism-team` link divergence); build/test-support/lint failures verified identical on the master checkout (wiki test types, prism-team react resolution).
+
+**Journey log** —
+- The loading path pivoted twice: the plan began with web-app bundle rows, switched to a `plugins/` profile-bundle mirror following the wiki precedent, then pivoted back when the brand absorption made the two paths collide (a desktop profile-bundle row would duplicate the web-composition brand row). The final shape — a plain workspace package mounted by the web-app bundle — is what made the absorption safe and is recorded in S2.1.
+- The plan assumed a new plugin message source needed no persistence acknowledgement; `verify-persistence-changes` proved otherwise and the transition was recorded same-version with both reader directions documented.
+- The hand-projected cordis catalog section exists because `gen-cordis-catalog` fails on thirteen pre-existing `ctx.wikiVault` type-link violations that fail identically on master; the module-graph doc stays stale for the same reason.
+- Schedule rows deliberately reload on a 3-second post-boot timer: bundle layers compose before the profile's local plugin rows, so the sibling services can arrive after this plugin's init.
+- oxlint's strict `packages/*/*/` override applies to moved code too: the absorbed About/brand files needed ~70 mechanical conformance fixes (arrow braces, member delimiters, unbound methods) that the out-of-tree original never faced.
 
 ## [S1] Problem
 
@@ -86,14 +95,14 @@ The memory suite grows the distill-gate and exclusion cases in its existing spec
 
 ## Tasks
 
-- [ ] T1: Package skeleton and wiring — sources, tsconfig faces, aliases, references, the web-app rows and dependency, package policy check, README trio for the prism group, generated catalogs (covers: S2.1)
-- [ ] T2: Distill status gate in `prism-memory` with tests (covers: S2.5)
-- [ ] T3: Curator scheduling, delivery trigger, report frames, family service, `/prism` command, with the stub-schedule suite (covers: S2.2, S2.3, S2.6, S2.9)
-- [ ] T4: Curator-session exclusions in `prism-memory` and `prism-wiki` with tests (covers: S2.4)
-- [ ] T5: About absorption — move client code, retire `plugins/prism-about`, desktop `RETIRED_LOCAL_BUNDLES`, upgrade guide (covers: S2.7)
-- [ ] T6: Brand absorption — move client code and assets, re-point bundle/liveshare/test-support, update A2 divergence row, regenerate catalogs (covers: S2.8)
-- [ ] T7: Docs — prism-core README pair, prism group README pair, memory README correction (the broken schedule advice), patch comments, pairing records (covers: S2.1, S2.2)
-- [ ] T8: Verification and review pass (covers: S4)
+- [x] T1: Package skeleton and wiring — sources, tsconfig faces, aliases, references, the web-app rows and dependency, package policy check, README trio for the prism group, generated catalogs (covers: S2.1)
+- [x] T2: Distill status gate in `prism-memory` with tests (covers: S2.5)
+- [x] T3: Curator scheduling, delivery trigger, report frames, family service, `/prism` command, with the stub-schedule suite (covers: S2.2, S2.3, S2.6, S2.9)
+- [x] T4: Curator-session exclusions in `prism-memory` and `prism-wiki` with tests (covers: S2.4)
+- [x] T5: About absorption — move client code, retire `plugins/prism-about`, desktop `RETIRED_LOCAL_BUNDLES`, upgrade guide (covers: S2.7)
+- [x] T6: Brand absorption — move client code and assets, re-point bundle/liveshare/test-support, update A2 divergence row, regenerate catalogs (covers: S2.8)
+- [x] T7: Docs — prism-core README pair, prism group README pair, memory README correction (the broken schedule advice), patch comments, pairing records (covers: S2.1, S2.2)
+- [x] T8: Verification and review pass (covers: S4)
 
 ## [S4] Acceptance
 
