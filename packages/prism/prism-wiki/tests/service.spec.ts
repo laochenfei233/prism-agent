@@ -557,6 +557,26 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       .toContain('wiki-review-')
   })
 
+  it('feeds freshnessDays into lint so aged current pages report stale', async () => {
+    const aged = {
+      path: brandPagePath('concepts/aged.md'),
+      frontmatter: {
+        title: 'Aged', type: 'concept', tags: [], updated: '2020-01-01', status: 'current',
+        sources: [], aliases: [], confidence: null, contradicts: [],
+      },
+      body: 'Written long ago.',
+    } as const
+
+    const { ctx } = await bootWiki({ freshnessDays: 30 })
+    await ctx.wikiVault.write(aged)
+    const report = await ctx.wikiVault.lint()
+    expect(report.findings.some(finding => finding.kind === 'stale-page' && finding.page === 'concepts/aged.md')).toBe(true)
+
+    const { ctx: off } = await bootWiki()
+    await off.wikiVault.write(aged)
+    expect((await off.wikiVault.lint()).findings.some(finding => finding.kind === 'stale-page')).toBe(false)
+  })
+
   it('covers turn-end edge paths, projection non-wiki events, and local tracking fallback without sessionProjections', async () => {
     const { ctx } = await bootWiki({ captureCandidatesOnTurnEnd: false, candidateMinChars: 50 })
     await ctx.wikiVault.ready()

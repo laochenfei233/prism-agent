@@ -253,6 +253,7 @@ A record outside the caller's scope is not merely ranked lower; it is filtered o
 | `maxTags` | `8` | Stored tag cap |
 | `maxRecords` | `5000` | Store cap; a write at the cap evicts the oldest archived record, and fails with `PRISM_MEMORY_FULL` when there is none |
 | `requireApproval` | `false` | Route every write through `pending`; a pending record never injects but stays searchable. Also holds the corroboration promotion and the backlog promotion |
+| `progressAdmission` | `reject` | How `memory_remember` treats a claim carrying transient-progress wording: `reject` refuses the write (`PRISM_MEMORY_TRANSIENT_PROGRESS`), `pending` stores it through the review tier, `allow` writes it as any other claim |
 | `pendingBelowConfidence` | `0.5` | Writes below this confidence become `pending`; a pending record never injects but stays searchable. The seam between the two trust tiers |
 | `dedupeJaccard` | `0.85` | Floor at which a write reports a near-duplicate, and the floor `maintain` merges at |
 | `dedupeReplaceJaccard` | `0.97` | Floor at which a write is treated as an identical claim and not stored twice |

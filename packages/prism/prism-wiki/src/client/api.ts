@@ -36,7 +36,7 @@ const PAGE_STATUSES: readonly WikiPageStatus[] = ['current', 'stub', 'superseded
 /** Every lint-finding class the wire vocabulary carries. */
 const LINT_KINDS: readonly WikiLintKind[] = [
   'orphan-page', 'broken-link', 'missing-page', 'unintegrated-source', 'missing-source', 'frontmatter',
-  'contradiction',
+  'contradiction', 'stale-page',
 ]
 
 /** Every route packing mode on the wire. */

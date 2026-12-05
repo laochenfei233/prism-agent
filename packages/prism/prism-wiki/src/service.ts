@@ -141,6 +141,8 @@ export interface Config {
   maxCandidateChars: Volatile<number>
   /** Whether `wiki_write` refuses a page whose title or body carries transient-progress wording. */
   progressWriteGate: Volatile<boolean>
+  /** Calendar days after which a `current` page reports stale in lint; `0` (the default) never reports staleness. */
+  freshnessDays: Volatile<number>
 }
 
 /** A wiki operation that cannot proceed on the current configuration or vault. */
@@ -201,6 +203,7 @@ export class WikiVaultService extends Service {
     maxPendingCandidates: z.number().step(1).min(1).default(50).volatile(),
     maxCandidateChars: z.number().step(1).min(200).default(8_000).volatile(),
     progressWriteGate: z.boolean().default(true).volatile(),
+    freshnessDays: z.number().step(1).min(0).default(0).volatile(),
   })
 
   private files: VaultFiles | undefined
@@ -543,10 +546,12 @@ export class WikiVaultService extends Service {
   async lint(): Promise<WikiLintReport> {
     const files = await this.ready()
     const entries = await files.listPageEntries()
+    const freshnessDays = this.config.freshnessDays.get()
     return lintVault(
       entries.map(entry => entry.page),
       await files.listSources(),
       await files.listUnreadablePages(),
+      freshnessDays > 0 ? { staleDays: freshnessDays } : {},
     )
   }
 

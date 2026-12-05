@@ -253,6 +253,7 @@ apply 时巡检还会跑卫生清扫（`dreamAutoMaintain`，默认开）：过�
 | `maxTags` | `8` | 存储标签的上限 |
 | `maxRecords` | `5000` | 存储上限；达到上限的写入会淘汰最旧的已归档记录，没有可淘汰的则以 `PRISM_MEMORY_FULL` 失败 |
 | `requireApproval` | `false` | 让每次写入都经过 `pending`；pending 记录从不注入但保持可搜索。同时压住印证转正与存量转正 |
+| `progressAdmission` | `reject` | `memory_remember` 如何对待带瞬态进度措辞的主张：`reject` 拒绝写入（`PRISM_MEMORY_TRANSIENT_PROGRESS`），`pending` 经评审档位存储，`allow` 照常写入 |
 | `pendingBelowConfidence` | `0.5` | 低于此置信度的写入变为 `pending`；pending 记录从不注入但保持可搜索。两个信任档位之间的分界线 |
 | `dedupeJaccard` | `0.85` | 写入报告近似重复的阈值，也是 `maintain` 执行合并的阈值 |
 | `dedupeReplaceJaccard` | `0.97` | 写入被视为相同主张、不再存第二次的阈值 |

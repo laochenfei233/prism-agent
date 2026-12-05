@@ -59,6 +59,7 @@ const LINT_KINDS = [
   'missing-source',
   'frontmatter',
   'contradiction',
+  'stale-page',
 ] as const satisfies readonly WikiLintKind[]
 
 /** The raw-source operations `wiki_source` dispatches on. */

@@ -123,6 +123,7 @@ export type WikiLintKind =
   | 'missing-source'
   | 'frontmatter'
   | 'contradiction'
+  | 'stale-page'
 
 /** One lint finding, addressed to the page a reader opens to act on it. */
 export interface WikiLintFinding {

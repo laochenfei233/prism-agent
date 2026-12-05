@@ -73,6 +73,8 @@ The service reads its configuration from [`src/service.ts`](src/service.ts), and
 | `candidateMinChars` | `400` | Minimum combined user + assistant character count before a turn is queued as a review candidate. |
 | `maxPendingCandidates` | `50` | Maximum `pending` review candidates retained before evicting the oldest pending entry. |
 | `maxCandidateChars` | `8000` | Character cap enforced on one stored review candidate summary. |
+| `progressWriteGate` | `true` | Whether `wiki_write` refuses a page whose title or body carries transient-progress wording (`PRISM_WIKI_TRANSIENT_PROGRESS`). |
+| `freshnessDays` | `0` (off) | Calendar days after which a `current` page reports a `stale-page` lint finding; the curator's wiki pass reports the same. |
 
 -----
 

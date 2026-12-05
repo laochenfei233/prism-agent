@@ -194,6 +194,7 @@ const KIND_KEYS: Record<WikiLintKind, WikiLocaleKey> = {
   'missing-source': 'kindMissingSource',
   'frontmatter': 'kindFrontmatter',
   'contradiction': 'kindContradiction',
+  'stale-page': 'kindStalePage',
 }
 
 /** Hits one search asks for; the host's deployment cap still applies. */

@@ -73,6 +73,8 @@ kind: "package-bundle"
 | `candidateMinChars` | `400` | 回合被登记为待审候选所需的最小用户 + 助手总字符数。 |
 | `maxPendingCandidates` | `50` | 保留的 `pending` 待审候选上限，超出时淘汰最旧的待审条目。 |
 | `maxCandidateChars` | `8000` | 单条待审候选摘要的字符上限。 |
+| `progressWriteGate` | `true` | `wiki_write` 是否拒绝标题或正文带有瞬态进度措辞的页面（`PRISM_WIKI_TRANSIENT_PROGRESS`）。 |
+| `freshnessDays` | `0`（关） | `current` 页面超过该日历天数后在 lint 中报 `stale-page` 发现；Curator 的 wiki pass 汇报同一结果。 |
 
 -----
 
