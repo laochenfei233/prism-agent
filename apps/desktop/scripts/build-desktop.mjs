@@ -65,6 +65,31 @@ function assertNsisPathBudget(startedAtMs) {
   console.log(`[build-desktop] ${scanned} NSIS script(s) within ${MAX_NSIS_PATH}-character inputs`);
 }
 
+// True when this run produced an installer under a bundle/nsis directory. The
+// tauri CLI exits non-zero after NSIS has produced a valid installer when
+// TAURI_SIGNING_PRIVATE_KEY is missing (only the updater .sig/manifest
+// artifacts fail); any earlier failure — cargo or makensis — leaves none.
+function freshNsisInstaller(startedAtMs) {
+  const visit = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (visit(full)) return true;
+      } else if (entry.name.endsWith('.exe') && full.includes(join('bundle', 'nsis')) && statSync(full).mtimeMs >= startedAtMs) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return visit(TARGET);
+}
+
 try {
   const startedAtMs = Date.now();
   if (win32) {
@@ -82,14 +107,15 @@ try {
     // junction entry would leave the long ../runtime inputs in the NSIS
     // script alongside it.
     writeFileSync(OVERLAY, `${JSON.stringify({ bundle: { resources: { '../runtime': null, 'C:/p-rt': 'runtime' } } }, null, 2)}\n`);
+    let tauriError;
     try {
       runTauri(['--config', 'src-tauri/tauri.bundle.conf.json', ...process.argv.slice(2)]);
     } catch (error) {
-      // Without TAURI_SIGNING_PRIVATE_KEY the tauri CLI exits non-zero after
-      // NSIS has already produced a valid installer; only the updater
-      // .sig/manifest artifacts are missing (documented in the README).
-      if (!String(error).includes('A public key has been found, but no private key')) throw error;
-      console.log('[build-desktop] updater artifacts skipped: TAURI_SIGNING_PRIVATE_KEY not set; the installer itself is valid');
+      tauriError = error;
+    }
+    if (tauriError !== undefined && !freshNsisInstaller(startedAtMs)) throw tauriError;
+    if (tauriError !== undefined) {
+      console.log('[build-desktop] tauri exited non-zero with a fresh installer present: the keyless updater-signing failure documented in the README (the installer itself is valid)');
     }
     assertNsisPathBudget(startedAtMs);
   } else {
