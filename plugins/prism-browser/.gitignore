@@ -1,2 +1,5 @@
 node_modules/
 *.tsbuildinfo
+lib/
+extension/background.js
+extension/popup.js

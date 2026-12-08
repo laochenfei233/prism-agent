@@ -7,6 +7,6 @@
     "jsxImportSource": "react",
     "types": []
   },
-  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/routes.ts"],
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/routes.ts", "tests/client/**/*.ts"],
   "exclude": []
 }

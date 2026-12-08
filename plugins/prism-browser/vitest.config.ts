@@ -16,9 +16,14 @@ const gatewayRequire = createRequire(
 )
 const wsRoot = dirname(gatewayRequire.resolve('ws/package.json'))
 
+const clientRequire = createRequire(
+  fileURLToPath(new URL('../../packages/client/ui-renderer/package.json', import.meta.url)),
+)
+const reactRoot = dirname(clientRequire.resolve('react/package.json'))
+
 export default defineConfig({
   plugins: [tsconfigPaths({ projects: ['../../tsconfig.base.json'] }), standardDecoratorPlugin()],
-  resolve: { alias: { ws: wsRoot } },
+  resolve: { alias: { ws: wsRoot, react: reactRoot } },
   test: {
     name: 'prism-browser',
     include: ['tests/**/*.spec.ts'],

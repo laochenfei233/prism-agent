@@ -210,11 +210,12 @@ export class LeaseManager {
     if (existing !== undefined) return existing
     const task = this.performCleanupChannel(channelEpoch)
     this.cleanupPromises.set(channelEpoch, task)
-    void task.finally(() => {
+    const clear = (): void => {
       if (this.cleanupPromises.get(channelEpoch) === task) {
         this.cleanupPromises.delete(channelEpoch)
       }
-    })
+    }
+    task.then(clear, clear)
     return task
   }
 
@@ -763,7 +764,7 @@ export class LeaseManager {
     this.leaseTasks.set(lease, pending)
     const task = operation()
     pending.add(task)
-    void task.finally(() => { pending.delete(task) })
+    task.then(() => { pending.delete(task) }, () => { pending.delete(task) })
     return task
   }
 

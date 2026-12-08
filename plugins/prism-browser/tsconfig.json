@@ -31,6 +31,7 @@
       "@deepseek-ai/dsh-llm/types": ["../../packages/llm/llm/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-scope": ["../../packages/core/scope/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session": ["../../packages/core/session/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session-projection": ["../../packages/session/session-projection/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-system-prompt": ["../../packages/core/system-prompt/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-tools": ["../../packages/core/tools/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-tool-executor-native": ["../../packages/core/tool-executor-native/lib/types/index.d.ts"],
@@ -38,5 +39,5 @@
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["src/client/**", "src/extension/**", "tests/extension/**"]
+  "exclude": ["src/client/**", "src/extension/**", "tests/client/**", "tests/extension/**"]
 }

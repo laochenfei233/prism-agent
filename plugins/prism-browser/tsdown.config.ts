@@ -41,9 +41,11 @@ export default defineConfig([
     clean: true,
     fixedExtension: false,
     alias: { ws: wsRoot },
+    tsconfig: 'tsconfig.json',
     deps: {
       neverBundle: [/^@deepseek-ai\//u],
       alwaysBundle: ['ws'],
+      onlyBundle: ['ws'],
     },
   },
   {
@@ -53,6 +55,7 @@ export default defineConfig([
     format: ['cjs'],
     platform: 'browser',
     target: 'es2024',
+    tsconfig: 'tsconfig.client.json',
     dts: false,
     clean: false,
     sourcemap: true,
@@ -75,6 +78,7 @@ export default defineConfig([
     format: ['esm'],
     platform: 'browser',
     target: 'es2022',
+    tsconfig: 'tsconfig.extension.json',
     dts: false,
     clean: false,
     fixedExtension: false,

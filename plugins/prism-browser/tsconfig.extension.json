@@ -15,7 +15,10 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": [],
+    "paths": {
+      "vitest": ["../../node_modules/vitest"]
+    },
     "noEmit": true
   },
-  "include": ["src/extension/**/*.ts", "src/protocol.ts"]
+  "include": ["src/extension/**/*.ts", "src/protocol.ts", "tests/extension/**/*.ts"]
 }
