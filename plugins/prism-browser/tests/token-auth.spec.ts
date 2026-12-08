@@ -118,6 +118,24 @@ describe('PairingTokenStore and WebSocket upgrade trust fence', () => {
     }, store)).toEqual({ kind: 'deny', status: 401 })
 
     expect(authorizeBridgeUpgrade({
+      headers: { host: '127.0.0.1:3080', origin: ['https://evil.example', 'https://other.example'] },
+      url: validUrl,
+      transport: 'upgrade',
+    }, store)).toEqual({ kind: 'deny', status: 403 })
+
+    expect(authorizeBridgeUpgrade({
+      headers: { host: ['127.0.0.1:3080', 'evil.example:3080'], origin: EXT_ORIGIN },
+      url: validUrl,
+      transport: 'upgrade',
+    }, store)).toEqual({ kind: 'deny', status: 403 })
+
+    expect(authorizeBridgeUpgrade({
+      headers: { host: '127.0.0.1:3080', authorization: [`Bearer ${store.token}`, 'Bearer other'] },
+      url: noTokenUrl,
+      transport: 'upgrade',
+    }, store)).toEqual({ kind: 'deny', status: 401 })
+
+    expect(authorizeBridgeUpgrade({
       headers: { host: '127.0.0.1:3080', origin: EXT_ORIGIN },
       url: validUrl,
       transport: 'upgrade',

@@ -240,18 +240,22 @@ async function probeChildFrameGeometry(
   if (inst['ok'] !== true) {
     throw browserProviderError('stale_tab', 'DOM child frame geometry is unavailable')
   }
-  await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [childFrameId] },
-    world: 'ISOLATED',
-    func: announceChildFrameGeometry,
-    args: [{ token }],
-  })
-  const resolved = await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [parentFrameId] },
-    world: 'ISOLATED',
-    func: readChildFrameGeometryProbe,
-    args: [{ token }],
-  })
+  let resolved: Array<{ frameId: number; result?: Record<string, unknown> }>
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [childFrameId] },
+      world: 'ISOLATED',
+      func: announceChildFrameGeometry,
+      args: [{ token }],
+    })
+  } finally {
+    resolved = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [parentFrameId] },
+      world: 'ISOLATED',
+      func: readChildFrameGeometryProbe,
+      args: [{ token }],
+    }).catch(() => [])
+  }
   if (signal.aborted) throw signal.reason
   const res = asRecord(resolved[0]?.result)
   const contentLeft = res['contentLeft']
@@ -293,7 +297,8 @@ interface InjectedGlobals {
   __prismDomCuaFrameProbes?: Map<string, FrameProbeRecord>
 }
 
-function captureFrameDom(options: { maxCharacters: number; maxElements: number }): { items: Array<{ localId: string; line: string }> } {
+/** Self-contained isolated-world DOM walker injected by `chrome.scripting.executeScript` (exported for direct testing). */
+export function captureFrameDom(options: { maxCharacters: number; maxElements: number }): { items: Array<{ localId: string; line: string }> } {
   const root = globalThis as typeof globalThis & InjectedGlobals
   const state: InjectedDomState = (root.__prismDomCua ??= {
     refs: new Map<string, Element>(),
@@ -391,12 +396,14 @@ function captureFrameDom(options: { maxCharacters: number; maxElements: number }
       return
     }
     const role = element.getAttribute('role')?.trim().toLowerCase()
+    const rawTabIndex = element.getAttribute('tabindex')
+    const hasFocusableTabIndex = rawTabIndex !== null && rawTabIndex.trim().length > 0 && Number(rawTabIndex) >= 0
     const interactive = interactiveTags.has(tag)
       || element.hasAttribute('href')
       || element.hasAttribute('onclick')
       || element.hasAttribute('contenteditable')
       || (role !== undefined && interactiveRoles.has(role))
-      || Number(element.getAttribute('tabindex') ?? -1) >= 0
+      || hasFocusableTabIndex
 
     let isPopup = popupRoles.has(role ?? '') || controlledPopups.has(element) || (tag === 'dialog' && element.hasAttribute('open'))
     if (element.hasAttribute('popover')) {

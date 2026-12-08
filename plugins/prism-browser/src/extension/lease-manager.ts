@@ -105,6 +105,13 @@ const MUTATING_METHODS = new Set([
   'dom.scroll',
 ])
 
+export interface LeaseManagerHooks {
+  /** Called when the extension closes a channel autonomously (expiry or user release). */
+  readonly onChannelClosed?: (channelEpoch: string, reason: string) => void
+  /** Called after lease state changes with the current total controlled tab count. */
+  readonly onTabsChanged?: (controlledTabs: number) => void
+}
+
 /**
  * Coordinates channels, tab leases, visual indicators, and command execution.
  */
@@ -122,6 +129,13 @@ export class LeaseManager {
   private initialization: Promise<void> | undefined
   private cleanupTimer: ReturnType<typeof setInterval> | undefined
   private journalWrite: Promise<void> = Promise.resolve()
+
+  constructor(private readonly hooks: LeaseManagerHooks = {}) {}
+
+  /** Number of currently leased tabs across all active sessions. */
+  get controlledTabCount(): number {
+    return this.leases.size
+  }
 
   /** Recover any stale visual markers or debugger attachments left by a prior worker life. */
   initialize(): Promise<void> {
@@ -201,14 +215,14 @@ export class LeaseManager {
   }
 
   /** Abort in-flight commands and release every lease owned by `channelEpoch`. */
-  cleanupChannel(channelEpoch: string): Promise<ChannelCleanupSummary> {
+  cleanupChannel(channelEpoch: string, reason = 'host_close'): Promise<ChannelCleanupSummary> {
     const tombstone = this.cleanupTombstones.get(channelEpoch)
     if (tombstone !== undefined && tombstone.expires > Date.now()) {
       return Promise.resolve(tombstone.result)
     }
     const existing = this.cleanupPromises.get(channelEpoch)
     if (existing !== undefined) return existing
-    const task = this.performCleanupChannel(channelEpoch)
+    const task = this.performCleanupChannel(channelEpoch, reason)
     this.cleanupPromises.set(channelEpoch, task)
     const clear = (): void => {
       if (this.cleanupPromises.get(channelEpoch) === task) {
@@ -220,9 +234,9 @@ export class LeaseManager {
   }
 
   /** Release all active channels and leases (e.g. on socket disconnect or user Stop All). */
-  async cleanupAll(): Promise<void> {
+  async cleanupAll(reason = 'host_close'): Promise<void> {
     for (const epoch of [...this.channels.keys()]) {
-      await this.cleanupChannel(epoch)
+      await this.cleanupChannel(epoch, reason)
     }
   }
 
@@ -297,10 +311,11 @@ export class LeaseManager {
     await this.commitJournal()
   }
 
-  /** Re-apply the visual claim border after a controlled tab finishes navigating. */
+  /** Re-apply the visual claim border and invalidate cached DOM snapshots after navigation completes. */
   async handleTabUpdated(tabId: number): Promise<void> {
     const lease = this.leases.get(tabId)
     if (lease === undefined || !this.isLeaseActive(lease.channelEpoch, lease)) return
+    this.channels.get(lease.channelEpoch)?.domSnapshots.delete(tabId)
     forgetCursorPosition(tabId)
     const installed = await this.withLeaseWork(lease, () => installClaimVisualLayer(tabId))
     if (!this.isLeaseActive(lease.channelEpoch, lease)) return
@@ -341,8 +356,9 @@ export class LeaseManager {
     return result
   }
 
-  private async performCleanupChannel(channelEpoch: string): Promise<ChannelCleanupSummary> {
+  private async performCleanupChannel(channelEpoch: string, reason: string): Promise<ChannelCleanupSummary> {
     const channel = this.channels.get(channelEpoch)
+    const hadChannel = channel !== undefined
     if (channel !== undefined) channel.active = false
     let abortedCommands = 0
     for (const command of this.commands.values()) {
@@ -373,6 +389,9 @@ export class LeaseManager {
       const oldest = this.cleanupTombstones.keys().next().value
       if (oldest === undefined) break
       this.cleanupTombstones.delete(oldest)
+    }
+    if (hadChannel && reason !== 'host_close') {
+      this.hooks.onChannelClosed?.(channelEpoch, reason)
     }
     return result
   }
@@ -429,66 +448,69 @@ export class LeaseManager {
     }
 
     let result: unknown
-    switch (method) {
-      case 'tab.goto': {
-        const href = navigationUrl(params['url'])
-        await chrome.tabs.update(tabId, { url: href })
-        await waitForTabComplete(tabId, signal)
-        result = await this.reportTab(await requireTab(tabId))
-        break
+    try {
+      switch (method) {
+        case 'tab.goto': {
+          const href = navigationUrl(params['url'])
+          await chrome.tabs.update(tabId, { url: href })
+          await waitForTabComplete(tabId, signal)
+          result = await this.reportTab(await requireTab(tabId))
+          break
+        }
+        case 'tab.back':
+          await chrome.tabs.goBack(tabId).catch((error: unknown) => {
+            void error // No back history entry is non-fatal.
+          })
+          await waitForTabComplete(tabId, signal)
+          result = await this.reportTab(await requireTab(tabId))
+          break
+        case 'tab.forward':
+          await chrome.tabs.goForward(tabId).catch((error: unknown) => {
+            void error // No forward history entry is non-fatal.
+          })
+          await waitForTabComplete(tabId, signal)
+          result = await this.reportTab(await requireTab(tabId))
+          break
+        case 'tab.reload':
+          await chrome.tabs.reload(tabId)
+          await waitForTabComplete(tabId, signal)
+          result = await this.reportTab(await requireTab(tabId))
+          break
+        case 'tab.focus':
+          await chrome.windows.update(tab.windowId, { focused: true }).catch((error: unknown) => {
+            void error // Window focus may be restricted by OS window manager.
+          })
+          if (signal.aborted) throw signal.reason
+          await chrome.tabs.update(tabId, { active: true })
+          result = await this.reportTab(await requireTab(tabId))
+          break
+        case 'tab.screenshot':
+          result = await captureScreenshot(params, signal)
+          break
+        case 'dom.click':
+        case 'dom.double_click':
+        case 'dom.scroll':
+          result = await executeDomCua(method, params, channel.domSnapshots.get(tabId), signal)
+          break
+        case 'cua.click':
+        case 'cua.double_click':
+        case 'cua.move':
+        case 'cua.drag':
+        case 'cua.scroll':
+        case 'cua.keypress':
+        case 'cua.type':
+          result = await executeCua(method, params, signal)
+          break
+        default:
+          throw browserProviderError('unsupported_method', `Extension does not implement ${method}`)
       }
-      case 'tab.back':
-        await chrome.tabs.goBack(tabId).catch((error: unknown) => {
-          void error // No back history entry is non-fatal.
-        })
-        await waitForTabComplete(tabId, signal)
-        result = await this.reportTab(await requireTab(tabId))
-        break
-      case 'tab.forward':
-        await chrome.tabs.goForward(tabId).catch((error: unknown) => {
-          void error // No forward history entry is non-fatal.
-        })
-        await waitForTabComplete(tabId, signal)
-        result = await this.reportTab(await requireTab(tabId))
-        break
-      case 'tab.reload':
-        await chrome.tabs.reload(tabId)
-        await waitForTabComplete(tabId, signal)
-        result = await this.reportTab(await requireTab(tabId))
-        break
-      case 'tab.focus':
-        await chrome.windows.update(tab.windowId, { focused: true }).catch((error: unknown) => {
-          void error // Window focus may be restricted by OS window manager.
-        })
-        if (signal.aborted) throw signal.reason
-        await chrome.tabs.update(tabId, { active: true })
-        result = await this.reportTab(await requireTab(tabId))
-        break
-      case 'tab.screenshot':
-        result = await captureScreenshot(params, signal)
-        break
-      case 'dom.click':
-      case 'dom.double_click':
-      case 'dom.scroll':
-        result = await executeDomCua(method, params, channel.domSnapshots.get(tabId), signal)
-        break
-      case 'cua.click':
-      case 'cua.double_click':
-      case 'cua.move':
-      case 'cua.drag':
-      case 'cua.scroll':
-      case 'cua.keypress':
-      case 'cua.type':
-        result = await executeCua(method, params, signal)
-        break
-      default:
-        throw browserProviderError('unsupported_method', `Extension does not implement ${method}`)
+    } finally {
+      if (MUTATING_METHODS.has(method)) {
+        channel.domSnapshots.delete(tabId)
+      }
     }
 
     this.requireChannel(channel.epoch)
-    if (MUTATING_METHODS.has(method)) {
-      channel.domSnapshots.delete(tabId)
-    }
     return result
   }
 
@@ -596,8 +618,11 @@ export class LeaseManager {
     }
     const tabId = tab.id
     if (signal.aborted || !this.channels.get(channel.epoch)?.active) {
+      await chrome.tabs.remove(tabId).catch((error: unknown) => {
+        void error // Best-effort cleanup of orphaned tab created during abort/close.
+      })
       if (signal.aborted) throw signal.reason
-      return this.reportTab(await requireTab(tabId))
+      throw browserProviderError('unavailable', 'the browser session channel is not active', 'not_started', true)
     }
     const lease: TabLease = {
       channelEpoch: channel.epoch,
@@ -612,7 +637,7 @@ export class LeaseManager {
     this.leases.set(tabId, lease)
     await this.commitJournal()
     if (!this.isLeaseActive(channel.epoch, lease)) {
-      return this.reportTab(await requireTab(tabId))
+      throw browserProviderError('unavailable', 'the tab lease was revoked')
     }
     await this.withLeaseWork(lease, () => this.moveIntoChannelGroup(channel, tabId, tab.windowId))
     try {
@@ -620,15 +645,19 @@ export class LeaseManager {
       if (signal.aborted) throw signal.reason
     } catch (error) {
       if (this.isLeaseActive(channel.epoch, lease)) {
-        await this.releaseLease(lease)
+        await this.releaseLease(lease, () => chrome.tabs.remove(tabId).catch(() => undefined))
+        this.generations.delete(tabId)
         await this.commitJournal()
       }
       throw error
     }
     if (!this.isLeaseActive(channel.epoch, lease)) {
-      return this.reportTab(await requireTab(tabId))
+      throw browserProviderError('unavailable', 'the tab lease was revoked')
     }
     lease.visualMarkerInstalled = await this.withLeaseWork(lease, () => installClaimVisual(tabId))
+    if (!this.isLeaseActive(channel.epoch, lease)) {
+      throw browserProviderError('unavailable', 'the tab lease was revoked')
+    }
     await this.commitJournal()
     this.requireChannel(channel.epoch)
     return this.reportTab(await requireTab(tabId))
@@ -816,7 +845,7 @@ export class LeaseManager {
     const now = Date.now()
     for (const [epoch, channel] of [...this.channels]) {
       if (channel.deadline <= now) {
-        await this.cleanupChannel(epoch)
+        await this.cleanupChannel(epoch, 'lease_expired')
       }
     }
     for (const [epoch, tombstone] of [...this.cleanupTombstones]) {
@@ -854,6 +883,7 @@ export class LeaseManager {
       kind: lease.kind,
       ...(lease.preserveTabGroup ? { preserveTabGroup: true } : {}),
     }))
+    this.hooks.onTabsChanged?.(this.leases.size)
     await this.writeJournal(entries)
   }
 

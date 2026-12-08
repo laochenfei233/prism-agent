@@ -79,6 +79,7 @@ interface ActiveConnection {
   readonly browserFamily: string
   readonly browserName: string
   readonly connectedAt: string
+  controlledTabs: number
 }
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000
@@ -183,6 +184,7 @@ export class BrowserExtensionBridge {
       browserName: this.connection.browserName,
       connectedAt: this.connection.connectedAt,
       activeSessions: this.channels.size,
+      controlledTabs: this.connection.controlledTabs,
     }
   }
 
@@ -428,7 +430,7 @@ export class BrowserExtensionBridge {
   private requireConnection(): ActiveConnection {
     if (this.disposed || this.connection === undefined || this.connection.socket.readyState !== WebSocket.OPEN) {
       throw new BrowserBridgeError(
-        'Prism Browser extension is not connected. Load the extension in Chrome/Edge and paste the pairing URL from Settings -> Browser Extension.',
+        'Prism Browser extension is not connected. Load the extension in Chrome/Edge and paste the pairing URL from Settings -> Browser extension.',
         'BROWSER_EXTENSION_NOT_CONNECTED',
       )
     }
@@ -472,6 +474,10 @@ export class BrowserExtensionBridge {
         return
       }
       if (activeConnection === undefined) {
+        if (this.disposed) {
+          socket.close(1001, 'host_shutdown')
+          return
+        }
         const hello = parseHello(parsed)
         if (hello === undefined) {
           socket.close(4002, 'invalid_hello')
@@ -488,6 +494,7 @@ export class BrowserExtensionBridge {
           browserFamily: hello.browser_family,
           browserName: hello.browser_name,
           connectedAt: new Date().toISOString(),
+          controlledTabs: 0,
         }
         if (previous !== undefined) {
           this.detachConnection(previous, 'Prism Browser extension reconnected on a new socket.')
@@ -558,6 +565,13 @@ export class BrowserExtensionBridge {
             cleared_observations: typeof message['cleared_observations'] === 'number' ? message['cleared_observations'] : 0,
             aborted_commands: typeof message['aborted_commands'] === 'number' ? message['aborted_commands'] : 0,
           })
+        }
+        return
+      }
+      case 'tabs_state': {
+        const count = message['controlled_tabs']
+        if (typeof count === 'number' && Number.isInteger(count) && count >= 0 && this.connection !== undefined) {
+          this.connection.controlledTabs = count
         }
         return
       }

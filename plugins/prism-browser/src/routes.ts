@@ -21,6 +21,7 @@ export interface ConnectedBrowserView {
   readonly browserName: string
   readonly connectedAt: string
   readonly activeSessions: number
+  readonly controlledTabs: number
 }
 
 /** Response body of `GET /api/prism-browser/status` and `POST /api/prism-browser/rotate-token`. */

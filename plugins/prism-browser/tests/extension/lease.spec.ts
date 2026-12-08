@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isSensitiveInput } from '../../src/extension/dom-cua.ts'
+import { captureFrameDom, isSensitiveInput } from '../../src/extension/dom-cua.ts'
 import { LeaseManager } from '../../src/extension/lease-manager.ts'
 import { validatePairingUrl } from '../../src/extension/pairing.ts'
 
@@ -200,9 +200,17 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
     expect(userTabs[0]).toMatchObject({ id: '10', origin: 'https://mail.example.com', title: 'Inbox' })
     expect(userTabs[0]!['url']).toBeUndefined()
 
-    // Claim fails if tab title/origin mutated after observation.
+    // Claim fails on generation mismatch, title mutation, and origin mutation.
+    await expect(manager.execute('ch-1', 20, 'tabs.claim', { tabId: '10', generation: 99999 }))
+      .rejects.toMatchObject({ value: { code: 'claim_required' } })
+
     env.tabs.get(10)!.title = 'Inbox (1)'
     await expect(manager.execute('ch-1', 2, 'tabs.claim', { tabId: '10', generation: userTabs[0]!['generation'] }))
+      .rejects.toMatchObject({ value: { code: 'stale_tab' } })
+
+    env.tabs.get(10)!.title = 'Inbox'
+    env.tabs.get(10)!.url = 'https://other.example.com/inbox'
+    await expect(manager.execute('ch-1', 21, 'tabs.claim', { tabId: '10', generation: userTabs[0]!['generation'] }))
       .rejects.toMatchObject({ value: { code: 'stale_tab' } })
 
     // Re-observe and claim cleanly.
@@ -216,7 +224,7 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
       .rejects.toMatchObject({ value: { code: 'tab_not_owned' } })
   })
 
-  it('rejects non-HTTP(S) URLs, invalidates DOM snapshots after mutations, and revokes on canceled_by_user', async () => {
+  it('rejects non-HTTP(S) URLs, invalidates DOM snapshots on navigation/mutation/failure, sends Enter CR, and revokes on canceled_by_user', async () => {
     await manager.initialize()
     manager.openChannel('ch-1', 30_000, 'sess-1')
 
@@ -239,16 +247,146 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
     await expect(manager.execute('ch-1', 6, 'dom.click', { tabId: opened.id, node_id: '1' }))
       .rejects.toMatchObject({ value: { code: 'stale_tab' } })
 
+    // handleTabUpdated (navigation completion) also invalidates cached DOM snapshot.
+    await manager.execute('ch-1', 61, 'dom.snapshot', { tabId: opened.id })
+    await manager.handleTabUpdated(tabId)
+    await expect(manager.execute('ch-1', 62, 'dom.click', { tabId: opened.id, node_id: '1' }))
+      .rejects.toMatchObject({ value: { code: 'stale_tab' } })
+
+    // Even a failing mutating command invalidates the cached DOM snapshot in finally.
+    await manager.execute('ch-1', 63, 'dom.snapshot', { tabId: opened.id })
+    env.mockChrome.debugger.sendCommand.mockRejectedValueOnce(new Error('CDP error'))
+    await expect(manager.execute('ch-1', 64, 'dom.click', { tabId: opened.id, node_id: '1' })).rejects.toThrow('CDP error')
+    await expect(manager.execute('ch-1', 65, 'dom.click', { tabId: opened.id, node_id: '1' }))
+      .rejects.toMatchObject({ value: { code: 'stale_tab' } })
+
+    // Enter keypress emits text: '\r' for form submit & textarea newlines.
+    env.cdpCalls.length = 0
+    await manager.execute('ch-1', 66, 'cua.keypress', { tabId: opened.id, keys: 'Enter' })
+    expect(env.cdpCalls.some(c => c.method === 'Input.dispatchKeyEvent' && c.params?.['type'] === 'keyDown' && c.params?.['text'] === '\r')).toBe(true)
+    expect(env.cdpCalls.some(c => c.method === 'Input.dispatchKeyEvent' && c.params?.['type'] === 'char' && c.params?.['text'] === '\r')).toBe(true)
+
     // Non-user debugger detach preserves the lease.
     await manager.handleDebuggerDetached(tabId, 'target_closed')
     const stillOwned = await manager.execute('ch-1', 7, 'tabs.list', {}) as Array<{ id: string }>
     expect(stillOwned.map(t => t.id)).toContain(opened.id)
 
-    // User clicking Cancel on the debugger infobar immediately revokes the lease & cleans visuals.
+    // User clicking Cancel on the debugger infobar immediately revokes the lease & removes visual layers.
+    env.scriptCalls.length = 0
     await manager.handleDebuggerDetached(tabId, 'canceled_by_user')
     await expect(manager.execute('ch-1', 8, 'dom.snapshot', { tabId: opened.id }))
       .rejects.toMatchObject({ value: { code: 'claim_required' } })
     expect(env.ungrouped).toContain(tabId)
+    expect(env.scriptCalls.some(c => c.tabId === tabId && c.funcName === 'removePrismVisualLayer')).toBe(true)
+  })
+
+  it('notifies host on autonomous channel expiry / user release and cleans up orphaned tabs on abort', async () => {
+    const closedEvents: Array<{ epoch: string; reason: string }> = []
+    const tabCounts: number[] = []
+    const hooked = new LeaseManager({
+      onChannelClosed(epoch, reason) { closedEvents.push({ epoch, reason }) },
+      onTabsChanged(count) { tabCounts.push(count) },
+    })
+    try {
+      await hooked.initialize()
+      hooked.openChannel('ch-release', 30_000, 'sess-rel')
+      await hooked.execute('ch-release', 1, 'tabs.new', { url: 'https://example.com/one' })
+      expect(tabCounts.at(-1)).toBe(1)
+
+      await hooked.cleanupAll('user_released')
+      expect(closedEvents).toContainEqual({ epoch: 'ch-release', reason: 'user_released' })
+      expect(tabCounts.at(-1)).toBe(0)
+
+      // Abort while tabs.create is pending closes the orphaned tab instead of leaking it.
+      hooked.openChannel('ch-abort', 30_000, 'sess-abort')
+      env.mockChrome.tabs.create.mockImplementationOnce(async () => {
+        hooked.cancel('ch-abort', 2)
+        const id = 999
+        env.tabs.set(id, { id, windowId: 1, url: 'https://example.com/orphan', title: 'Orphan', active: false, status: 'complete', lastAccessed: Date.now() })
+        return { ...env.tabs.get(id)! }
+      })
+      await expect(hooked.execute('ch-abort', 2, 'tabs.new', { url: 'https://example.com/orphan' })).rejects.toThrow()
+      expect(env.removed).toContain(999)
+    } finally {
+      hooked.disposeTimer()
+    }
+  })
+
+  it('redacts sensitive values inside the real captureFrameDom walker and ignores empty tabindex', () => {
+    interface FakeEl {
+      localName: string
+      id: string
+      attrs: Record<string, string>
+      value: string | undefined
+      type: string | undefined
+      textContent: string
+      children: FakeEl[]
+      shadowRoot: null
+      hasAttribute: (name: string) => boolean
+      getAttribute: (name: string) => string | null
+      matches: () => boolean
+      getClientRects: () => Array<{ width: number; height: number; top: number; left: number; bottom: number; right: number }>
+    }
+    const mk = (tag: string, attrs: Record<string, string>, opts?: { value?: string; text?: string; children?: FakeEl[] }): FakeEl => ({
+      localName: tag,
+      id: attrs['id'] ?? '',
+      attrs,
+      value: opts?.value,
+      type: attrs['type'],
+      textContent: opts?.text ?? '',
+      children: opts?.children ?? [],
+      shadowRoot: null,
+      hasAttribute: (name: string) => Object.prototype.hasOwnProperty.call(attrs, name),
+      getAttribute: (name: string) => attrs[name] ?? null,
+      matches: () => false,
+      getClientRects: () => [{ width: 100, height: 30, top: 10, left: 10, bottom: 40, right: 110 }],
+    })
+
+    const rootEl = mk('body', {}, {
+      children: [
+        mk('input', { type: 'password', name: 'pwd' }, { value: 'super-secret-pw' }),
+        mk('input', { type: 'email', name: 'mail' }, { value: 'user@example.com' }),
+        mk('input', { type: 'tel', name: 'phone' }, { value: '555-0199' }),
+        mk('input', { type: 'text', autocomplete: 'one-time-code' }, { value: '123456' }),
+        mk('input', { type: 'file', name: 'cert' }, { value: 'private.key' }),
+        mk('input', { type: 'search', name: 'q' }, { value: 'prism docs' }),
+        mk('div', { tabindex: '' }, { text: 'Not focusable empty tabindex' }),
+      ],
+    })
+
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const prevStyle = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+    const prevW = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth')
+    const prevH = Object.getOwnPropertyDescriptor(globalThis, 'innerHeight')
+    Object.defineProperty(globalThis, 'document', {
+      value: { documentElement: rootEl, querySelectorAll: () => [], getElementById: () => null },
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(globalThis, 'getComputedStyle', {
+      value: () => ({ display: 'block', visibility: 'visible', pointerEvents: 'auto', opacity: '1' }),
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(globalThis, 'innerWidth', { value: 1280, configurable: true, writable: true })
+    Object.defineProperty(globalThis, 'innerHeight', { value: 800, configurable: true, writable: true })
+
+    try {
+      const captured = captureFrameDom({ maxCharacters: 20_000, maxElements: 200 })
+      const joined = captured.items.map(i => i.line).join('\n')
+      expect(joined).not.toContain('super-secret-pw')
+      expect(joined).not.toContain('user@example.com')
+      expect(joined).not.toContain('555-0199')
+      expect(joined).not.toContain('123456')
+      expect(joined).not.toContain('private.key')
+      expect(joined).toContain('value="prism docs"')
+      expect(joined).not.toContain('Not focusable empty tabindex')
+    } finally {
+      for (const [key, desc] of [['document', prevDoc], ['getComputedStyle', prevStyle], ['innerWidth', prevW], ['innerHeight', prevH]] as const) {
+        if (desc === undefined) delete (globalThis as Record<string, unknown>)[key]
+        else Object.defineProperty(globalThis, key, desc)
+      }
+    }
   })
 
   it('finalizes agent-created tabs (closing unless kept) while releasing claimed user tabs intact', async () => {

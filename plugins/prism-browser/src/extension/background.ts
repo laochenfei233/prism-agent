@@ -37,17 +37,41 @@ export interface PopupStatusResponse {
   readonly sessions: readonly PopupSessionView[]
 }
 
-const manager = new LeaseManager()
-const initialization = manager.initialize()
-
 let socket: WebSocket | undefined
 let ready = false
 let pairingUrl = ''
+let pairingUrlMutated = false
 let state: ConnectionState = 'unconfigured'
 let lastError: string | null = null
 let backoffMs = INITIAL_BACKOFF_MS
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 const inflight = new Set<number>()
+
+const manager = new LeaseManager({
+  onChannelClosed(channelEpoch, reason) {
+    if (socket !== undefined && ready) {
+      send(socket, { type: 'channel_closed', channel_epoch: channelEpoch, reason })
+    }
+  },
+  onTabsChanged(controlledTabs) {
+    if (socket !== undefined && ready) {
+      send(socket, { type: 'tabs_state', controlled_tabs: controlledTabs })
+    }
+  },
+})
+const initialization = manager.initialize()
+
+const bootReady: Promise<void> = chrome.storage.local.get(PAIRING_URL_KEY)
+  .then((stored) => {
+    if (pairingUrlMutated) return
+    const saved = stored[PAIRING_URL_KEY]
+    if (typeof saved === 'string' && saved.length > 0) {
+      pairingUrl = saved
+    }
+  })
+  .catch((error: unknown) => {
+    void error // Storage read failure leaves pairing unconfigured until user configures it.
+  })
 
 function detectBrowserIdentity(): { family: string; name: string } {
   const ua = navigator.userAgent.toLowerCase()
@@ -87,7 +111,7 @@ function scheduleReconnect(): void {
 }
 
 async function connect(): Promise<void> {
-  await initialization
+  await Promise.all([initialization, bootReady])
   if (!pairingUrl) {
     state = 'unconfigured'
     lastError = null
@@ -176,6 +200,7 @@ async function handleHostMessage(ws: WebSocket, raw: string): Promise<void> {
       state = 'connected'
       lastError = null
       backoffMs = INITIAL_BACKOFF_MS
+      send(ws, { type: 'tabs_state', controlled_tabs: manager.controlledTabCount })
       return
     }
     case 'ping': {
@@ -282,6 +307,7 @@ async function runCommand(
 }
 
 async function buildPopupStatus(): Promise<PopupStatusResponse> {
+  await bootReady
   return {
     version: chrome.runtime.getManifest().version,
     state,
@@ -292,10 +318,12 @@ async function buildPopupStatus(): Promise<PopupStatusResponse> {
 }
 
 async function saveAndConnect(rawUrl: string): Promise<{ ok: boolean; error?: string; status: PopupStatusResponse }> {
+  await bootReady
   const checked = validatePairingUrl(rawUrl)
   if (!checked.ok) {
     return { ok: false, error: checked.error, status: await buildPopupStatus() }
   }
+  pairingUrlMutated = true
   pairingUrl = checked.url
   await chrome.storage.local.set({ [PAIRING_URL_KEY]: pairingUrl })
   clearReconnectTimer()
@@ -306,7 +334,7 @@ async function saveAndConnect(rawUrl: string): Promise<{ ok: boolean; error?: st
     ready = false
     old.close(1000, 'reconfigured')
   }
-  await manager.cleanupAll()
+  await manager.cleanupAll('host_close')
   state = 'connecting'
   lastError = null
   void connect()
@@ -314,6 +342,8 @@ async function saveAndConnect(rawUrl: string): Promise<{ ok: boolean; error?: st
 }
 
 async function disconnectAndClear(): Promise<PopupStatusResponse> {
+  await bootReady
+  pairingUrlMutated = true
   pairingUrl = ''
   clearReconnectTimer()
   await chrome.storage.local.remove(PAIRING_URL_KEY)
@@ -323,7 +353,7 @@ async function disconnectAndClear(): Promise<PopupStatusResponse> {
     ready = false
     old.close(1000, 'user_disconnected')
   }
-  await manager.cleanupAll()
+  await manager.cleanupAll('host_close')
   state = 'unconfigured'
   lastError = null
   return buildPopupStatus()
@@ -331,27 +361,37 @@ async function disconnectAndClear(): Promise<PopupStatusResponse> {
 
 // ── Chrome MV3 event wiring ─────────────────────────────────────────────────
 
-void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 1 }).catch(() => undefined)
+void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 1 }).catch((error: unknown) => {
+  void error // Alarm registration failure is non-fatal; immediate reconnect still runs.
+})
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== RECONNECT_ALARM) return
-  if (pairingUrl && state !== 'connected' && state !== 'auth_error') {
-    void connect()
-  }
+  void bootReady.then(() => {
+    if (pairingUrl && state !== 'connected' && state !== 'auth_error') {
+      void connect()
+    }
+  })
 })
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  void manager.handleTabRemoved(tabId).catch(() => undefined)
+  void manager.handleTabRemoved(tabId).catch((error: unknown) => {
+    void error // Tab removal cleanup is best-effort.
+  })
 })
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'complete') {
-    void manager.handleTabUpdated(tabId).catch(() => undefined)
+    void manager.handleTabUpdated(tabId).catch((error: unknown) => {
+      void error // Post-navigation marker refresh is best-effort.
+    })
   }
 })
 
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (typeof source.tabId === 'number') {
-    void manager.handleDebuggerDetached(source.tabId, reason).catch(() => undefined)
+    void manager.handleDebuggerDetached(source.tabId, reason).catch((error: unknown) => {
+      void error // Detach handling is best-effort.
+    })
   }
 })
 
@@ -371,10 +411,10 @@ chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
       clearReconnectTimer()
       backoffMs = INITIAL_BACKOFF_MS
       if (state === 'auth_error') state = 'disconnected'
-      void connect().then(() => buildPopupStatus()).then(sendResponse)
+      void bootReady.then(() => connect()).then(() => buildPopupStatus()).then(sendResponse)
       return true
     case 'popup_release_all':
-      void manager.cleanupAll().then(() => buildPopupStatus()).then(sendResponse)
+      void manager.cleanupAll('user_released').then(() => buildPopupStatus()).then(sendResponse)
       return true
     case 'popup_focus_tab':
       if (typeof raw['tabId'] !== 'number') return false
@@ -385,11 +425,7 @@ chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
   }
 })
 
-// Boot: load saved pairing URL and connect if configured.
-void chrome.storage.local.get(PAIRING_URL_KEY).then((stored) => {
-  const saved = stored[PAIRING_URL_KEY]
-  if (typeof saved === 'string' && saved.length > 0) {
-    pairingUrl = saved
-    void connect()
-  }
+// Boot: connect once stored pairing URL is loaded.
+void bootReady.then(() => {
+  if (pairingUrl) void connect()
 })

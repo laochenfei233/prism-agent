@@ -252,6 +252,11 @@ export interface ChannelCloseAckMessage extends ChannelCleanupSummary {
   readonly channel_epoch: string
 }
 
+export interface TabsStateMessage {
+  readonly type: 'tabs_state'
+  readonly controlled_tabs: number
+}
+
 export interface PongMessage {
   readonly type: 'pong'
 }
@@ -262,6 +267,7 @@ export type ExtensionToHostMessage =
   | ProviderResultErrMessage
   | ChannelClosedMessage
   | ChannelCloseAckMessage
+  | TabsStateMessage
   | PongMessage
 
 // ── Host -> Extension frames ────────────────────────────────────────────────

@@ -121,16 +121,24 @@ export class PairingTokenStore {
   }
 }
 
-/** Read a single lowercase HTTP header value from Node headers or Fetch Headers. */
+/** Read a single lowercase HTTP header, flagging multi-valued arrays explicitly so security checks fail closed. */
 function readHeader(
   headers: WebAuthRequest['headers'],
   name: string,
-): string | undefined {
-  if (headers instanceof Headers) return headers.get(name) ?? undefined
+): { present: false } | { present: true; value: string } | { present: true; multiple: true } {
+  if (headers instanceof Headers) {
+    const value = headers.get(name)
+    return value === null ? { present: false } : { present: true, value }
+  }
   const value = headers[name]
-  if (typeof value === 'string') return value
-  if (Array.isArray(value) && value.length === 1) return value[0]
-  return undefined
+  if (value === undefined) return { present: false }
+  if (typeof value === 'string') return { present: true, value }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { present: false }
+    if (value.length === 1 && typeof value[0] === 'string') return { present: true, value: value[0] }
+    return { present: true, multiple: true }
+  }
+  return { present: false }
 }
 
 /**
@@ -183,16 +191,21 @@ export function authorizeBridgeUpgrade(
   request: WebAuthRequest,
   store: PairingTokenStore,
 ): WebAdmission {
-  if (!isLoopbackHostHeader(readHeader(request.headers, 'host'))) {
+  const host = readHeader(request.headers, 'host')
+  if (!host.present || 'multiple' in host || !isLoopbackHostHeader(host.value)) {
     return { kind: 'deny', status: 403 }
   }
-  if (!isAllowedExtensionOrigin(readHeader(request.headers, 'origin'))) {
+  const origin = readHeader(request.headers, 'origin')
+  if (origin.present && ('multiple' in origin || !isAllowedExtensionOrigin(origin.value))) {
     return { kind: 'deny', status: 403 }
   }
-  const authHeader = readHeader(request.headers, 'authorization')
-  const bearer = authHeader !== undefined && /^Bearer\s+(\S+)$/iu.exec(authHeader)?.[1]
+  const auth = readHeader(request.headers, 'authorization')
+  if (auth.present && 'multiple' in auth) {
+    return { kind: 'deny', status: 401 }
+  }
+  const bearer = auth.present ? /^Bearer\s+(\S+)$/iu.exec(auth.value)?.[1] : undefined
   const queryToken = request.url.searchParams.get('token')
-  const candidate = bearer || queryToken
+  const candidate = bearer ?? queryToken
   if (!store.verify(candidate)) {
     return { kind: 'deny', status: 401 }
   }

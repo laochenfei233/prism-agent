@@ -79,27 +79,35 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
   }, [refresh])
 
   const copyText = useCallback(async (text: string, which: 'url' | 'path'): Promise<void> => {
+    let copied = false
     try {
       await navigator.clipboard.writeText(text)
-      setCopiedKey(which)
-      window.setTimeout(() => {
-        setCopiedKey(prev => prev === which ? null : prev)
-      }, 2_000)
+      copied = true
     } catch (cause) {
       void cause // Clipboard API denied in insecure context; text remains selectable.
     }
+    if (!copied) return
+    setCopiedKey(which)
+    window.setTimeout(() => {
+      setCopiedKey(prev => prev === which ? null : prev)
+    }, 2_000)
   }, [])
 
   const onRotate = useCallback(async (): Promise<void> => {
+    const seq = ++seqRef.current
     setRotating(true)
     setNotice(null)
     try {
       const next = await fetchStatus(BROWSER_ROTATE_TOKEN_PATH, 'POST')
-      setStatus(next)
-      setError(null)
-      setNotice(t('pairing.rotated'))
+      if (seqRef.current === seq) {
+        setStatus(next)
+        setError(null)
+        setNotice(t('pairing.rotated'))
+      }
     } catch (cause) {
-      setError(t('error.rotate', { detail: cause instanceof Error ? cause.message : String(cause) }))
+      if (seqRef.current === seq) {
+        setError(t('error.rotate', { detail: cause instanceof Error ? cause.message : String(cause) }))
+      }
     } finally {
       setRotating(false)
     }
@@ -134,6 +142,7 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
           <div className="pb-meta">
             <div>{t('status.browserMeta', { browser: browser.browserName, version: browser.extensionVersion })}</div>
             <div>{t('status.sessions', { count: browser.activeSessions })}</div>
+            <div>{t('status.controlledTabs', { count: browser.controlledTabs })}</div>
           </div>
         )}
       </section>

@@ -35,7 +35,7 @@ WorkBuddy's browser extension solves this UX cleanly with a Chrome MV3 extension
   2. Reject any `Origin` header other than absent (non-browser tests) or `chrome-extension://<32 lowercase a-p chars>` with `403` (blocks every `http://` / `https://` web page).
   3. Extract pairing token from `?token=<hex>` query parameter or `Authorization: Bearer <hex>` header and verify with `crypto.timingSafeEqual`; reject missing/invalid token with `401`.
 - **Authenticated Settings HTTP routes**: registered through `ctx.connection.fetch.register(...)` (inheriting Prism's `/api` owner auth + Host/Origin fence):
-  - `GET /api/prism-browser/status` — returns `{ connected, browsers, pairingUrl, extensionPath, tokenFingerprint }` (where `pairingUrl` uses the live loopback WebServer origin and current pairing token).
+  - `GET /api/prism-browser/status` — returns `{ connected, browser, pairingUrl, extensionPath, tokenFingerprint }` (where `pairingUrl` uses the live loopback WebServer origin and current pairing token, and `browser` includes `activeSessions` and `controlledTabs`).
   - `POST /api/prism-browser/rotate-token` — rotates the persisted token, drops active extension sockets with close code `4001`, and returns updated status.
 
 ### S2.3 Wire Protocol & Session Lease Semantics

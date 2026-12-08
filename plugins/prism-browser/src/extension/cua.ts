@@ -259,6 +259,10 @@ async function captureScreenshotImage(
   if (typeof captured.data !== 'string' || captured.data.length === 0) {
     throw browserProviderError('internal', 'the page produced no screenshot data', 'unknown')
   }
+  const estimatedBytes = Math.floor((captured.data.length * 3) / 4)
+  if (estimatedBytes > BROWSER_LIMITS.screenshotBytes) {
+    throw browserProviderError('resource_exhausted', 'screenshot exceeds the maximum allowed byte size', 'unknown')
+  }
   return {
     data: captured.data,
     mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png',
@@ -357,15 +361,17 @@ async function keypress(target: { tabId: number }, rawKeys: unknown, signal: Abo
   for (const key of ordinary.length > 0 ? ordinary : keys) {
     const mapped = mapKey(key)
     const commands = editingCommands(keys, key)
+    const emitText = mapped.text !== undefined && (modifiers & 7) === 0
     await sendCdp(target, 'Input.dispatchKeyEvent', {
       type: 'keyDown',
       key: mapped.key,
       code: mapped.code,
       windowsVirtualKeyCode: mapped.virtualKey,
       modifiers,
+      ...(emitText ? { text: mapped.text, unmodifiedText: mapped.text } : {}),
       ...(commands.length > 0 ? { commands } : {}),
     }, signal)
-    if (mapped.text !== undefined && (modifiers & 7) === 0) {
+    if (emitText) {
       await sendCdp(target, 'Input.dispatchKeyEvent', { type: 'char', text: mapped.text }, signal)
     }
     await sendCdp(target, 'Input.dispatchKeyEvent', {
@@ -497,7 +503,8 @@ function mapKey(value: string): { key: string; code: string; virtualKey: number;
   }
   const alias = aliases[value.toLowerCase()]
   if (alias !== undefined) {
-    return { key: alias[0], code: alias[1], virtualKey: alias[2], ...(alias[0] === ' ' ? { text: ' ' } : {}) }
+    const text = alias[0] === 'Enter' ? '\r' : alias[0] === ' ' ? ' ' : undefined
+    return { key: alias[0], code: alias[1], virtualKey: alias[2], ...(text !== undefined ? { text } : {}) }
   }
   if ([...value].length === 1) {
     const upper = value.toUpperCase()
@@ -549,11 +556,16 @@ function throwIfAborted(signal: AbortSignal): void {
 }
 
 function repaint(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason)
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, POST_ACTION_DELAY_MS)
-    signal.addEventListener('abort', () => {
+    const onAbort = (): void => {
       clearTimeout(timer)
       reject(signal.reason)
-    }, { once: true })
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, POST_ACTION_DELAY_MS)
+    signal.addEventListener('abort', onAbort, { once: true })
   })
 }

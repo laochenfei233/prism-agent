@@ -25,15 +25,24 @@ import { BROWSER_ROTATE_TOKEN_PATH, BROWSER_STATUS_PATH } from '../src/routes.ts
 
 /** Valid 1x1 transparent PNG encoded as canonical base64. */
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+/** Valid 1x1 baseline JPEG encoded as canonical base64. */
+const TINY_JPEG_BASE64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='
 const EXT_ID = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 const EXT_ORIGIN = `chrome-extension://${EXT_ID}`
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-function createFakeAgent(rootCtx: Context, id: string, model: string): Agent {
-  const child = rootCtx.extend()
+async function createFakeAgent(rootCtx: Context, id: string, model: string): Promise<Agent> {
+  let agentCtx!: Context
+  const fiber = rootCtx.plugin({
+    name: `test-agent-${id}`,
+    apply(inner: Context) {
+      agentCtx = inner
+    },
+  })
+  await fiber.await()
   const agent = {
     id: brandString<SessionId>(id),
-    ctx: child,
+    ctx: agentCtx,
     options: { provider: 'test-provider', model },
     session: {
       id: brandString<SessionId>(`session-${id}`),
@@ -173,15 +182,15 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(noAgentResult.error?.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
 
     // 4. Calling browser tool while extension is disconnected returns BROWSER_EXTENSION_NOT_CONNECTED.
-    const visionAgent = createFakeAgent(ctx, 'agent-vision', 'vision-model')
+    const visionAgent = await createFakeAgent(ctx, 'agent-vision', 'vision-model')
     liveAgents.set(visionAgent.id, visionAgent)
     const disconnectedResult = await runTool('call-1', 'browser_tabs', {}, visionAgent)
     expect(disconnectedResult.isError).toBe(true)
     expect(disconnectedResult.error?.info?.code).toBe('BROWSER_EXTENSION_NOT_CONNECTED')
 
     // 5. Connect simulated extension over REAL WebServer `/prism-browser/ws`.
-    // Probe raw HTTP upgrade responses to confirm malicious web origin gets 403 and wrong token gets 401.
-    const probeUpgrade = (wsHref: string, originHeader: string): Promise<string> => {
+    // Probe raw HTTP upgrade responses to confirm bad Host (403), bad web origin (403), and wrong token (401).
+    const probeUpgrade = (wsHref: string, originHeader: string, hostOverride?: string): Promise<string> => {
       const target = new URL(wsHref)
       return new Promise((resolve, reject) => {
         const sock = createConnection(Number(target.port), target.hostname)
@@ -192,7 +201,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
         sock.once('connect', () => {
           sock.write(
             `GET ${target.pathname}${target.search} HTTP/1.1\r\n`
-            + `Host: ${target.host}\r\n`
+            + `Host: ${hostOverride ?? target.host}\r\n`
             + `Origin: ${originHeader}\r\n`
             + 'Upgrade: websocket\r\nConnection: Upgrade\r\n'
             + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
@@ -200,6 +209,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
         })
       })
     }
+    expect(await probeUpgrade(statusBody.pairingUrl!, EXT_ORIGIN, 'evil.example:3080')).toMatch(/^HTTP\/1\.1 403 Forbidden/u)
     expect(await probeUpgrade(statusBody.pairingUrl!, 'https://evil.example')).toMatch(/^HTTP\/1\.1 403 Forbidden/u)
     const badUrl = statusBody.pairingUrl!.replace(/token=[0-9a-f]+/u, `token=${'0'.repeat(64)}`)
     expect(await probeUpgrade(badUrl, EXT_ORIGIN)).toMatch(/^HTTP\/1\.1 401 Unauthorized/u)
@@ -226,42 +236,43 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     }))
     await ack
 
+    // Track channel_open / channel_close / command trace to prove lazy channel opening,
+    // atomic browser_type sequencing, and clean per-Agent disposal!
+    const openedChannels = new Map<string, string>()
+    const closedChannels: string[] = []
+    const commandTrace: Array<{ epoch: string; method: string; params: Record<string, unknown> }> = []
+
     ws.on('message', (raw) => {
       const msg = JSON.parse(String(raw)) as Record<string, unknown>
-      if (msg['type'] === 'command') {
+      if (msg['type'] === 'channel_open' && typeof msg['channel_epoch'] === 'string' && typeof msg['session_id'] === 'string') {
+        openedChannels.set(msg['session_id'], msg['channel_epoch'])
+      } else if (msg['type'] === 'command' && typeof msg['channel_epoch'] === 'string' && typeof msg['method'] === 'string') {
         const method = msg['method']
-        if (method === 'tabs.new') {
-          ws.send(JSON.stringify({
-            type: 'provider_result',
-            command_id: msg['command_id'],
-            ok: true,
-            result: { id: '42', generation: 1, url: 'https://example.com/', title: 'Example', selected: false, windowFocused: true },
-          }))
-        } else if (method === 'dom.snapshot') {
-          ws.send(JSON.stringify({
-            type: 'provider_result',
-            command_id: msg['command_id'],
-            ok: true,
-            result: '<button node_id="1">Sign in</button>',
-          }))
-        } else if (method === 'tab.screenshot') {
-          ws.send(JSON.stringify({
-            type: 'provider_result',
-            command_id: msg['command_id'],
-            ok: true,
-            result: { data: TINY_PNG_BASE64, mimeType: 'image/png', width: 1, height: 1 },
-          }))
-        } else if (method === 'tabs.finalize') {
-          ws.send(JSON.stringify({
-            type: 'provider_result',
-            command_id: msg['command_id'],
-            ok: true,
-            result: { closed: ['42'], released: [] },
-          }))
-        } else {
-          ws.send(JSON.stringify({ type: 'provider_result', command_id: msg['command_id'], ok: true, result: null }))
+        const params = (msg['params'] ?? {}) as Record<string, unknown>
+        commandTrace.push({ epoch: msg['channel_epoch'], method, params })
+        const reply = (result: unknown) => {
+          ws.send(JSON.stringify({ type: 'provider_result', command_id: msg['command_id'], ok: true, result }))
         }
-      } else if (msg['type'] === 'channel_close') {
+        if (method === 'tabs.new') {
+          reply({ id: '42', generation: 1, url: 'https://example.com/', title: 'Example', selected: false, windowFocused: true })
+        } else if (method === 'dom.snapshot') {
+          reply('<button node_id="1">Sign in</button>')
+        } else if (method === 'tab.screenshot') {
+          const isJpeg = params['format'] === 'jpeg' || params['format'] === undefined
+          reply({
+            data: isJpeg ? TINY_JPEG_BASE64 : TINY_PNG_BASE64,
+            mimeType: isJpeg ? 'image/jpeg' : 'image/png',
+            width: 1,
+            height: 1,
+          })
+        } else if (method === 'tabs.finalize') {
+          reply({ closed: ['42'], released: [] })
+        } else {
+          // Slight async delay to expose any broken interleaving in concurrent browser_type calls.
+          setTimeout(() => { reply(null) }, 5)
+        }
+      } else if (msg['type'] === 'channel_close' && typeof msg['channel_epoch'] === 'string') {
+        closedChannels.push(msg['channel_epoch'])
         ws.send(JSON.stringify({
           type: 'channel_close_ack',
           channel_epoch: msg['channel_epoch'],
@@ -272,27 +283,65 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
       }
     })
 
-    // 6. Execute browser_open, browser_dom, and browser_screenshot (admitted durable image block!).
+    // Lazy channel opening: zero channels opened until a live Agent invokes a browser tool.
+    expect(openedChannels.size).toBe(0)
+
+    // Extension reports controlled tab count -> visible in GET /api/prism-browser/status.
+    ws.send(JSON.stringify({ type: 'tabs_state', controlled_tabs: 2 }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const liveStatusRes = await fetch(`${origin}${BROWSER_STATUS_PATH}`, { headers: { cookie: 'test-owner=1' } })
+    const liveStatus = await liveStatusRes.json() as PrismBrowser.BrowserExtensionStatus
+    expect(liveStatus.connected).toBe(true)
+    expect(liveStatus.browser?.controlledTabs).toBe(2)
+
+    // 6. Execute browser_open, browser_dom, concurrent browser_type (atomic!), and PNG + JPEG screenshots.
     const openRes = await runTool('call-2', 'browser_open', { url: 'https://example.com/' }, visionAgent)
     expect(openRes.isError).toBe(false)
+    expect(openedChannels.size).toBe(1)
 
     const domRes = await runTool('call-3', 'browser_dom', { tab_id: '42' }, visionAgent)
     expect(domRes.isError).toBe(false)
     expect(domRes.content[0]).toEqual({ type: 'text', text: '<button node_id="1">Sign in</button>' })
 
-    const shotVision = await runTool('call-4', 'browser_screenshot', { tab_id: '42', format: 'png' }, visionAgent)
-    expect(shotVision.isError).toBe(false)
-    expect(shotVision.content.some(b => b.type === 'image')).toBe(true)
-    expect(JSON.stringify(shotVision.content)).not.toContain(TINY_PNG_BASE64)
+    // Two concurrent browser_type calls in the same Session must NOT interleave their steps.
+    commandTrace.length = 0
+    await Promise.all([
+      runTool('call-type-1', 'browser_type', { tab_id: '42', node_id: '1', text: 'first', submit: true }, visionAgent),
+      runTool('call-type-2', 'browser_type', { tab_id: '42', node_id: '2', text: 'second', submit: true }, visionAgent),
+    ])
+    expect(commandTrace.map(c => c.method)).toEqual([
+      'dom.click', 'cua.type', 'cua.keypress',
+      'dom.click', 'cua.type', 'cua.keypress',
+    ])
 
-    // Text-only model receives diagnostic text instead of an image block.
-    const textAgent = createFakeAgent(ctx, 'agent-text', 'text-only-model')
+    // Vision model admits BOTH PNG and JPEG (default format) as durable image blocks without inline base64!
+    const shotPng = await runTool('call-4a', 'browser_screenshot', { tab_id: '42', format: 'png' }, visionAgent)
+    expect(shotPng.isError).toBe(false)
+    expect(shotPng.content.some(b => b.type === 'image')).toBe(true)
+    expect(JSON.stringify(shotPng.content)).not.toContain(TINY_PNG_BASE64)
+
+    const shotJpeg = await runTool('call-4b', 'browser_screenshot', { tab_id: '42', format: 'jpeg' }, visionAgent)
+    expect(shotJpeg.isError).toBe(false)
+    expect(shotJpeg.content.some(b => b.type === 'image')).toBe(true)
+    expect(JSON.stringify(shotJpeg.content)).not.toContain(TINY_JPEG_BASE64)
+
+    // Text-only model opens its own lazy channel and receives diagnostic text instead of an image block.
+    const textAgent = await createFakeAgent(ctx, 'agent-text', 'text-only-model')
     liveAgents.set(textAgent.id, textAgent)
     const shotText = await runTool('call-5', 'browser_screenshot', { tab_id: '42', format: 'png' }, textAgent)
     expect(shotText.isError).toBe(false)
     expect(shotText.content.some(b => b.type === 'image')).toBe(false)
     expect(shotText.content[0]).toMatchObject({ type: 'text' })
     expect((shotText.content[0] as { text: string }).text).toContain('does not declare image input')
+    expect(openedChannels.size).toBe(2)
+
+    // Disposing one Agent closes ONLY its channel and leaves the other live Agent's channel intact.
+    const textEpoch = openedChannels.get(textAgent.session.id)!
+    const visionEpoch = openedChannels.get(visionAgent.session.id)!
+    expect(textEpoch).not.toBe(visionEpoch)
+    await textAgent.ctx.fiber.dispose()
+    expect(closedChannels).toContain(textEpoch)
+    expect(closedChannels).not.toContain(visionEpoch)
 
     // 7. Rotate token over HTTP route disconnects the extension socket with 4001.
     const wsClosed = new Promise<number>((resolve) => { ws.once('close', (code: number) => { resolve(code) }) })
@@ -306,12 +355,18 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(rotatedBody.connected).toBe(false)
     expect(await wsClosed).toBe(4001)
 
-    // 8. Disposing the plugin fiber removes all tools, guidance, and browserUse registration cleanly.
+    // 8. Disposing the plugin fiber removes ALL tools, guidance, browserUse, service, HTTP routes, and WS upgrade.
     await browserFiber.dispose()
     expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
     expect(browserUse.providerName).toBeUndefined()
+    expect(ctx.get('prismBrowser')).toBeUndefined()
     const afterPrompt = renderPrompt(await systemPrompt.assemble({}))
     expect(afterPrompt).not.toContain('Prism Browser tools')
+    expect((await fetch(`${origin}${BROWSER_STATUS_PATH}`, { headers: { cookie: 'test-owner=1' } })).status).toBe(404)
+    expect((await fetch(`${origin}${BROWSER_ROTATE_TOKEN_PATH}`, { method: 'POST', headers: { cookie: 'test-owner=1' } })).status).toBe(404)
+    // Upgrade route was removed: dialing `/prism-browser/ws` closes without 101 Switching Protocols.
+    const afterUpgrade = await probeUpgrade(rotatedBody.pairingUrl!, EXT_ORIGIN)
+    expect(afterUpgrade).not.toMatch(/^HTTP\/1\.1 101/u)
   })
 
   it('ships a valid MV3 extension manifest whose referenced assets exist and a baseline-only client bundle', async () => {

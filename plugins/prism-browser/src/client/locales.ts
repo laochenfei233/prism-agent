@@ -17,6 +17,7 @@ export type BrowserLocaleKey =
   | 'status.loading'
   | 'status.browserMeta'
   | 'status.sessions'
+  | 'status.controlledTabs'
   | 'status.refresh'
   | 'pairing.title'
   | 'pairing.hint'
@@ -47,6 +48,7 @@ export const en: Record<BrowserLocaleKey, string> = {
   'status.loading': 'Checking extension status…',
   'status.browserMeta': '{browser} · Extension v{version}',
   'status.sessions': 'Active sessions: {count}',
+  'status.controlledTabs': 'Controlled tabs: {count}',
   'status.refresh': 'Refresh',
   'pairing.title': 'Pairing URL',
   'pairing.hint': 'Paste this URL into the Prism Browser extension popup. Keep it private — it grants local browser bridge access.',
@@ -64,7 +66,7 @@ export const en: Record<BrowserLocaleKey, string> = {
   'install.copyPath': 'Copy path',
   'install.step1': 'Open chrome://extensions (or edge://extensions) and enable Developer mode.',
   'install.step2': 'Click "Load unpacked" and select the extension folder shown above.',
-  'install.step3': 'Open the Prism Browser toolbar popup, paste the pairing URL, and click Save & Connect.',
+  'install.step3': 'Open the Prism Browser toolbar popup, paste the pairing URL, and click Save & connect.',
   'error.load': 'Failed to load browser extension status: {detail}',
   'error.rotate': 'Failed to rotate pairing token: {detail}',
 }
@@ -78,6 +80,7 @@ export const zh: Record<BrowserLocaleKey, string> = {
   'status.loading': '正在检查扩展状态…',
   'status.browserMeta': '{browser} · 扩展 v{version}',
   'status.sessions': '活跃会话：{count}',
+  'status.controlledTabs': '受控标签页：{count}',
   'status.refresh': '刷新',
   'pairing.title': '配对地址',
   'pairing.hint': '将此地址粘贴到 Prism Browser 扩展弹窗中即可连接。请勿外泄，它包含本机桥接令牌。',

@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { isImageAdmissionError } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool, type ToolDefinition, type ToolExecution, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, type ToolDefinition, type ToolExecution, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { isRecord, type ScreenshotResult } from './protocol.ts'
 import type { SessionBrowserHub } from './sessions.ts'
@@ -190,7 +190,7 @@ async function admitScreenshot(
  * @returns ordered list of registered tool definitions.
  */
 export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDefinition[] {
-  const projectedScreenshots = new Map<ToolExecutionToken, ContentBlock[]>()
+  const projectedScreenshots = new WeakMap<ToolExecutionToken, ContentBlock[]>()
 
   const browserTabs = defineTool({
     name: 'browser_tabs',
@@ -297,7 +297,7 @@ export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDe
       const params: Record<string, unknown> = { tabId: args.tab_id }
       if (args.action === 'goto') {
         if (args.url === undefined || args.url.trim().length === 0) {
-          throw new Error('browser_navigate with action "goto" requires url')
+          throw new ToolArgsError(['arguments.url: required when action is "goto"'])
         }
         params['url'] = args.url
       }
@@ -359,7 +359,7 @@ export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDe
         return { ok: true }
       }
       if (args.x === undefined || args.y === undefined) {
-        throw new Error('browser_click requires either node_id or both x and y coordinates')
+        throw new ToolArgsError(['arguments: provide either node_id or both x and y coordinates'])
       }
       await hub.run(exec.agent, isDouble ? 'cua.double_click' : 'cua.click', { ...base, x: args.x, y: args.y }, exec.signal)
       return { ok: true }
@@ -381,17 +381,19 @@ export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDe
       render: (_args, value) => renderJson('Text inserted', value),
     },
     async execute(args, exec) {
-      if (args.node_id !== undefined && args.node_id.length > 0) {
-        await hub.run(exec.agent, 'dom.click', { tabId: args.tab_id, node_id: args.node_id }, exec.signal)
-      }
-      if (args.clear === true) {
-        await hub.run(exec.agent, 'cua.keypress', { tabId: args.tab_id, keys: 'Ctrl+A' }, exec.signal)
-        await hub.run(exec.agent, 'cua.keypress', { tabId: args.tab_id, keys: 'Backspace' }, exec.signal)
-      }
-      await hub.run(exec.agent, 'cua.type', { tabId: args.tab_id, text: args.text }, exec.signal)
-      if (args.submit === true) {
-        await hub.run(exec.agent, 'cua.keypress', { tabId: args.tab_id, keys: 'Enter' }, exec.signal)
-      }
+      await hub.runSequence(exec.agent, exec.signal, async (send) => {
+        if (args.node_id !== undefined && args.node_id.length > 0) {
+          await send('dom.click', { tabId: args.tab_id, node_id: args.node_id })
+        }
+        if (args.clear === true) {
+          await send('cua.keypress', { tabId: args.tab_id, keys: 'Ctrl+A' })
+          await send('cua.keypress', { tabId: args.tab_id, keys: 'Backspace' })
+        }
+        await send('cua.type', { tabId: args.tab_id, text: args.text })
+        if (args.submit === true) {
+          await send('cua.keypress', { tabId: args.tab_id, keys: 'Enter' })
+        }
+      })
       return { ok: true }
     },
   })
@@ -516,10 +518,10 @@ export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDe
         diagnostic: admission.diagnostic,
       }
     },
-    projectContent(exec) {
+    projectContent(exec, result) {
       const blocks = projectedScreenshots.get(exec.token)
-      if (blocks === undefined) return undefined
       projectedScreenshots.delete(exec.token)
+      if (result.isError || blocks === undefined) return undefined
       return blocks
     },
   })
@@ -554,7 +556,7 @@ export function createBrowserTools(ctx: Context, hub: SessionBrowserHub): ToolDe
         return { closed, released }
       }
       if (args.tab_id === undefined || args.tab_id.length === 0) {
-        throw new Error('browser_close requires either tab_id or finalize: true')
+        throw new ToolArgsError(['arguments: provide either tab_id or finalize: true'])
       }
       await hub.run(exec.agent, 'tabs.close', { tabId: args.tab_id }, exec.signal)
       return { closed: [args.tab_id], released: [] }
