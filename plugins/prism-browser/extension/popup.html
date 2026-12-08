@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="appName">Prism Browser</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <h1 data-i18n="appName">Prism Browser</h1>
+      </div>
+      <span id="version" class="version">v0.1.0</span>
+    </header>
+
+    <section id="status-card" class="status-card is-unconfigured" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <div class="status-copy">
+        <strong id="status-label" data-i18n="statusUnconfigured">Not paired</strong>
+        <span id="status-detail" data-i18n="statusUnconfiguredDetail">Paste the pairing URL from Prism Settings.</span>
+      </div>
+      <button id="refresh" class="btn-ghost" type="button" data-i18n="reconnect">Reconnect</button>
+    </section>
+
+    <form id="pairing-form" class="pairing-form">
+      <label for="pairing-url" class="field-label" data-i18n="pairingLabel">Pairing URL</label>
+      <input
+        id="pairing-url"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        data-i18n-placeholder="pairingPlaceholder"
+        placeholder="ws://127.0.0.1:3080/prism-browser/ws?token=..."
+      >
+      <p id="pairing-error" class="error-text" hidden></p>
+      <div class="pairing-actions">
+        <button type="submit" class="btn-primary" data-i18n="connect">Save &amp; Connect</button>
+        <button id="disconnect" type="button" class="btn-danger" data-i18n="disconnect" hidden>Disconnect</button>
+      </div>
+    </form>
+
+    <section class="sessions-section">
+      <div class="section-head">
+        <div class="section-title-group">
+          <h2 data-i18n="activeSessions">Active sessions</h2>
+          <span id="session-count" class="badge">0</span>
+        </div>
+        <button id="release-all" type="button" class="btn-ghost" data-i18n="releaseAll" hidden>Release all</button>
+      </div>
+      <div id="sessions" class="sessions"></div>
+    </section>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
