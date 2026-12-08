@@ -260,11 +260,19 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
     await expect(manager.execute('ch-1', 65, 'dom.click', { tabId: opened.id, node_id: '1' }))
       .rejects.toMatchObject({ value: { code: 'stale_tab' } })
 
-    // Enter keypress emits text: '\r' for form submit & textarea newlines.
+    // Enter keypress emits keyDown with text '\r' (no separate char event, which would double it).
     env.cdpCalls.length = 0
     await manager.execute('ch-1', 66, 'cua.keypress', { tabId: opened.id, keys: 'Enter' })
-    expect(env.cdpCalls.some(c => c.method === 'Input.dispatchKeyEvent' && c.params?.['type'] === 'keyDown' && c.params?.['text'] === '\r')).toBe(true)
-    expect(env.cdpCalls.some(c => c.method === 'Input.dispatchKeyEvent' && c.params?.['type'] === 'char' && c.params?.['text'] === '\r')).toBe(true)
+    const enterFrames = env.cdpCalls.filter(c => c.method === 'Input.dispatchKeyEvent')
+    expect(enterFrames.some(c => c.params?.['type'] === 'keyDown' && c.params?.['text'] === '\r')).toBe(true)
+    expect(enterFrames.some(c => c.params?.['type'] === 'char')).toBe(false)
+
+    // Printable key emits exactly one text-carrying keyDown and no separate char event.
+    env.cdpCalls.length = 0
+    await manager.execute('ch-1', 67, 'cua.keypress', { tabId: opened.id, keys: 'a' })
+    const charFrames = env.cdpCalls.filter(c => c.method === 'Input.dispatchKeyEvent' && c.params?.['text'] === 'a')
+    expect(charFrames).toHaveLength(1)
+    expect(charFrames[0]?.params?.['type']).toBe('keyDown')
 
     // Non-user debugger detach preserves the lease.
     await manager.handleDebuggerDetached(tabId, 'target_closed')
@@ -296,6 +304,18 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
       await hooked.cleanupAll('user_released')
       expect(closedEvents).toContainEqual({ epoch: 'ch-release', reason: 'user_released' })
       expect(tabCounts.at(-1)).toBe(0)
+
+      // Autonomous TTL expiry through reap() reports 'lease_expired' to the host hook.
+      const consoleError = console.error
+      console.error = () => undefined
+      try {
+        hooked.openChannel('ch-expire', 3_000, 'sess-expire')
+        hooked.renewChannel('ch-expire', 3_000)
+        await new Promise(resolve => setTimeout(resolve, 4_100))
+        expect(closedEvents).toContainEqual({ epoch: 'ch-expire', reason: 'lease_expired' })
+      } finally {
+        console.error = consoleError
+      }
 
       // Abort while tabs.create is pending closes the orphaned tab instead of leaking it.
       hooked.openChannel('ch-abort', 30_000, 'sess-abort')
@@ -404,6 +424,15 @@ describe('Extension LeaseManager, DOM redaction, and pairing URL validation', ()
     expect(env.removed).toContain(Number(createdClose.id))
     expect(env.removed).not.toContain(Number(userTabs[0]!.id))
     expect(env.removed).not.toContain(Number(createdKeep.id))
+
+    // Finalize also drops cached DOM snapshots for released tabs, so a later re-claim
+    // cannot reuse stale node_id values without a fresh dom.snapshot.
+    const reTabs = await manager.execute('ch-1', 51, 'user.openTabs', {}) as Array<Record<string, unknown>>
+    const keptEntry = reTabs.find(t => t['id'] === createdKeep.id)!
+    const reClaimed = await manager.execute('ch-1', 52, 'tabs.claim', { tabId: keptEntry['id'], generation: keptEntry['generation'] }) as Record<string, unknown>
+    expect(reClaimed['id']).toBe(createdKeep.id)
+    await expect(manager.execute('ch-1', 53, 'dom.click', { tabId: createdKeep.id, node_id: '1' }))
+      .rejects.toMatchObject({ value: { code: 'stale_tab' } })
   })
 
   it('redacts sensitive input values across every sensitive pattern while preserving ordinary inputs', () => {

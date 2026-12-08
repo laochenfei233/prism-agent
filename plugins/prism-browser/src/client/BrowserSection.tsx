@@ -79,14 +79,12 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
   }, [refresh])
 
   const copyText = useCallback(async (text: string, which: 'url' | 'path'): Promise<void> => {
-    let copied = false
     try {
       await navigator.clipboard.writeText(text)
-      copied = true
     } catch (cause) {
       void cause // Clipboard API denied in insecure context; text remains selectable.
+      return
     }
-    if (!copied) return
     setCopiedKey(which)
     window.setTimeout(() => {
       setCopiedKey(prev => prev === which ? null : prev)

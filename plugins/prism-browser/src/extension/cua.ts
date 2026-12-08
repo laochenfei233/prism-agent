@@ -361,9 +361,10 @@ async function keypress(target: { tabId: number }, rawKeys: unknown, signal: Abo
   for (const key of ordinary.length > 0 ? ordinary : keys) {
     const mapped = mapKey(key)
     const commands = editingCommands(keys, key)
+    // keyDown with text performs the text insertion itself; a separate char event would double it.
     const emitText = mapped.text !== undefined && (modifiers & 7) === 0
     await sendCdp(target, 'Input.dispatchKeyEvent', {
-      type: 'keyDown',
+      type: emitText ? 'keyDown' : 'rawKeyDown',
       key: mapped.key,
       code: mapped.code,
       windowsVirtualKeyCode: mapped.virtualKey,
@@ -371,9 +372,6 @@ async function keypress(target: { tabId: number }, rawKeys: unknown, signal: Abo
       ...(emitText ? { text: mapped.text, unmodifiedText: mapped.text } : {}),
       ...(commands.length > 0 ? { commands } : {}),
     }, signal)
-    if (emitText) {
-      await sendCdp(target, 'Input.dispatchKeyEvent', { type: 'char', text: mapped.text }, signal)
-    }
     await sendCdp(target, 'Input.dispatchKeyEvent', {
       type: 'keyUp',
       key: mapped.key,

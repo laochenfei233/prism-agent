@@ -824,6 +824,7 @@ export class LeaseManager {
     if (lease === undefined) return undefined
     this.leases.delete(tabId)
     lease.revocation.abort(new DOMException('lease revoked', 'AbortError'))
+    this.channels.get(lease.channelEpoch)?.domSnapshots.delete(tabId)
     if (![...this.leases.values()].some(other => other.channelEpoch === lease.channelEpoch)) {
       const channel = this.channels.get(lease.channelEpoch)
       if (channel !== undefined) {

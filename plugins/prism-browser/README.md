@@ -40,7 +40,7 @@ pnpm --dir plugins/prism-browser run build
 
 2. Mount the plugin in your Prism profile (or pass `--patch plugins/prism-browser/cordis.patch.yml` to `dsh web`).
 3. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `plugins/prism-browser/extension/`.
-4. In Prism Web/Desktop, open **Settings -> Browser extension**, copy the **Pairing URL**, paste it into the Prism Browser toolbar popup, and click **Save & Connect**.
+4. In Prism Web/Desktop, open **Settings -> Browser extension**, copy the **Pairing URL**, paste it into the Prism Browser toolbar popup, and click **Save & connect**.
 
 ## Verification
 
