@@ -64,9 +64,10 @@ function maskPairingUrl(url: string): string {
     const parsed = new URL(url)
     const token = parsed.searchParams.get('token')
     if (token && token.length > 8) {
-      parsed.searchParams.set('token', `${token.slice(0, 6)}••••••••${token.slice(-4)}`)
+      // Replace in the raw href: a URL round-trip percent-encodes the bullets.
+      return url.replace(token, `${token.slice(0, 6)}••••••••${token.slice(-4)}`)
     }
-    return parsed.href
+    return url
   } catch (error) {
     void error // Unparseable URL returns generic mask.
     return '••••••••'
