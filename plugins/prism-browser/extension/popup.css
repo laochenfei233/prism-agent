@@ -11,8 +11,8 @@ body {
 .header { display: flex; align-items: center; justify-content: space-between; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .logo {
-  width: 20px; height: 20px; border-radius: 6px;
-  background: linear-gradient(135deg, #4f46e5, #06b6d4);
+  width: 20px; height: 20px;
+  color: var(--accent, #4f46e5);
   display: inline-block;
 }
 h1 { margin: 0; font-size: 15px; font-weight: 600; }
