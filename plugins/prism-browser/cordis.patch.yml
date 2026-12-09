@@ -1,0 +1,10 @@
+# Prism Browser: Host WebSocket bridge, native browser_* tools, system-prompt
+# guidance, and Web Settings pairing section. The browser half joins the client
+# roster through the package's `dsh.client` manifest.
+- insert:
+    - id: prism-browser
+      name: '@prism/prism-browser'
+      config:
+        tokenFile: !!js dshHomePath('prism-browser', 'token')
+        leaseTtlMs: 30000
+        commandTimeoutMs: 30000

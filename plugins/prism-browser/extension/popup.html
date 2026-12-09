@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="appName">Prism Browser</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <g stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 L20.66 7 L20.66 17 L12 22 L3.34 17 L3.34 7 Z"/>
+            <path d="M12 12 L12 2 M12 12 L20.66 7 M12 12 L20.66 17 M12 12 L12 22 M12 12 L3.34 17 M12 12 L3.34 7"/>
+          </g>
+          <g fill="currentColor">
+            <circle cx="12" cy="12" r="3.2"/>
+            <circle cx="12" cy="2" r="2.6"/><circle cx="20.66" cy="7" r="2.6"/><circle cx="20.66" cy="17" r="2.6"/>
+            <circle cx="12" cy="22" r="2.6"/><circle cx="3.34" cy="17" r="2.6"/><circle cx="3.34" cy="7" r="2.6"/>
+          </g>
+        </svg>
+        <h1 data-i18n="appName">Prism Browser</h1>
+      </div>
+      <span id="version" class="version">v0.1.0</span>
+    </header>
+
+    <section id="status-card" class="status-card is-unconfigured" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <div class="status-copy">
+        <strong id="status-label" data-i18n="statusUnconfigured">Not paired</strong>
+        <span id="status-detail" data-i18n="statusUnconfiguredDetail">Generate a pairing code from Prism Settings.</span>
+      </div>
+      <button id="refresh" class="btn-ghost" type="button" data-i18n="reconnect">Reconnect</button>
+    </section>
+
+    <form id="pairing-form" class="pairing-form">
+      <label for="pairing-code" class="field-label" data-i18n="codeLabel">Pairing code</label>
+      <div class="code-row">
+        <input
+          id="pairing-code"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="9"
+          data-i18n-placeholder="codePlaceholder"
+          placeholder="XXXX-XXXX"
+        >
+        <button type="submit" class="btn-primary" data-i18n="connectByCode">Connect</button>
+      </div>
+      <p id="code-error" class="error-text" hidden></p>
+      <details id="advanced" class="advanced">
+        <summary data-i18n="advancedSummary">Use the full pairing URL (advanced)</summary>
+        <label for="pairing-url" class="field-label" data-i18n="pairingLabel">Pairing URL</label>
+        <input
+          id="pairing-url"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          data-i18n-placeholder="pairingPlaceholder"
+          placeholder="ws://127.0.0.1:3080/prism-browser/ws?token=..."
+        >
+        <p id="pairing-error" class="error-text" hidden></p>
+        <div class="pairing-actions">
+          <button type="button" id="save-url" class="btn-primary" data-i18n="connect">Save &amp; connect</button>
+          <button id="disconnect" type="button" class="btn-danger" data-i18n="disconnect" hidden>Disconnect</button>
+        </div>
+      </details>
+    </form>
+
+    <section class="sessions-section">
+      <div class="section-head">
+        <div class="section-title-group">
+          <h2 data-i18n="activeSessions">Active sessions</h2>
+          <span id="session-count" class="badge">0</span>
+        </div>
+        <button id="release-all" type="button" class="btn-ghost" data-i18n="releaseAll" hidden>Release all</button>
+      </div>
+      <div id="sessions" class="sessions"></div>
+    </section>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

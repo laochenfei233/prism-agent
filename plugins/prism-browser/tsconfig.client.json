@@ -1,0 +1,12 @@
+{
+  // Out-of-tree Web Client face: keeps browser globals and JSX isolated from Host code.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "types": []
+  },
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "src/routes.ts", "tests/client/**/*.ts"],
+  "exclude": []
+}
