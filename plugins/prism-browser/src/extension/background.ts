@@ -322,6 +322,101 @@ async function buildPopupStatus(): Promise<PopupStatusResponse> {
 }
 
 /**
+ * Zero-input pairing: probe candidate local ports for an open discovery
+ * window (`GET /prism-browser/discover`, loopback-only, window-gated by the
+ * Settings page) and adopt the offered pairing URL.
+ * @returns popup-visible result plus refreshed status.
+ */
+async function autoDiscoverAndConnect(): Promise<{ ok: boolean; error?: string; status: PopupStatusResponse }> {
+  await bootReady
+  const saved = await chrome.storage.local.get(LAST_PORT_KEY)
+  const savedPort = typeof saved[LAST_PORT_KEY] === 'number' ? saved[LAST_PORT_KEY] as number : 0
+  const ports = [...new Set<number>([
+    ...(savedPort > 0 ? [savedPort] : []),
+    ...QUICK_CONNECT_PORTS,
+  ])]
+
+  clearReconnectTimer()
+  state = 'connecting'
+  lastError = null
+
+  for (const port of ports) {
+    const offerUrl = `http://127.0.0.1:${String(port)}/prism-browser/discover`
+    const outcome = await new Promise<{ kind: 'issued'; pairingUrl: string } | { kind: 'failed'; reason: string }>((resolve) => {
+      const timer = setTimeout(() => resolve({ kind: 'failed', reason: 'timeout' }), 2_000)
+      try {
+        fetch(offerUrl, { signal: AbortSignal.timeout(1_800) })
+          .then(async (response) => {
+            if (!response.ok) {
+              clearTimeout(timer)
+              resolve({ kind: 'failed', reason: `http ${String(response.status)}` })
+              return
+            }
+            const offer = (await response.json()) as { pairing_url?: string }
+            if (typeof offer['pairing_url'] !== 'string' || offer['pairing_url'].length === 0) {
+              clearTimeout(timer)
+              resolve({ kind: 'failed', reason: 'no pairing_url in offer' })
+              return
+            }
+            // Claim the offer with a code-less socket on the WS path of the same port.
+            const claimed = new WebSocket(offer['pairing_url'])
+            claimed.addEventListener('open', () => {
+              const identity = detectBrowserIdentity()
+              send(claimed, {
+                type: 'provider_hello',
+                protocol: BROWSER_PROTOCOL_VERSION,
+                extension_id: chrome.runtime.id,
+                extension_version: chrome.runtime.getManifest().version,
+                browser_family: identity.family,
+                browser_name: identity.name,
+              })
+            })
+            claimed.addEventListener('message', (event) => {
+              if (typeof event.data !== 'string') return
+              try {
+                const frame = JSON.parse(event.data) as Record<string, unknown>
+                if (frame['type'] === 'provider_hello_ack') {
+                  clearTimeout(timer)
+                  resolve({ kind: 'issued', pairingUrl: offer['pairing_url']! })
+                }
+              } catch (error) {
+                void error // Non-JSON frames cannot carry handshake data.
+              }
+            })
+            claimed.addEventListener('close', (event) => {
+              clearTimeout(timer)
+              resolve({ kind: 'failed', reason: `claim close ${String(event.code)}` })
+            })
+            claimed.addEventListener('error', () => {
+              clearTimeout(timer)
+              resolve({ kind: 'failed', reason: 'claim error' })
+            })
+          })
+          .catch((cause: unknown) => {
+            clearTimeout(timer)
+            resolve({ kind: 'failed', reason: cause instanceof Error ? cause.message : String(cause) })
+          })
+      } catch (error) {
+        clearTimeout(timer)
+        resolve({ kind: 'failed', reason: error instanceof Error ? error.message : String(error) })
+      }
+    })
+    if (outcome.kind === 'issued') {
+      pairingUrlMutated = true
+      pairingUrl = outcome.pairingUrl
+      await chrome.storage.local.set({ [PAIRING_URL_KEY]: pairingUrl, [LAST_PORT_KEY]: port })
+      backoffMs = INITIAL_BACKOFF_MS
+      void connect()
+      return { ok: true, status: await buildPopupStatus() }
+    }
+  }
+
+  state = pairingUrl ? 'connecting' : 'disconnected'
+  lastError = null
+  return { ok: false, status: await buildPopupStatus() }
+}
+
+/**
  * Quick-connect with a one-time pairing code: try candidate local ports with
  * `ws://127.0.0.1:<port>/prism-browser/ws?code=<code>`; the host admits the
  * socket and replies `pairing_issued` carrying the durable pairing URL, which
@@ -515,7 +610,15 @@ chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
       clearReconnectTimer()
       backoffMs = INITIAL_BACKOFF_MS
       if (state === 'auth_error') state = 'disconnected'
-      void bootReady.then(() => connect()).then(() => buildPopupStatus()).then(sendResponse)
+      void bootReady.then(async () => {
+        if (!ready && !pairingUrl) {
+          // Fresh machine or rotated host: try zero-input discovery first.
+          const attempt = await autoDiscoverAndConnect()
+          if (attempt.ok) return attempt
+        }
+        void connect()
+        return buildPopupStatus()
+      }).then(sendResponse)
       return true
     case 'popup_release_all':
       void manager.cleanupAll('user_released').then(() => buildPopupStatus()).then(sendResponse)

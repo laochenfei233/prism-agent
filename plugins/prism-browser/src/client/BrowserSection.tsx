@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
+  BROWSER_DISCOVERY_OPEN_PATH,
   BROWSER_ICON_PATH,
   BROWSER_OPEN_FOLDER_PATH,
   BROWSER_OPEN_PAGE_PATH,
@@ -93,6 +94,9 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
   const refresh = useCallback(async (): Promise<void> => {
     const seq = ++seqRef.current
     try {
+      // Opening this section arms the zero-input discovery window so the
+      // extension popup pairs without any typing while the user is here.
+      await fetch(BROWSER_DISCOVERY_OPEN_PATH, { method: 'POST' }).catch(() => undefined)
       const next = await fetchStatus(BROWSER_STATUS_PATH, 'GET')
       if (seqRef.current === seq) {
         setStatus(next)
@@ -330,6 +334,11 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
       <section className="pb-card">
         <h3 className="pb-card-title">{t('pairing.title')}</h3>
         <p className="pb-meta">{t('pairing.codeHint')}</p>
+        <div className="pb-meta">{t('pairing.discovery.status', {
+          minutes: status?.discovery === null || status?.discovery === undefined
+            ? 0
+            : Math.max(1, Math.round((status.discovery.expiresAt - Date.now()) / 60_000)),
+        })}</div>
         {status?.pairingCode != null ? (
           <>
             <div className="pb-code pb-code-strong">{status.pairingCode.code}</div>

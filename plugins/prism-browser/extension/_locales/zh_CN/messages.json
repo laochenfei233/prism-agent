@@ -10,6 +10,7 @@
   "statusDisconnectedDetail": { "message": "请检查 Prism Agent 是否正在运行且端口一致。" },
   "statusAuthError": { "message": "令牌已失效" },
   "statusAuthErrorDetail": { "message": "配对令牌已轮换或无效，请重新生成配对码或粘贴完整配对地址。" },
+  "autoPairing": { "message": "正在自动配对本机 Prism…" },
   "codeLabel": { "message": "配对码" },
   "codePlaceholder": { "message": "XXXX-XXXX" },
   "connectByCode": { "message": "连接" },

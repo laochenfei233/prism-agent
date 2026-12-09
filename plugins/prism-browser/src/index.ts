@@ -22,10 +22,13 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import { BrowserExtensionBridge } from './bridge.ts'
+import { DiscoveryWindowStore } from './discovery.ts'
 import { readBrowserIconPng } from './icons.ts'
 import { BROWSER_LIMITS, isRecord } from './protocol.ts'
 import { PairingCodeStore, type PairingCodeView } from './pairing-code.ts'
 import {
+  BROWSER_DISCOVER_PATH,
+  BROWSER_DISCOVERY_OPEN_PATH,
   BROWSER_ICON_PATH,
   BROWSER_OPEN_FOLDER_PATH,
   BROWSER_OPEN_PAGE_PATH,
@@ -39,7 +42,7 @@ import {
 import { detectInstalledBrowsers, openExtensionFolder, openExtensionsPage } from './platform-browsers.ts'
 import { BrowserPrefsStore } from './prefs.ts'
 import { SessionBrowserHub } from './sessions.ts'
-import { authorizeBridgeUpgrade, PairingTokenStore } from './token.ts'
+import { authorizeBridgeUpgrade, isLoopbackHostHeader, PairingTokenStore } from './token.ts'
 import { BROWSER_GUIDANCE, createBrowserTools } from './tools.ts'
 
 export { BrowserBridgeError, BrowserExtensionBridge } from './bridge.ts'
@@ -55,6 +58,8 @@ export {
   providerTabId,
 } from './protocol.ts'
 export {
+  BROWSER_DISCOVER_PATH,
+  BROWSER_DISCOVERY_OPEN_PATH,
   BROWSER_ICON_PATH,
   BROWSER_OPEN_FOLDER_PATH,
   BROWSER_OPEN_PAGE_PATH,
@@ -68,6 +73,7 @@ export {
   type ConnectedBrowserView,
   type PairingCodeView,
 } from './routes.ts'
+export { DiscoveryWindowStore, DISCOVERY_WINDOW_TTL_MS } from './discovery.ts'
 export { readBrowserIconPng } from './icons.ts'
 export { normalizeCode, PairingCodeStore } from './pairing-code.ts'
 export { detectInstalledBrowsers, openExtensionFolder, openExtensionsPage } from './platform-browsers.ts'
@@ -171,6 +177,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 export class PrismBrowserService extends Service {
   private surfaceDisposer: (() => void) | undefined
   private readonly pairingCodes: PairingCodeStore
+  private readonly discovery = new DiscoveryWindowStore()
 
   constructor(
     ctx: Context,
@@ -236,6 +243,21 @@ export class PrismBrowserService extends Service {
     return this.pairingCodes.isValid(code)
   }
 
+  /** Open (or refresh) the zero-input auto-pairing discovery window. */
+  openDiscoveryWindow(): { readonly expiresAt: number } {
+    return this.discovery.open()
+  }
+
+  /**
+   * Serve the pairing offer to a loopback caller during an open window.
+   * @param hostHeader - the caller's HTTP Host header (dns-rebinding defense).
+   * @returns the pairing URL when loopback and the window is open, else null.
+   */
+  pairingOfferFor(hostHeader: string | undefined): string | null {
+    if (!isLoopbackHostHeader(hostHeader) || !this.discovery.isOpen()) return null
+    return buildPairingUrl(this.ctx, this.tokens.token)
+  }
+
   /** Current connection status, pairing info, and install-assist views for the owner Settings UI. */
   status(): BrowserExtensionStatus {
     return {
@@ -247,13 +269,15 @@ export class PrismBrowserService extends Service {
       toolsEnabled: this.toolsEnabled,
       browsers: detectInstalledBrowsers(process.platform),
       pairingCode: this.pairingCodes.active() ?? null,
+      discovery: this.discovery.view() ?? null,
     }
   }
 
-  /** Rotate the pairing token on disk, drop existing extension sockets, and return updated status. */
+  /** Rotate the pairing token on disk, drop existing extension sockets, close pairing offers, and return updated status. */
   async rotateToken(): Promise<BrowserExtensionStatus> {
     await this.tokens.rotate()
     this.bridge.disconnectAll(4001, 'token_rotated')
+    this.discovery.close()
     return this.status()
   }
 }
@@ -339,6 +363,29 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       },
     }), 'prism-browser.icon-route')
 
+    // Zero-input pairing: during a discovery window the extension popup probes
+    // this anonymous route and claims the pairing offer. Loopback-only (Host
+    // fence) and window-gated (the owner opened the Settings section), so the
+    // offer is served only while the user is actively setting things up.
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: BROWSER_DISCOVER_PATH,
+      auth: 'anonymous',
+      handler: (req, res) => {
+        if (req.method !== 'GET') {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('not found')
+          return
+        }
+        const offer = service.pairingOfferFor(req.headers.host)
+        if (offer === null) {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('not found')
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ pairing_url: offer }))
+      },
+    }), 'prism-browser.discover-route')
+
     webCtx.effect(() => webCtx.webServer.registerUpgrade({
       path: BROWSER_WS_PATH,
       auth: 'anonymous',
@@ -404,6 +451,16 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       requestBody: 'buffered',
       fetch: () => Promise.resolve(jsonResponse(service.issuePairingCode())),
     }), 'prism-browser.http-pairing-code')
+
+    apiCtx.effect(() => apiCtx.connection.fetch.register({
+      path: BROWSER_DISCOVERY_OPEN_PATH,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: () => {
+        const window = service.openDiscoveryWindow()
+        return Promise.resolve(jsonResponse({ ...service.status(), discovery: window }))
+      },
+    }), 'prism-browser.http-discovery-open')
 
     apiCtx.effect(() => apiCtx.connection.fetch.register({
       path: BROWSER_OPEN_FOLDER_PATH,

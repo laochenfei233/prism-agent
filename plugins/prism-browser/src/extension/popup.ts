@@ -28,6 +28,10 @@ const sessionsRoot = req<HTMLElement>('sessions')
 
 let inputDirty = false
 let polling = false
+let lastStatus: PopupStatusResponse | undefined
+let autoPairAttempt = false
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => { window.setTimeout(resolve, ms) })
 
 localize()
 
@@ -66,6 +70,19 @@ releaseAllBtn.addEventListener('click', () => {
 })
 
 void pollStatus()
+
+// Zero-input pairing: when the popup opens on an unpaired extension, probe the
+// local Prism Host for an open discovery window (the user just opened Settings).
+void (async (): Promise<void> => {
+  await sleep(300)
+  if (autoPairAttempt) return
+  autoPairAttempt = true
+  if (lastStatus === undefined || lastStatus.state === 'connected' || lastStatus.state === 'connecting') return
+  statusDetail.textContent = t('autoPairing')
+  const res = await chrome.runtime.sendMessage<PopupStatusResponse>({ type: 'popup_reconnect' })
+  render(res)
+})()
+
 window.setInterval(() => { void pollStatus() }, POLL_INTERVAL_MS)
 
 function t(key: string, subs?: string | string[]): string {
@@ -89,6 +106,7 @@ async function pollStatus(): Promise<void> {
   polling = true
   try {
     const status = await chrome.runtime.sendMessage<PopupStatusResponse>({ type: 'popup_status' })
+    lastStatus = status
     render(status)
   } catch (error) {
     render({

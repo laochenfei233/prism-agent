@@ -10,6 +10,7 @@
   "statusDisconnectedDetail": { "message": "Check that Prism Agent is running on this port." },
   "statusAuthError": { "message": "Token rejected" },
   "statusAuthErrorDetail": { "message": "Token was rotated or invalid. Generate a new pairing code or paste the full pairing URL." },
+  "autoPairing": { "message": "Auto-pairing with local Prism..." },
   "codeLabel": { "message": "Pairing code" },
   "codePlaceholder": { "message": "XXXX-XXXX" },
   "connectByCode": { "message": "Connect" },

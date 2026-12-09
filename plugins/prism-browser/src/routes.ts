@@ -16,6 +16,12 @@ export const BROWSER_ROTATE_TOKEN_PATH = '/api/prism-browser/rotate-token'
 /** Authenticated owner route issuing the one-time quick-connect pairing code. */
 export const BROWSER_PAIRING_CODE_PATH = '/api/prism-browser/pairing-code'
 
+/** Anonymous loopback route the extension popup probes for zero-input pairing. */
+export const BROWSER_DISCOVER_PATH = '/prism-browser/discover'
+
+/** Authenticated owner route opening/refreshing the discovery window. */
+export const BROWSER_DISCOVERY_OPEN_PATH = '/api/prism-browser/discovery/open'
+
 /** Authenticated owner route serving an installed browser's real icon PNG. */
 export const BROWSER_ICON_PATH = '/prism-browser/icon'
 
@@ -68,4 +74,6 @@ export interface BrowserExtensionStatus {
   readonly browsers: readonly BrowserInstallView[]
   /** The live quick-connect code, or null when none is active. */
   readonly pairingCode: PairingCodeView | null
+  /** The open auto-pairing discovery window, or null when closed. */
+  readonly discovery: { readonly expiresAt: number } | null
 }

@@ -32,6 +32,7 @@ export type BrowserLocaleKey =
   | 'status.controlledTabs'
   | 'status.refresh'
   | 'pairing.title'
+  | 'pairing.discovery.status'
   | 'pairing.codeHint'
   | 'pairing.code.generate'
   | 'pairing.code.regenerate'
@@ -84,6 +85,7 @@ export const en: Record<BrowserLocaleKey, string> = {
   'status.controlledTabs': 'Controlled tabs: {count}',
   'status.refresh': 'Refresh',
   'pairing.title': 'Pairing',
+  'pairing.discovery.status': 'Auto-pairing window open — the extension pairs itself when you open its popup ({minutes} min left).',
   'pairing.codeHint': 'Generate a pairing code, then type it in the Prism Browser extension popup to connect automatically.',
   'pairing.code.generate': 'Generate pairing code',
   'pairing.code.regenerate': 'Regenerate pairing code',
@@ -137,6 +139,7 @@ export const zh: Record<BrowserLocaleKey, string> = {
   'status.controlledTabs': '受控标签页：{count}',
   'status.refresh': '刷新',
   'pairing.title': '配对',
+  'pairing.discovery.status': '自动配对窗口已开启——现在打开扩展弹窗即可自动完成连接（剩 {minutes} 分钟）。',
   'pairing.codeHint': '生成配对码，在 Prism Browser 扩展弹窗中输入即可自动完成连接。',
   'pairing.code.generate': '生成配对码',
   'pairing.code.regenerate': '重新生成配对码',
