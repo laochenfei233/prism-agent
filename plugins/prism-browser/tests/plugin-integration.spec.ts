@@ -21,7 +21,13 @@ import { ToolsService } from '@deepseek-ai/dsh-tools'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import * as PrismBrowser from '../src/index.ts'
 import { BROWSER_PROTOCOL_VERSION } from '../src/protocol.ts'
-import { BROWSER_ROTATE_TOKEN_PATH, BROWSER_STATUS_PATH } from '../src/routes.ts'
+import {
+  BROWSER_OPEN_FOLDER_PATH,
+  BROWSER_OPEN_PAGE_PATH,
+  BROWSER_ROTATE_TOKEN_PATH,
+  BROWSER_STATUS_PATH,
+  BROWSER_TOGGLE_PATH,
+} from '../src/routes.ts'
 
 /** Valid 1x1 transparent PNG encoded as canonical base64. */
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -125,11 +131,11 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
       await rm(dir, { recursive: true, force: true })
     })
 
-    return { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin: webServer.getOrigin() }
+    return { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin: webServer.getOrigin(), homeDir: dir }
   }
 
   it('registers all 11 tools, guidance, browserUse slot, enforces auth & screenshot admission, and cleans up completely on dispose', async () => {
-    const { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin } = await mountStack()
+    const { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin, homeDir } = await mountStack()
 
     // 1. All 11 browser_* tools and browserUse slot are registered.
     const schemas = tools.schemas()
@@ -153,15 +159,25 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     const assembledPrompt = renderPrompt(await systemPrompt.assemble({}))
     expect(assembledPrompt).toContain('Prism Browser tools')
 
-    // 2. Owner HTTP status route returns pairing URL and disconnected status.
+    // 2. Owner HTTP status route returns pairing URL, toggle state, and browser install views.
     const statusRes = await fetch(`${origin}${BROWSER_STATUS_PATH}`, {
       headers: { cookie: 'test-owner=1' },
     })
     expect(statusRes.status).toBe(200)
     const statusBody = await statusRes.json() as PrismBrowser.BrowserExtensionStatus
     expect(statusBody.connected).toBe(false)
+    expect(statusBody.toolsEnabled).toBe(true)
     expect(statusBody.pairingUrl).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/prism-browser\/ws\?token=[0-9a-f]{64}$/u)
     expect(statusBody.extensionPath).toBe(join(PKG_ROOT, 'extension'))
+    expect(statusBody.browsers.length).toBeGreaterThanOrEqual(1)
+    for (const view of statusBody.browsers) {
+      expect(typeof view.id).toBe('string')
+      expect(typeof view.name).toBe('string')
+      expect(typeof view.installed).toBe('boolean')
+      expect(view.extensionsUrl).toMatch(/^[a-z]+:\/\/extensions$/u)
+      expect(view.color).toMatch(/^#[0-9A-Fa-f]{6}$/u)
+    }
+    expect(statusBody.browsers.some(view => view.id === 'chrome')).toBe(true)
 
     // Unauthenticated HTTP request to status route is denied (401).
     const unauthStatus = await fetch(`${origin}${BROWSER_STATUS_PATH}`)
@@ -355,6 +371,50 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(rotatedBody.connected).toBe(false)
     expect(await wsClosed).toBe(4001)
 
+    // 7b. Toggle route disables the tool surface, persists prefs, and re-enables it.
+    const toggle = async (enabled: boolean): Promise<PrismBrowser.BrowserExtensionStatus> => {
+      const response = await fetch(`${origin}${BROWSER_TOGGLE_PATH}`, {
+        method: 'POST',
+        headers: { cookie: 'test-owner=1', 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      })
+      expect(response.status).toBe(200)
+      return await response.json() as PrismBrowser.BrowserExtensionStatus
+    }
+
+    const offBody = await toggle(false)
+    expect(offBody.toolsEnabled).toBe(false)
+    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
+    expect(renderPrompt(await systemPrompt.assemble({}))).not.toContain('Prism Browser tools')
+    const persisted = JSON.parse(await readFile(join(homeDir, 'prefs.json'), 'utf8')) as { enabled: boolean }
+    expect(persisted.enabled).toBe(false)
+
+    const onBody = await toggle(true)
+    expect(onBody.toolsEnabled).toBe(true)
+    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
+    expect(renderPrompt(await systemPrompt.assemble({}))).toContain('Prism Browser tools')
+    expect((JSON.parse(await readFile(join(homeDir, 'prefs.json'), 'utf8')) as { enabled: boolean }).enabled).toBe(true)
+
+    // Malformed toggle body fails loud with 400 and keeps the current state.
+    const badToggle = await fetch(`${origin}${BROWSER_TOGGLE_PATH}`, {
+      method: 'POST',
+      headers: { cookie: 'test-owner=1', 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: 'yes' }),
+    })
+    expect(badToggle.status).toBe(400)
+    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
+
+    // Unknown browser id answers ok:false without launching anything.
+    const openUnknown = await fetch(`${origin}${BROWSER_OPEN_PAGE_PATH}`, {
+      method: 'POST',
+      headers: { cookie: 'test-owner=1', 'content-type': 'application/json' },
+      body: JSON.stringify({ browser: 'netscape-navigator' }),
+    })
+    expect(openUnknown.status).toBe(200)
+    const openUnknownBody = await openUnknown.json() as { ok: boolean; error?: string }
+    expect(openUnknownBody.ok).toBe(false)
+    expect(openUnknownBody.error).toContain('not installed')
+
     // 8. Disposing the plugin fiber removes ALL tools, guidance, browserUse, service, HTTP routes, and WS upgrade.
     await browserFiber.dispose()
     expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
@@ -362,8 +422,9 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(ctx.get('prismBrowser')).toBeUndefined()
     const afterPrompt = renderPrompt(await systemPrompt.assemble({}))
     expect(afterPrompt).not.toContain('Prism Browser tools')
-    expect((await fetch(`${origin}${BROWSER_STATUS_PATH}`, { headers: { cookie: 'test-owner=1' } })).status).toBe(404)
-    expect((await fetch(`${origin}${BROWSER_ROTATE_TOKEN_PATH}`, { method: 'POST', headers: { cookie: 'test-owner=1' } })).status).toBe(404)
+    for (const path of [BROWSER_STATUS_PATH, BROWSER_TOGGLE_PATH, BROWSER_OPEN_PAGE_PATH, BROWSER_OPEN_FOLDER_PATH]) {
+      expect((await fetch(`${origin}${path}`, { method: 'POST', headers: { cookie: 'test-owner=1' } })).status).toBe(404)
+    }
     // Upgrade route was removed: dialing `/prism-browser/ws` closes without 101 Switching Protocols.
     const afterUpgrade = await probeUpgrade(rotatedBody.pairingUrl!, EXT_ORIGIN)
     expect(afterUpgrade).not.toMatch(/^HTTP\/1\.1 101/u)

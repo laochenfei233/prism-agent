@@ -2,8 +2,8 @@
 feature: prism-browser
 status: delivered
 updated: 2026-12-09
-branch: feat/prism-browser
-commits: 91924e9ea560e59562b6539eb5ff4637fe67fa68..HEAD
+branch: merged into master
+commits: 91924e9ea560e59562b6539eb5ff4637fe67fa68..866fa712
 ---
 
 # Prism Browser: Chrome MV3 Extension and Direct WebSocket Browser Provider
@@ -23,6 +23,7 @@ The Chrome MV3 extension (`extension/`, load-unpacked, Chrome 116+) connects dir
 - `node --check lib/index.js && node --check lib/client.js && node --check extension/background.js && node --check extension/popup.js` — PASS.
 - `node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts` — PASS (6 files, 19 tests + 1 opt-in): token store + fence (incl. multi-valued header arrays), real loopback WebSocket bridge (handshake, channel multiplexing, renewal, cancellation, disconnect, rotation close `4001`), extension `LeaseManager` (journal recovery, observation-gated claims with generation/origin/title guards, HTTP(S)-only, DOM redaction through the real injected walker, nav/mutation/failure snapshot invalidation, `canceled_by_user` revocation with visual cleanup, TTL-expiry `channel_closed` notification, orphaned-tab cleanup, finalize snapshot drop, Enter `\r` single-dispatch), real Cordis composition (11 tools, guidance, `browserUse` slot reservation, both PNG and JPEG durable image admission, text fallback, raw upgrade probes for 403/401, live `controlledTabs` in status, complete disposal to 404/non-101/undefined service), and client `settings.section` registration/cleanup on a real `SlotRegistry` + `LocaleRuntime`.
 - `PRISM_BROWSER_E2E=1 node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts tests/interactive.e2e.spec.ts` — PASS: live interactive E2E in a real headless Chromium 150 (`--load-extension` of the packaged `extension/`). The spec pairs through the extension popup's own save path over CDP, then drives the complete loop against a locally served page: `browser_open` (real tab), `browser_dom` (real walker output), `browser_click` (trusted CDP click visibly mutating the page button text), `browser_type` (real `Input.insertText`), `browser_keypress` Enter (reaching the page's keydown handler), JPEG `browser_screenshot` (durable image admission), navigation invalidation (old `node_id` fails `stale_tab`), live `controlledTabs` in the owner status, and `browser_close` finalize closing the real tab. Skips cleanly without `PRISM_BROWSER_E2E=1` or a missing Chromium binary (`PRISM_BROWSER_CHROMIUM` overrides the path).
+- Settings toggle & install assist (2026-12-09 amendment): `tests/platform-browsers.spec.ts` (6 tests) proves per-platform catalog order, extension schemes, detection from macOS app bundles / Windows executables / Linux bins, pure launch-spec building, and fail-closed `openExtensionsPage` for unknown ids. The real Cordis composition test additionally proves the toggle route live-disposes and re-registers the 11 tools + guidance, persists `$DSH_HOME/prism-browser/prefs.json`, answers 400 on malformed bodies, returns `ok: false` without launching for uninstalled browsers, exposes `toolsEnabled` + `browsers` install views on the status route, and disposes every new route on plugin teardown. Full suite after the amendment: 7 files, 25 tests + 1 opt-in, PASS; live E2E re-run PASS.
 - `lefthook` pre-commit (oxlint 0 warnings/0 errors, whitespace, vendor manifest guard) — PASS on every commit.
 - Two independent reviewer passes: the first found 7 critical defects and 3 acceptance-test gaps (all fixed in `23f68693`); the second confirmed spec compliance and codebase consistency PASS, caught one critical CDP double-character dispatch regression and 4 minor items (all fixed in `691de935`, with the fix re-verified by the full check suite above).
 
@@ -57,8 +58,11 @@ WorkBuddy's browser extension solves this UX cleanly with a Chrome MV3 extension
   2. Reject any `Origin` header other than absent (non-browser tests) or `chrome-extension://<32 lowercase a-p chars>` with `403` (blocks every `http://` / `https://` web page); multi-valued header arrays fail closed.
   3. Extract pairing token from `?token=<hex>` query parameter or `Authorization: Bearer <hex>` header and verify with `crypto.timingSafeEqual`; reject missing/invalid token with `401`.
 - **Authenticated Settings HTTP routes**: registered through `ctx.connection.fetch.register(...)` (inheriting Prism's `/api` owner auth + Host/Origin fence):
-  - `GET /api/prism-browser/status` — returns `{ connected, browser, pairingUrl, extensionPath, tokenFingerprint }` (where `pairingUrl` uses the live loopback WebServer origin and current pairing token, and `browser` includes `activeSessions` and `controlledTabs`).
+  - `GET /api/prism-browser/status` — returns `{ connected, browser, pairingUrl, extensionPath, tokenFingerprint, toolsEnabled, browsers }` (where `pairingUrl` uses the live loopback WebServer origin and current pairing token, `browser` includes `activeSessions` and `controlledTabs`, and `browsers` carries per-platform install detection for the Settings install rows).
   - `POST /api/prism-browser/rotate-token` — rotates the persisted token, drops active extension sockets with close code `4001`, and returns updated status.
+  - `POST /api/prism-browser/toggle` — `{ enabled: boolean }`; persists the preference, live-enables/disables the tool surface, returns updated status; malformed body answers 400.
+  - `POST /api/prism-browser/open-extensions-page` — `{ browser: string }`; launches the installed browser at its extensions page (fails closed with `ok: false` for unknown or not-installed ids).
+  - `POST /api/prism-browser/open-extension-folder` — opens the packaged extension folder in the platform file manager.
 
 ### S2.3 Wire Protocol & Session Lease Semantics
 
@@ -113,10 +117,12 @@ Fixed system prompt section registered on `ctx.systemPrompt` instructs the model
 
 ### S2.6 Prism Web Settings Section
 
-Browser half (`src/client/index.tsx` + `BrowserSection.tsx`) registers into `settings.section` (id `prism-browser`, order `35`, bilingual `zh`/`en` via `ctx.locale`):
-- Shows live extension connection status (connected browser name/version, active sessions & controlled tab count) with periodic refresh + manual Refresh button.
-- One-click **Copy pairing URL** button + visible masked/revealable pairing URL + **Rotate token** button (rotation-safe against stale poll overwrites).
-- Unpacked extension directory path (copyable) + concise 3-step install guide (`chrome://extensions` → Developer mode → Load unpacked → paste pairing URL in Popup).
+Browser half (`src/client/index.tsx` + `BrowserSection.tsx`) registers into `settings.section` (id `prism-browser`, order `35`, bilingual `zh`/`en` via `ctx.locale`), mirroring the WorkBuddy install-and-detect page:
+- **Control card**: a **Let Prism control your browser** switch backed by `GET/POST /api/prism-browser/toggle` and persisted at `$DSH_HOME/prism-browser/prefs.json`. Toggling live-disposes or re-registers the 11 `browser_*` tools and their guidance for new model steps; the bridge and pairing stay active. The subtitle shows the connected browser + extension version, or the disabled/disconnected explanation.
+- **Install-assist card**: the catalog of known Chromium browsers (Chrome, Edge, QQ, Brave, Vivaldi, Arc, Chromium) with per-platform install detection (macOS app bundles, Windows executable paths with `%VAR%` expansion, Linux bins). Each installed browser renders a brand-colored row with **Open extensions page**, which launches that browser at its `chrome://extensions`-style address and copies the address to the clipboard. A fallback row offers **Open extension folder**, opening the packaged `extension/` directory in the platform file manager (`open` / `explorer` / `xdg-open`).
+- **Status card**: live extension connection status (connected browser name/version, active sessions & controlled tab count) with periodic refresh + manual Refresh button.
+- **Pairing card**: one-click **Copy pairing URL** button + visible masked/revealable pairing URL + **Rotate token** button (rotation-safe against stale poll overwrites).
+- **Manual install card**: unpacked extension directory path (copyable) + 3-step install guide (`chrome://extensions` → Developer mode → Load unpacked → paste pairing URL in Popup).
 
 ## [S3] Scope
 

@@ -7,6 +7,7 @@
 ## 架构概览
 
 - **出树 Cordis 插件（`plugins/prism-browser/`）**：在现有 `dsh-host-webserver` 上挂载回环 WebSocket 桥接路由（`/prism-browser/ws`），持久化 256-bit 配对令牌（`$DSH_HOME/prism-browser/token`，权限 `0600`），直接在 `ctx.tools` 注册 11 个原生 `browser_*` 工具，截图经 `ctx.attachments` 持久化准入，在 `ctx.systemPrompt` 注入操作指引，并在设置页注册「浏览器扩展」卡片（`settings.section`，id 为 `prism-browser`）。
+- **设置页**对标 WorkBuddy 的安装引导体验：**「让 Prism 控制浏览器」开关**（持久化在 `$DSH_HOME/prism-browser/prefs.json`；实时启停 11 个工具与指引，对新的模型步骤生效）、自动检测已安装的 Chromium 系浏览器（Chrome、Edge、QQ、Brave、Vivaldi、Arc、Chromium）并提供一键**「打开扩展页」**（拉起对应浏览器并复制 `chrome://extensions` 式地址）、兜底**「打开扩展文件夹」**、可遮罩/显示的配对地址与令牌轮换，以及手动安装步骤。
 - **Chrome MV3 扩展（`extension/`）**：使用保存在 `chrome.storage.local` 的配对地址直连本地 Prism Host WebSocket。无需 Rust 二进制、无需写入操作系统 Native Messaging 清单或注册表、无需拉起 MCP 子进程。
 - **会话隔离与安全边界**：
   - `/prism-browser/ws` 升级握手强制校验回环 `Host`、空或 `chrome-extension://<32位小写a-p>` 的 `Origin`、以及常量时间比较的配对令牌（非法 Host/Origin 返回 `403`，令牌错误返回 `401`）。

@@ -22,13 +22,18 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import { BrowserExtensionBridge } from './bridge.ts'
-import { BROWSER_LIMITS } from './protocol.ts'
+import { BROWSER_LIMITS, isRecord } from './protocol.ts'
 import {
+  BROWSER_OPEN_FOLDER_PATH,
+  BROWSER_OPEN_PAGE_PATH,
   BROWSER_ROTATE_TOKEN_PATH,
   BROWSER_STATUS_PATH,
+  BROWSER_TOGGLE_PATH,
   BROWSER_WS_PATH,
   type BrowserExtensionStatus,
 } from './routes.ts'
+import { detectInstalledBrowsers, openExtensionFolder, openExtensionsPage } from './platform-browsers.ts'
+import { BrowserPrefsStore } from './prefs.ts'
 import { SessionBrowserHub } from './sessions.ts'
 import { authorizeBridgeUpgrade, PairingTokenStore } from './token.ts'
 import { BROWSER_GUIDANCE, createBrowserTools } from './tools.ts'
@@ -46,12 +51,18 @@ export {
   providerTabId,
 } from './protocol.ts'
 export {
+  BROWSER_OPEN_FOLDER_PATH,
+  BROWSER_OPEN_PAGE_PATH,
   BROWSER_ROTATE_TOKEN_PATH,
   BROWSER_STATUS_PATH,
+  BROWSER_TOGGLE_PATH,
   BROWSER_WS_PATH,
   type BrowserExtensionStatus,
+  type BrowserInstallView,
   type ConnectedBrowserView,
 } from './routes.ts'
+export { detectInstalledBrowsers, openExtensionFolder, openExtensionsPage } from './platform-browsers.ts'
+export { BrowserPrefsStore } from './prefs.ts'
 export { SessionBrowserHub } from './sessions.ts'
 export {
   authorizeBridgeUpgrade,
@@ -145,20 +156,52 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /**
- * Runtime service exposing connection status, token rotation, and bridge access.
+ * Runtime service exposing connection status, token rotation, install assist,
+ * and the live tools toggle.
  */
 export class PrismBrowserService extends Service {
+  private surfaceDisposer: (() => void) | undefined
+
   constructor(
     ctx: Context,
     readonly bridge: BrowserExtensionBridge,
     readonly tokens: PairingTokenStore,
     readonly hub: SessionBrowserHub,
+    private readonly prefs: BrowserPrefsStore,
     private readonly extensionPath: string,
   ) {
     super(ctx, 'prismBrowser')
   }
 
-  /** Current connection status and pairing info for the owner Settings UI. */
+  /** Register or remove the 11 `browser_*` tools and their guidance for new model steps. */
+  setToolsEnabled(enabled: boolean): void {
+    if (enabled && this.surfaceDisposer === undefined) {
+      const toolDisposers = createBrowserTools(this.ctx, this.hub).map(tool => this.ctx.tools.register(tool))
+      const guidanceDisposer = this.ctx.systemPrompt.section({
+        name: 'prism-browser',
+        text: BROWSER_GUIDANCE,
+        order: this.ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
+        retirement: 'The instructions for prism-browser no longer apply.',
+      })
+      this.surfaceDisposer = () => {
+        for (const dispose of toolDisposers) dispose()
+        guidanceDisposer()
+      }
+      return
+    }
+    if (!enabled && this.surfaceDisposer !== undefined) {
+      const dispose = this.surfaceDisposer
+      this.surfaceDisposer = undefined
+      dispose()
+    }
+  }
+
+  /** Whether the browser tools are enabled for new model steps. */
+  get toolsEnabled(): boolean {
+    return this.prefs.enabled && this.surfaceDisposer !== undefined
+  }
+
+  /** Current connection status, pairing info, and install-assist views for the owner Settings UI. */
   status(): BrowserExtensionStatus {
     return {
       connected: this.bridge.connected,
@@ -166,6 +209,8 @@ export class PrismBrowserService extends Service {
       pairingUrl: buildPairingUrl(this.ctx, this.tokens.token),
       tokenFingerprint: this.tokens.fingerprint(),
       extensionPath: this.extensionPath,
+      toolsEnabled: this.toolsEnabled,
+      browsers: detectInstalledBrowsers(process.platform),
     }
   }
 
@@ -187,13 +232,14 @@ export class PrismBrowserService extends Service {
 export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const spec = resolveConfig(ctx, config)
   const tokens = await PairingTokenStore.loadOrCreate(spec.tokenFile)
+  const prefs = await BrowserPrefsStore.loadOrCreate(join(dirname(spec.tokenFile), 'prefs.json'))
   const bridge = new BrowserExtensionBridge({
     leaseTtlMs: spec.leaseTtlMs,
     commandTimeoutMs: spec.commandTimeoutMs,
     onWarn: (message, error) => { ctx.logger.warn(message, error) },
   })
   const hub = new SessionBrowserHub(ctx, bridge)
-  const service = new PrismBrowserService(ctx, bridge, tokens, hub, spec.extensionPath)
+  const service = new PrismBrowserService(ctx, bridge, tokens, hub, prefs, spec.extensionPath)
 
   // Reserve the shared exclusive browser-use slot FIRST so Cordis LIFO disposal
   // stops tools and drains active sessions before releasing the provider slot.
@@ -210,21 +256,14 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     await bridge.close()
   }, 'prism-browser.lifecycle')
 
-  // Register the 11 native browser tools and system-prompt guidance.
-  const tools = createBrowserTools(ctx, hub)
+  // Register the toggleable tool surface honoring the persisted preference; the
+  // disposer reads the live handle so a mid-session toggle is torn down too.
   ctx.effect(() => {
-    const disposers = tools.map(tool => ctx.tools.register(tool))
+    if (prefs.enabled) service.setToolsEnabled(true)
     return async () => {
-      await Promise.all(disposers.map(dispose => dispose()))
+      if (service.toolsEnabled) service.setToolsEnabled(false)
     }
   }, 'prism-browser.tools')
-
-  ctx.effect(() => ctx.systemPrompt.section({
-    name: 'prism-browser',
-    text: BROWSER_GUIDANCE,
-    order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
-    retirement: 'The instructions for prism-browser no longer apply.',
-  }), 'prism-browser.guidance')
 
   // Mount the loopback WebSocket upgrade route with its dedicated Host/Origin/token fence.
   ctx.inject(['webServer'], (webCtx) => {
@@ -259,5 +298,42 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       requestBody: 'buffered',
       fetch: async () => jsonResponse(await service.rotateToken()),
     }), 'prism-browser.http-rotate')
+
+    apiCtx.effect(() => apiCtx.connection.fetch.register({
+      path: BROWSER_TOGGLE_PATH,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        const body: unknown = await request.json().catch(() => undefined)
+        const enabled = isRecord(body) ? body['enabled'] : undefined
+        if (typeof enabled !== 'boolean') {
+          return jsonResponse({ error: 'body must be {"enabled": boolean}' }, 400)
+        }
+        await prefs.setEnabled(enabled)
+        service.setToolsEnabled(enabled)
+        return jsonResponse(service.status())
+      },
+    }), 'prism-browser.http-toggle')
+
+    apiCtx.effect(() => apiCtx.connection.fetch.register({
+      path: BROWSER_OPEN_PAGE_PATH,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        const body: unknown = await request.json().catch(() => undefined)
+        const browserId = isRecord(body) ? body['browser'] : undefined
+        if (typeof browserId !== 'string' || browserId.length === 0) {
+          return jsonResponse({ error: 'body must be {"browser": string}' }, 400)
+        }
+        return jsonResponse(openExtensionsPage(process.platform, browserId))
+      },
+    }), 'prism-browser.http-open-page')
+
+    apiCtx.effect(() => apiCtx.connection.fetch.register({
+      path: BROWSER_OPEN_FOLDER_PATH,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async () => jsonResponse(openExtensionFolder(process.platform, spec.extensionPath)),
+    }), 'prism-browser.http-open-folder')
   })
 }

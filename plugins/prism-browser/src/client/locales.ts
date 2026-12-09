@@ -11,7 +11,19 @@ export const NS = 'prismBrowser.settings'
 export type BrowserLocaleKey =
   | 'nav'
   | 'title'
+  | 'beta'
   | 'subtitle'
+  | 'control.title'
+  | 'control.subtitle.off'
+  | 'control.subtitle.on'
+  | 'control.subtitle.onDisconnected'
+  | 'install.assist.title'
+  | 'install.row.hint'
+  | 'install.openPage'
+  | 'install.openPage.copied'
+  | 'fallback.title'
+  | 'fallback.hint'
+  | 'fallback.openFolder'
   | 'status.connected'
   | 'status.disconnected'
   | 'status.loading'
@@ -36,13 +48,28 @@ export type BrowserLocaleKey =
   | 'install.step1'
   | 'install.step2'
   | 'install.step3'
+  | 'toggle.offNotice'
+  | 'toggle.onNotice'
   | 'error.load'
   | 'error.rotate'
+  | 'error.action'
 
 export const en: Record<BrowserLocaleKey, string> = {
   nav: 'Browser extension',
   title: 'Browser extension',
+  beta: 'Beta',
   subtitle: 'Connect your Chrome or Edge browser over local loopback WebSocket so Prism can operate tabs with your existing logins.',
+  'control.title': 'Let Prism control your browser',
+  'control.subtitle.off': 'Enable to let agent sessions operate browser tabs.',
+  'control.subtitle.on': 'Enabled · new model steps can call the browser tools.',
+  'control.subtitle.onDisconnected': 'Enabled, but the extension is not connected yet.',
+  'install.assist.title': 'Install in your browser',
+  'install.row.hint': 'Open the extensions page and load the Prism extension to connect this browser.',
+  'install.openPage': 'Open extensions page',
+  'install.openPage.copied': 'Opened & copied',
+  'fallback.title': 'Extensions page unavailable?',
+  'fallback.hint': 'Open the packaged extension folder and load it via Developer mode. Works in any Chromium-based browser.',
+  'fallback.openFolder': 'Open extension folder',
   'status.connected': 'Extension connected',
   'status.disconnected': 'Extension not connected',
   'status.loading': 'Checking extension status…',
@@ -61,20 +88,35 @@ export const en: Record<BrowserLocaleKey, string> = {
   'pairing.rotating': 'Rotating…',
   'pairing.rotated': 'Token rotated. Active extension connections were disconnected; paste the new URL in the extension popup.',
   'pairing.fingerprint': 'Token fingerprint: {fingerprint}',
-  'install.title': 'Install unpacked extension',
+  'install.title': 'Manual install',
   'install.pathLabel': 'Extension folder',
   'install.copyPath': 'Copy path',
   'install.step1': 'Open chrome://extensions (or edge://extensions) and enable Developer mode.',
   'install.step2': 'Click "Load unpacked" and select the extension folder shown above.',
   'install.step3': 'Open the Prism Browser toolbar popup, paste the pairing URL, and click Save & connect.',
+  'toggle.offNotice': 'Browser tools disabled. New model steps cannot call them until re-enabled.',
+  'toggle.onNotice': 'Browser tools enabled.',
   'error.load': 'Failed to load browser extension status: {detail}',
   'error.rotate': 'Failed to rotate pairing token: {detail}',
+  'error.action': 'Action failed: {detail}',
 }
 
 export const zh: Record<BrowserLocaleKey, string> = {
   nav: '浏览器扩展',
   title: '浏览器扩展',
+  beta: 'Beta',
   subtitle: '通过本机回环 WebSocket 连接 Chrome / Edge 扩展，让 Prism 在保留现有登录态的前提下安全操作受控标签页。',
+  'control.title': '让 Prism 控制浏览器',
+  'control.subtitle.off': '开启后，Agent 会话才能操作浏览器标签页。',
+  'control.subtitle.on': '已启用 · 新的模型步骤可以调用浏览器工具。',
+  'control.subtitle.onDisconnected': '已启用，但扩展尚未连接。',
+  'install.assist.title': '在浏览器中安装',
+  'install.row.hint': '打开该浏览器的扩展页并加载 Prism 扩展，即可连接此浏览器。',
+  'install.openPage': '打开扩展页',
+  'install.openPage.copied': '已打开并复制',
+  'fallback.title': '打不开扩展页？',
+  'fallback.hint': '打开扩展文件夹，用开发者模式手动加载，适用于任意 Chromium 内核浏览器。',
+  'fallback.openFolder': '打开扩展文件夹',
   'status.connected': '扩展已连接',
   'status.disconnected': '扩展未连接',
   'status.loading': '正在检查扩展状态…',
@@ -93,12 +135,15 @@ export const zh: Record<BrowserLocaleKey, string> = {
   'pairing.rotating': '轮换中…',
   'pairing.rotated': '令牌已轮换，已断开原有扩展连接；请在扩展弹窗中重新粘贴新的配对地址。',
   'pairing.fingerprint': '令牌指纹：{fingerprint}',
-  'install.title': '加载未打包扩展',
+  'install.title': '手动安装',
   'install.pathLabel': '扩展目录',
   'install.copyPath': '复制路径',
   'install.step1': '在浏览器打开 chrome://extensions（或 edge://extensions）并开启「开发者模式」。',
   'install.step2': '点击「加载已解压的扩展程序」，选择上方显示的扩展目录。',
   'install.step3': '点击浏览器工具栏的 Prism Browser 图标，粘贴配对地址并点击「保存并连接」。',
+  'toggle.offNotice': '已停用浏览器工具，重新开启前模型无法调用。',
+  'toggle.onNotice': '已启用浏览器工具。',
   'error.load': '读取浏览器扩展状态失败：{detail}',
   'error.rotate': '轮换配对令牌失败：{detail}',
+  'error.action': '操作失败：{detail}',
 }
