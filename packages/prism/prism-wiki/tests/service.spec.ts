@@ -9,8 +9,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentEvents, type Agent, type AgentRegistry, type CreateAgentOptions } from '@deepseek-ai/dsh-agent'
-import type { AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
-import { createMessage, createUserMessage, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type { AgentDefaultModelConfig as AgentDefaultModel } from '@deepseek-ai/dsh-agent-default-model'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
+import { createMessage, createUserMessage, ToolCallId, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { Context } from '@deepseek-ai/cordis'
@@ -262,9 +264,9 @@ describe('automatic knowledge routing on agent/pre-step', () => {
 
     // After a compaction summary, previously injected pages can be routed again.
     agent.session.append('compaction/summary', {
-      compactionId: 'cmp-1',
-      summary: 'Earlier context compacted.',
-      shadowedRange: [SessionSeq(0), SessionSeq(0)],
+      compactionId: brandString<CompactionId>('cmp-1'),
+      summary: [{ type: 'text', text: 'Earlier context compacted.' }],
+      shadowedRange: { start: SessionSeq(0), end: SessionSeq(0) },
       shadowedSeqs: [SessionSeq(0)],
       shadowedTokenCount: 10,
       provider: 'prism-wiki-test',
@@ -419,7 +421,7 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       },
     }
     const stubDefaultModel: Partial<AgentDefaultModel> = {
-      currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'medium' }),
+      currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: brandString<ReasoningEffortId>('medium') }),
     }
     ctx.provide('agents', stubRegistry as AgentRegistry)
     ctx.provide('agentDefaultModel', stubDefaultModel as AgentDefaultModel)
@@ -643,7 +645,8 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       turn: 2, signal: new AbortController().signal,
     })).rejects.toThrow(/EISDIR|directory/iu)
 
-    // Tool-only assistant turn + non-text blocks + turn candidate dispatch (sourceRef !== null) + truncated raw source + null-page lint finding
+    // Tool-only assistant turn + non-text blocks + turn candidate dispatch (sourceRef !== null)
+    // + truncated raw source + null-page lint finding
     const mixedAgent = createAgent('service-mixed')
     mixedAgent.session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Check mixed turn with tool calls and conclusion.' }],

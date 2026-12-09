@@ -17,8 +17,9 @@ import { WikiPage, type WikiPageFace, type WikiPageProps } from '../src/client/W
 import { en } from '../src/client/locales.ts'
 import type { WikiFrontmatter, WikiPagePath, WikiPageStatus, WikiSearchHit } from '../src/types.ts'
 import type {
-  WikiLintValue, WikiListValue, WikiPageSummary, WikiReadValue, WikiSaveRequest, WikiSaveValue,
-  WikiSearchValue, WikiSourceRequest, WikiSourceValue,
+  WikiCandidateAddRequest, WikiCandidateDismissRequest, WikiCandidateMutationValue, WikiCandidatesValue,
+  WikiLintValue, WikiListValue, WikiPageSummary, WikiReadValue, WikiRouteApiValue, WikiRoutesValue,
+  WikiSaveRequest, WikiSaveValue, WikiSearchValue, WikiSourceRequest, WikiSourceValue,
 } from '../src/web-contract.ts'
 
 afterEach(cleanup)
@@ -130,7 +131,7 @@ function face(overrides: Partial<WikiPageFace> = {}): WikiPageFace {
     sources: vi.fn(async () => ({ sources: [] })),
     sourceAdd: vi.fn(async req => ({ source: { path: req.path, integrated: false, pages: [] } })),
     candidates: vi.fn(async () => ({ candidates: [] })),
-    candidateAdd: vi.fn(async req => ({
+    candidateAdd: vi.fn(async (req: WikiCandidateAddRequest): Promise<WikiCandidateMutationValue> => ({
       candidate: {
         id: 'cand_1',
         title: req.title,
@@ -144,7 +145,7 @@ function face(overrides: Partial<WikiPageFace> = {}): WikiPageFace {
         note: null,
       },
     })),
-    candidateDismiss: vi.fn(async req => ({
+    candidateDismiss: vi.fn(async (req: WikiCandidateDismissRequest): Promise<WikiCandidateMutationValue> => ({
       candidate: {
         id: req.id,
         title: 'Dismissed',
@@ -534,7 +535,7 @@ describe('the search tab', () => {
   it('shows the searching state, then the hits, and opens one', async () => {
     let resolveSearch: (value: WikiSearchValue) => void = () => {}
     const wikiFace = face({
-      search: vi.fn((): Promise<WikiSearchValue> => new Promise(resolve => { resolveSearch = resolve })),
+      search: vi.fn((): Promise<WikiSearchValue> => new Promise((resolve) => { resolveSearch = resolve })),
     })
     renderPage(wikiFace)
     await screen.findByRole('button', { name: /Alpha/u })
@@ -749,7 +750,7 @@ describe('the editor', () => {
   it('shows the saving state and reports a failed save through the notice host', async () => {
     let resolveSave: (value: WikiSaveValue) => void = () => {}
     const wikiFace = face({
-      save: vi.fn((): Promise<WikiSaveValue> => new Promise(resolve => { resolveSave = resolve })),
+      save: vi.fn((): Promise<WikiSaveValue> => new Promise((resolve) => { resolveSave = resolve })),
     })
     renderPage(wikiFace)
     await openPage('Alpha')
@@ -812,7 +813,7 @@ describe('the editor', () => {
   it('shows the loading placeholder while a page read is in flight', async () => {
     let resolveRead: (value: WikiReadValue) => void = () => {}
     const wikiFace = face({
-      read: vi.fn((_path: string): Promise<WikiReadValue> => new Promise(resolve => { resolveRead = resolve })),
+      read: vi.fn((_path: string): Promise<WikiReadValue> => new Promise((resolve) => { resolveRead = resolve })),
     })
     renderPage(wikiFace)
     await screen.findByRole('button', { name: /Alpha/u })
@@ -1000,7 +1001,7 @@ describe('the source panel', () => {
         backlinks: [],
         sources: ['notes/paper.md'],
       })),
-      source: vi.fn((_request: WikiSourceRequest): Promise<WikiSourceValue> => new Promise(resolve => { resolveSource = resolve })),
+      source: vi.fn((_request: WikiSourceRequest): Promise<WikiSourceValue> => new Promise((resolve) => { resolveSource = resolve })),
     })
     renderPage(wikiFace)
     await openPage('Alpha')
@@ -1041,7 +1042,7 @@ describe('the source panel', () => {
 describe('routing workbench, review queue, page actions, and schema editor', () => {
   it('tests routing hits with signal badges and edits declarative routes.yml rules', async () => {
     const wikiFace = face({
-      route: vi.fn(async () => ({
+      route: vi.fn(async (): Promise<WikiRouteApiValue> => ({
         hits: [{
           path: 'concepts/alpha.md',
           title: 'Alpha',
@@ -1348,8 +1349,8 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
 
   it('covers remaining error branches in Routes and Sources panels', async () => {
     const wikiFace = face({
-      route: vi.fn(async () => { throw new Error('route rpc boom') }),
-      routesGet: vi.fn(async () => ({
+      route: vi.fn(async (): Promise<WikiRouteApiValue> => { throw new Error('route rpc boom') }),
+      routesGet: vi.fn(async (): Promise<WikiRoutesValue> => ({
         rules: [{
           id: 'r-summary', description: '', enabled: false, workspace: [], keywords: [], tags: [],
           pages: ['overview.md'], mode: 'summary', priority: 0,
@@ -1359,7 +1360,7 @@ describe('routing workbench, review queue, page actions, and schema editor', () 
         }],
         revision: 'rev-1',
       })),
-      candidates: vi.fn(async () => ({
+      candidates: vi.fn(async (): Promise<WikiCandidatesValue> => ({
         candidates: [{
           id: 'cand_p', title: 'P', sourceKind: 'manual', sourceRef: null, workspace: null,
           summary: 'S', createdAt: '2026-12-02T00:00:00Z', status: 'pending', reviewSessionId: null, note: null,

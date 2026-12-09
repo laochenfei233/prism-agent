@@ -8,7 +8,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { WikiRequestError, createWikiApi, type WikiApi } from '../src/client/api.ts'
 import type { WikiFrontmatter, WikiLintReport, WikiPagePath, WikiSearchHit } from '../src/types.ts'
 import type {
-  WikiPagePayload, WikiPageSummary, WikiReadRequest, WikiSaveRequest, WikiSearchRequest, WikiSourceRequest,
+  WikiPagePayload, WikiPageSummary, WikiReadRequest, WikiRouteRulePayload, WikiSaveRequest, WikiSearchRequest, WikiSourceRequest,
 } from '../src/web-contract.ts'
 
 /** Frontmatter as the host answers it. */
@@ -300,7 +300,7 @@ describe('wiki api', () => {
       disputed: false,
       contradicts: [],
     }
-    const routeRule = {
+    const routeRule: WikiRouteRulePayload = {
       id: 'r1',
       description: 'Desc',
       enabled: true,

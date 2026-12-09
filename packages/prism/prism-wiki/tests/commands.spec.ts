@@ -45,9 +45,12 @@ async function scratchVault(): Promise<string> {
 }
 
 /** Boot the plugin's real registries over one fresh vault. */
-async function boot(): Promise<{ readonly ctx: Context; readonly root: string }> {
+async function boot(options: { readonly autoRouteMaxChars?: number } = {}): Promise<{ readonly ctx: Context; readonly root: string }> {
   const root = await scratchVault()
-  const ctx = await mountWiki({ vaultRoot: root })
+  const ctx = await mountWiki({
+    vaultRoot: root,
+    ...(options.autoRouteMaxChars === undefined ? {} : { autoRouteMaxChars: options.autoRouteMaxChars }),
+  })
   owned.add(ctx)
   return { ctx, root }
 }

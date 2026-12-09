@@ -1181,7 +1181,7 @@ describe('page deletion', () => {
     await expect(files.deletePage(page('concepts/ghost.md'))).rejects.toThrow(/does not exist/u)
     await expect(files.deletePage(page('../escape.md'))).rejects.toThrow(/not a vault page path/u)
 
-    const stored = await files.writePage({
+    await files.writePage({
       path: page('concepts/keep.md'), frontmatter: frontmatter({ title: 'Keep' }), body: 'Kept.\n',
     }, 'write')
     await expect(files.deletePage(page('concepts/keep.md'), 'stale-rev')).rejects.toThrow(/expected revision/u)
