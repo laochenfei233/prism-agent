@@ -169,7 +169,7 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
       return
     }
     setError(null)
-    const copied = await copyText(browser.extensionsUrl, 'page')
+    const copied = status !== null && await copyText(status.extensionPath, 'page')
     if (copied) setNotice(t('install.openPage.copied'))
   }, [copyText, t])
 

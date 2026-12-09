@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 /** Browsers this plugin knows how to detect and open an extensions page in. */
 export type KnownBrowserId = 'chrome' | 'edge' | 'qq' | 'brave' | 'vivaldi' | 'arc' | 'chromium'
@@ -216,13 +217,13 @@ export function openExtensionsPage(platform: NodeJS.Platform, browserId: string)
   }
 }
 
-/** Open the packaged extension folder in the platform file manager. */
+/** Reveal the packaged extension folder in the platform file manager, opening the PARENT directory with the folder pre-selected — the load-unpacked dialog selects folders, so landing inside it forces a navigation step. */
 export function openExtensionFolder(platform: NodeJS.Platform, folderPath: string): { ok: boolean; error?: string } {
   const spec = platform === 'darwin'
-    ? { command: 'open', args: [folderPath] }
+    ? { command: 'open', args: ['-R', folderPath] }
     : platform === 'win32'
-      ? { command: 'explorer', args: [folderPath] }
-      : { command: 'xdg-open', args: [folderPath] }
+      ? { command: 'explorer', args: ['/select,', folderPath] }
+      : { command: 'xdg-open', args: [dirname(folderPath)] }
   try {
     spawnDetached(spec.command, spec.args)
     return { ok: true }
