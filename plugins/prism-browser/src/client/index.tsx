@@ -5,6 +5,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { IconGlobeOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -21,6 +22,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 /** Services required by the browser half. */
 export const inject = ['slots', 'locale'] as const
+
+/** Nav glyph for the browser section; the shell keeps its gear fallback without this seat. */
+function BrowserNavIcon({ size }: { size: number; active: boolean }) {
+  return <IconGlobeOutlineMedium size={size} />
+}
 
 /**
  * Register the Browser extension settings section and its scoped stylesheet.
@@ -45,4 +51,10 @@ export function apply(ctx: Context): void {
     label: () => t('nav'),
     locale: NS,
   }, BrowserSection))
+
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: 'prism-browser',
+    locale: NS,
+  }, BrowserNavIcon))
 }
