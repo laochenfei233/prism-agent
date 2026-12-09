@@ -1,7 +1,7 @@
 /**
  * Popup controller for the Prism Browser Chrome MV3 extension.
- * Handles pairing URL entry, live connection status, active sessions/tabs list,
- * click-to-focus, and one-click Release All.
+ * Handles one-time pairing-code quick connect, advanced full-URL pairing, live
+ * connection status, active sessions/tabs list, click-to-focus, and Release All.
  * @module @prism/prism-browser/extension/popup
  */
 
@@ -16,6 +16,9 @@ const statusLabel = req<HTMLElement>('status-label')
 const statusDetail = req<HTMLElement>('status-detail')
 const refreshBtn = req<HTMLButtonElement>('refresh')
 const pairingForm = req<HTMLFormElement>('pairing-form')
+const codeInput = req<HTMLInputElement>('pairing-code')
+const codeError = req<HTMLElement>('code-error')
+const saveUrlBtn = req<HTMLButtonElement>('save-url')
 const pairingInput = req<HTMLInputElement>('pairing-url')
 const pairingError = req<HTMLElement>('pairing-error')
 const disconnectBtn = req<HTMLButtonElement>('disconnect')
@@ -33,8 +36,16 @@ pairingInput.addEventListener('input', () => {
   pairingError.hidden = true
 })
 
+codeInput.addEventListener('input', () => {
+  codeError.hidden = true
+})
+
 pairingForm.addEventListener('submit', (event) => {
   event.preventDefault()
+  void submitCode()
+})
+
+saveUrlBtn.addEventListener('click', () => {
   void submitPairing()
 })
 
@@ -90,6 +101,23 @@ async function pollStatus(): Promise<void> {
   } finally {
     polling = false
   }
+}
+
+async function submitCode(): Promise<void> {
+  const result = await chrome.runtime.sendMessage<{ ok: boolean; error?: string; status: PopupStatusResponse }>({
+    type: 'popup_connect_code',
+    code: codeInput.value,
+  })
+  if (!result.ok && result.error) {
+    codeError.textContent = result.error
+    codeError.hidden = false
+    render(result.status)
+    return
+  }
+  codeError.hidden = true
+  inputDirty = false
+  codeInput.value = ''
+  render(result.status)
 }
 
 async function submitPairing(): Promise<void> {

@@ -315,6 +315,12 @@ export interface PingMessage {
   readonly type: 'ping'
 }
 
+/** Sent to a socket that paired with a one-time code: carries the durable pairing URL to persist. */
+export interface PairingIssuedMessage {
+  readonly type: 'pairing_issued'
+  readonly pairing_url: string
+}
+
 export type HostToExtensionMessage =
   | ProviderHelloAckMessage
   | ChannelOpenMessage
@@ -323,3 +329,4 @@ export type HostToExtensionMessage =
   | CommandMessage
   | CancelMessage
   | PingMessage
+  | PairingIssuedMessage

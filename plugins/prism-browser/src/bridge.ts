@@ -193,14 +193,16 @@ export class BrowserExtensionBridge {
    * @param request - incoming HTTP upgrade request.
    * @param socket - upgraded TCP socket.
    * @param head - initial buffered bytes after HTTP headers.
+   * @param pairing - when the socket authenticated with a one-time pairing code,
+   *   the durable pairing URL to hand the extension after the handshake.
    */
-  handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+  handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, pairing?: { readonly pairingUrl: string }): void {
     if (this.disposed) {
       socket.destroy()
       return
     }
     this.wss.handleUpgrade(request, socket, head, (ws) => {
-      this.attachSocket(ws)
+      this.attachSocket(ws, pairing)
     })
   }
 
@@ -437,7 +439,7 @@ export class BrowserExtensionBridge {
     return this.connection
   }
 
-  private attachSocket(socket: WebSocket): void {
+  private attachSocket(socket: WebSocket, pairing?: { readonly pairingUrl: string }): void {
     this.pendingSockets.add(socket)
     let activeConnection: ActiveConnection | undefined
 
@@ -508,6 +510,14 @@ export class BrowserExtensionBridge {
           provider_epoch: next.providerEpoch,
           lease_ttl_ms: Math.min(BROWSER_LIMITS.maxLeaseTtlMs, Math.max(3_000, this.options.leaseTtlMs)),
         })
+        // Code-paired sockets receive the durable pairing URL in-band so the
+        // extension can persist it and reconnect with the full token later.
+        if (pairing !== undefined) {
+          this.sendFrame(socket, {
+            type: 'pairing_issued',
+            pairing_url: pairing.pairingUrl,
+          })
+        }
         return
       }
       if (this.connection !== activeConnection) return

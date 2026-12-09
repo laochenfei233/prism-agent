@@ -182,14 +182,19 @@ export function isAllowedExtensionOrigin(originHeader: string | undefined): bool
 
 /**
  * Authorize one HTTP upgrade request targeting `/prism-browser/ws`.
- * Enforces loopback `Host`, extension-only `Origin`, and constant-time pairing token.
+ * Enforces loopback `Host`, extension-only `Origin`, and a valid credential:
+ * the constant-time pairing token, or — when a code store is supplied — a live
+ * one-time pairing code (the quick-connect flow; the bridge then sends the
+ * durable pairing URL in-band after the handshake).
  * @param request - upgrade request facts from `webserver/authorize`.
  * @param store - active pairing token store.
+ * @param codes - optional one-time pairing-code store.
  * @returns admission decision (`allow`, `403`, or `401`).
  */
 export function authorizeBridgeUpgrade(
   request: WebAuthRequest,
   store: PairingTokenStore,
+  codes?: { isValid(candidate: string | undefined | null): boolean },
 ): WebAdmission {
   const host = readHeader(request.headers, 'host')
   if (!host.present || 'multiple' in host || !isLoopbackHostHeader(host.value)) {
@@ -205,9 +210,10 @@ export function authorizeBridgeUpgrade(
   }
   const bearer = auth.present ? /^Bearer\s+(\S+)$/iu.exec(auth.value)?.[1] : undefined
   const queryToken = request.url.searchParams.get('token')
-  const candidate = bearer ?? queryToken
-  if (!store.verify(candidate)) {
-    return { kind: 'deny', status: 401 }
-  }
-  return { kind: 'allow' }
+  const code = request.url.searchParams.get('code')
+  const codeValid = code !== null && (codes?.isValid(code) ?? false)
+  const tokenValid = store.verify(bearer ?? queryToken)
+  return codeValid || tokenValid
+    ? { kind: 'allow' }
+    : { kind: 'deny', status: 401 }
 }

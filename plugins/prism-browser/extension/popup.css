@@ -38,12 +38,24 @@ h2 { margin: 0; font-size: 12px; font-weight: 600; color: #475569; text-transfor
   background: #ffffff; border: 1px solid #e2e8f0;
 }
 .field-label { font-size: 11px; font-weight: 600; color: #475569; }
-input[type="text"] {
+.code-row { display: flex; gap: 8px; }
+.code-row input[type="text"] {
+  flex: 1; min-width: 0; padding: 7px 9px; border-radius: 7px;
+  border: 1px solid #cbd5e1; font-size: 14px; font-weight: 600;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.code-row input[type="text"]:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15); }
+.advanced { margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.advanced summary { cursor: pointer; font-size: 11px; color: #64748b; user-select: none; }
+.advanced summary:hover { color: #334155; }
+.advanced[open] summary { margin-bottom: 2px; }
+.advanced input[type="text"] {
   width: 100%; padding: 7px 9px; border-radius: 7px;
   border: 1px solid #cbd5e1; font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, monospace;
 }
-input[type="text"]:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15); }
+.advanced input[type="text"]:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15); }
 .error-text { margin: 0; font-size: 11px; color: #dc2626; }
 .pairing-actions { display: flex; gap: 8px; margin-top: 2px; }
 

@@ -23,9 +23,13 @@ import { validatePairingUrl } from './pairing.ts'
 export { validatePairingUrl } from './pairing.ts'
 
 const PAIRING_URL_KEY = 'prismBrowserPairingUrl'
+const LAST_PORT_KEY = 'prismBrowserLastPort'
 const RECONNECT_ALARM = 'prism-browser-reconnect'
 const INITIAL_BACKOFF_MS = 2_000
 const MAX_BACKOFF_MS = 30_000
+
+/** Candidate local ports for the Prism Host, tried in order by the quick-connect code flow. */
+const QUICK_CONNECT_PORTS: readonly number[] = [38081, 3080, 3081, 3082, 3083, 3084, 3085]
 
 type ConnectionState = 'unconfigured' | 'connecting' | 'connected' | 'disconnected' | 'auth_error'
 
@@ -317,6 +321,103 @@ async function buildPopupStatus(): Promise<PopupStatusResponse> {
   }
 }
 
+/**
+ * Quick-connect with a one-time pairing code: try candidate local ports with
+ * `ws://127.0.0.1:<port>/prism-browser/ws?code=<code>`; the host admits the
+ * socket and replies `pairing_issued` carrying the durable pairing URL, which
+ * is persisted for all future token reconnects.
+ * @param rawCode - user-typed pairing code (dashes optional).
+ * @returns popup-visible result plus refreshed status.
+ */
+async function connectByCode(rawCode: string): Promise<{ ok: boolean; error?: string; status: PopupStatusResponse }> {
+  await bootReady
+  const normalized = rawCode.trim().replaceAll(/[\s-]/gu, '').toUpperCase()
+  if (!/^[A-Z0-9]{8}$/u.test(normalized)) {
+    return { ok: false, error: '配对码应为 8 位字母数字（连字符可省略）。', status: await buildPopupStatus() }
+  }
+  const saved = await chrome.storage.local.get(LAST_PORT_KEY)
+  const savedPort = typeof saved[LAST_PORT_KEY] === 'number' ? saved[LAST_PORT_KEY] as number : 0
+  const ports = [...new Set<number>([
+    ...(savedPort > 0 ? [savedPort] : []),
+    ...QUICK_CONNECT_PORTS,
+  ])]
+
+  clearReconnectTimer()
+  state = 'connecting'
+  lastError = null
+
+  const reasons: string[] = []
+  for (const port of ports) {
+    const wsHref = `ws://127.0.0.1:${String(port)}/prism-browser/ws?code=${encodeURIComponent(normalized)}`
+    const outcome = await new Promise<{ kind: 'issued'; pairingUrl: string } | { kind: 'failed'; reason: string }>((resolve) => {
+      let probe: WebSocket | undefined
+      const timer = setTimeout(() => {
+        probe?.close(4000, 'timeout')
+        reasons.push(`${String(port)}: timeout`)
+        resolve({ kind: 'failed', reason: 'timeout' })
+      }, 3_500)
+      const finish = (result: { kind: 'issued'; pairingUrl: string } | { kind: 'failed'; reason: string }): void => {
+        clearTimeout(timer)
+        probe = undefined
+        resolve(result)
+      }
+      try {
+        const opened = new WebSocket(wsHref)
+        probe = opened
+        opened.addEventListener('open', () => {
+          const identity = detectBrowserIdentity()
+          send(opened, {
+            type: 'provider_hello',
+            protocol: BROWSER_PROTOCOL_VERSION,
+            extension_id: chrome.runtime.id,
+            extension_version: chrome.runtime.getManifest().version,
+            browser_family: identity.family,
+            browser_name: identity.name,
+          })
+        })
+        opened.addEventListener('message', (event) => {
+          if (typeof event.data !== 'string') return
+          try {
+            const frame = JSON.parse(event.data) as Record<string, unknown>
+            if (frame['type'] === 'pairing_issued' && typeof frame['pairing_url'] === 'string') {
+              finish({ kind: 'issued', pairingUrl: frame['pairing_url'] })
+            }
+          } catch (error) {
+            void error // Non-JSON frames cannot carry pairing data.
+          }
+        })
+        opened.addEventListener('close', (event) => {
+          reasons.push(`${String(port)}: close ${String(event.code)}`)
+          finish({ kind: 'failed', reason: `close ${String(event.code)}` })
+        })
+        opened.addEventListener('error', () => {
+          // Connection refused / wrong host: fall through to the next port via close.
+        })
+      } catch (error) {
+        clearTimeout(timer)
+        resolve({ kind: 'failed', reason: error instanceof Error ? error.message : String(error) })
+      }
+    })
+    if (outcome.kind === 'issued') {
+      pairingUrlMutated = true
+      pairingUrl = outcome.pairingUrl
+      await chrome.storage.local.set({ [PAIRING_URL_KEY]: pairingUrl, [LAST_PORT_KEY]: port })
+      backoffMs = INITIAL_BACKOFF_MS
+      // Drop the code socket; the regular token flow reconnects immediately.
+      if (socket === undefined) {
+        socket = undefined
+        ready = false
+      }
+      void connect()
+      return { ok: true, status: await buildPopupStatus() }
+    }
+  }
+
+  state = 'disconnected'
+  lastError = `未能在本机端口上找到 Prism Host（${reasons.join(', ')}），请确认 Prism 正在运行。`
+  return { ok: false, error: lastError, status: await buildPopupStatus() }
+}
+
 async function saveAndConnect(rawUrl: string): Promise<{ ok: boolean; error?: string; status: PopupStatusResponse }> {
   await bootReady
   const checked = validatePairingUrl(rawUrl)
@@ -403,6 +504,9 @@ chrome.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
       return true
     case 'popup_save_pairing':
       void saveAndConnect(typeof raw['pairingUrl'] === 'string' ? raw['pairingUrl'] : '').then(sendResponse)
+      return true
+    case 'popup_connect_code':
+      void connectByCode(typeof raw['code'] === 'string' ? raw['code'] : '').then(sendResponse)
       return true
     case 'popup_disconnect':
       void disconnectAndClear().then(sendResponse)

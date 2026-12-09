@@ -32,7 +32,13 @@ export type BrowserLocaleKey =
   | 'status.controlledTabs'
   | 'status.refresh'
   | 'pairing.title'
-  | 'pairing.hint'
+  | 'pairing.codeHint'
+  | 'pairing.code.generate'
+  | 'pairing.code.regenerate'
+  | 'pairing.code.none'
+  | 'pairing.code.meta'
+  | 'pairing.code.hint'
+  | 'pairing.advanced'
   | 'pairing.unavailable'
   | 'pairing.copy'
   | 'pairing.copied'
@@ -77,8 +83,14 @@ export const en: Record<BrowserLocaleKey, string> = {
   'status.sessions': 'Active sessions: {count}',
   'status.controlledTabs': 'Controlled tabs: {count}',
   'status.refresh': 'Refresh',
-  'pairing.title': 'Pairing URL',
-  'pairing.hint': 'Paste this URL into the Prism Browser extension popup. Keep it private — it grants local browser bridge access.',
+  'pairing.title': 'Pairing',
+  'pairing.codeHint': 'Generate a pairing code, then type it in the Prism Browser extension popup to connect automatically.',
+  'pairing.code.generate': 'Generate pairing code',
+  'pairing.code.regenerate': 'Regenerate pairing code',
+  'pairing.code.none': 'No active pairing code.',
+  'pairing.code.meta': 'Valid for about {minutes} min · {uses} connection(s) left.',
+  'pairing.code.hint': 'The code only works on this machine and expires quickly; the extension stores the connection automatically afterwards.',
+  'pairing.advanced': 'Advanced: full pairing URL',
   'pairing.unavailable': 'Web server origin is not available yet.',
   'pairing.copy': 'Copy pairing URL',
   'pairing.copied': 'Copied',
@@ -124,8 +136,14 @@ export const zh: Record<BrowserLocaleKey, string> = {
   'status.sessions': '活跃会话：{count}',
   'status.controlledTabs': '受控标签页：{count}',
   'status.refresh': '刷新',
-  'pairing.title': '配对地址',
-  'pairing.hint': '将此地址粘贴到 Prism Browser 扩展弹窗中即可连接。请勿外泄，它包含本机桥接令牌。',
+  'pairing.title': '配对',
+  'pairing.codeHint': '生成配对码，在 Prism Browser 扩展弹窗中输入即可自动完成连接。',
+  'pairing.code.generate': '生成配对码',
+  'pairing.code.regenerate': '重新生成配对码',
+  'pairing.code.none': '当前没有有效的配对码。',
+  'pairing.code.meta': '约 {minutes} 分钟内有效 · 剩余 {uses} 次连接。',
+  'pairing.code.hint': '配对码只在本机有效且很快过期；连接成功后扩展会自动保存连接，无需再输入。',
+  'pairing.advanced': '高级：完整配对地址',
   'pairing.unavailable': '本地 Web 服务端口尚未就绪。',
   'pairing.copy': '复制配对地址',
   'pairing.copied': '已复制',

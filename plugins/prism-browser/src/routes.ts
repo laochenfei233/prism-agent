@@ -13,6 +13,12 @@ export const BROWSER_STATUS_PATH = '/api/prism-browser/status'
 /** Authenticated owner route rotating the pairing token and closing active sockets. */
 export const BROWSER_ROTATE_TOKEN_PATH = '/api/prism-browser/rotate-token'
 
+/** Authenticated owner route issuing the one-time quick-connect pairing code. */
+export const BROWSER_PAIRING_CODE_PATH = '/api/prism-browser/pairing-code'
+
+/** Authenticated owner route serving an installed browser's real icon PNG. */
+export const BROWSER_ICON_PATH = '/prism-browser/icon'
+
 /** Authenticated owner route enabling/disabling the browser tools for new model steps. */
 export const BROWSER_TOGGLE_PATH = '/api/prism-browser/toggle'
 
@@ -42,6 +48,13 @@ export interface BrowserInstallView {
   readonly color: string
 }
 
+/** One issued quick-connect pairing code as the Settings card displays it. */
+export interface PairingCodeView {
+  readonly code: string
+  readonly expiresAt: number
+  readonly remainingUses: number
+}
+
 /** Response body of `GET /api/prism-browser/status` and `POST /api/prism-browser/rotate-token`. */
 export interface BrowserExtensionStatus {
   readonly connected: boolean
@@ -53,4 +66,6 @@ export interface BrowserExtensionStatus {
   readonly toolsEnabled: boolean
   /** Known Chromium browsers on this machine, in Settings display order. */
   readonly browsers: readonly BrowserInstallView[]
+  /** The live quick-connect code, or null when none is active. */
+  readonly pairingCode: PairingCodeView | null
 }

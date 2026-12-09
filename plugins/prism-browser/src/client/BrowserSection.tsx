@@ -9,8 +9,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
+  BROWSER_ICON_PATH,
   BROWSER_OPEN_FOLDER_PATH,
   BROWSER_OPEN_PAGE_PATH,
+  BROWSER_PAIRING_CODE_PATH,
   BROWSER_ROTATE_TOKEN_PATH,
   BROWSER_STATUS_PATH,
   BROWSER_TOGGLE_PATH,
@@ -25,11 +27,13 @@ export type BrowserSectionProps = PropsRuntime<'settings.section'> & PropsLocale
 function isStatusBody(value: unknown): value is BrowserExtensionStatus {
   if (value === null || typeof value !== 'object') return false
   const rec = value as Record<string, unknown>
+  const code = rec['pairingCode']
   return typeof rec['connected'] === 'boolean'
     && typeof rec['tokenFingerprint'] === 'string'
     && typeof rec['extensionPath'] === 'string'
     && typeof rec['toolsEnabled'] === 'boolean'
     && Array.isArray(rec['browsers'])
+    && (code === null || (typeof code === 'object' && typeof (code as Record<string, unknown>)['code'] === 'string'))
 }
 
 async function fetchStatus(path: string, method: 'GET' | 'POST'): Promise<BrowserExtensionStatus> {
@@ -79,6 +83,7 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
   const [status, setStatus] = useState<BrowserExtensionStatus | null>(null)
   const [revealed, setRevealed] = useState(false)
   const [copiedKey, setCopiedKey] = useState<'url' | 'path' | 'page' | null>(null)
+  const [iconFailed, setIconFailed] = useState<ReadonlySet<string>>(new Set())
   const [rotating, setRotating] = useState(false)
   const [toggling, setToggling] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -178,6 +183,25 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
     }
   }, [t])
 
+  const onIssueCode = useCallback(async (): Promise<void> => {
+    const seq = ++seqRef.current
+    setNotice(null)
+    try {
+      const response = await fetch(BROWSER_PAIRING_CODE_PATH, { method: 'POST' })
+      const body: unknown = await response.json().catch(() => undefined)
+      if (response.ok && isStatusBody(body) && seqRef.current === seq) {
+        setStatus(body)
+        setError(null)
+      } else if (seqRef.current === seq) {
+        setError(t('error.action', { detail: `HTTP ${String(response.status)}` }))
+      }
+    } catch (cause) {
+      if (seqRef.current === seq) {
+        setError(t('error.action', { detail: cause instanceof Error ? cause.message : String(cause) }))
+      }
+    }
+  }, [t])
+
   const onRotate = useCallback(async (): Promise<void> => {
     const seq = ++seqRef.current
     setRotating(true)
@@ -266,9 +290,18 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
           )}
           {installedBrowsers.map((entry) => (
             <div key={entry.id} className="pb-browser-row">
-              <span className="pb-brand-dot" style={{ background: entry.color }} aria-hidden="true">
-                {entry.name.slice(0, 1)}
-              </span>
+              {iconFailed.has(entry.id)
+                ? (
+                  <span className="pb-brand-dot" style={{ background: entry.color }} aria-hidden="true">{entry.name.slice(0, 1)}</span>
+                )
+                : (
+                  <img
+                    className="pb-brand-icon"
+                    src={`${BROWSER_ICON_PATH}?browser=${encodeURIComponent(entry.id)}`}
+                    alt=""
+                    onError={() => { setIconFailed(prev => new Set(prev).add(entry.id)) }}
+                  />
+                )}
               <div className="pb-browser-main">
                 <span className="pb-browser-name">{entry.name}</span>
                 <span className="pb-browser-hint">{t('install.row.hint')}</span>
@@ -296,41 +329,61 @@ export function BrowserSection({ t }: BrowserSectionProps): ReactElement {
 
       <section className="pb-card">
         <h3 className="pb-card-title">{t('pairing.title')}</h3>
-        <p className="pb-meta">{t('pairing.hint')}</p>
-        {pairingUrl !== null ? (
-          <div className="pb-code">{revealed ? pairingUrl : maskPairingUrl(pairingUrl)}</div>
+        <p className="pb-meta">{t('pairing.codeHint')}</p>
+        {status?.pairingCode != null ? (
+          <>
+            <div className="pb-code pb-code-strong">{status.pairingCode.code}</div>
+            <div className="pb-meta">{t('pairing.code.meta', {
+              minutes: Math.max(1, Math.round((status.pairingCode.expiresAt - Date.now()) / 60_000)),
+              uses: status.pairingCode.remainingUses,
+            })}</div>
+          </>
         ) : (
-          <p className="pb-meta">{t('pairing.unavailable')}</p>
+          <p className="pb-meta">{t('pairing.code.none')}</p>
         )}
         <div className="pb-actions">
-          <button
-            type="button"
-            className="pb-btn pb-btn-primary"
-            disabled={pairingUrl === null}
-            onClick={() => { if (pairingUrl !== null) void copyText(pairingUrl, 'url') }}
-          >
-            {copiedKey === 'url' ? t('pairing.copied') : t('pairing.copy')}
-          </button>
-          <button
-            type="button"
-            className="pb-btn"
-            disabled={pairingUrl === null}
-            onClick={() => { setRevealed(prev => !prev) }}
-          >
-            {revealed ? t('pairing.hide') : t('pairing.show')}
-          </button>
-          <button
-            type="button"
-            className="pb-btn"
-            disabled={rotating}
-            onClick={() => { void onRotate() }}
-          >
-            {rotating ? t('pairing.rotating') : t('pairing.rotate')}
+          <button type="button" className="pb-btn pb-btn-primary" onClick={() => { void onIssueCode() }}>
+            {status?.pairingCode != null ? t('pairing.code.regenerate') : t('pairing.code.generate')}
           </button>
         </div>
-        {status !== null && (
-          <div className="pb-meta">{t('pairing.fingerprint', { fingerprint: status.tokenFingerprint })}</div>
-        )}
+        <p className="pb-meta">{t('pairing.code.hint')}</p>
+        <details className="pb-details">
+          <summary className="pb-meta">{t('pairing.advanced')}</summary>
+          {pairingUrl !== null ? (
+            <div className="pb-code">{revealed ? pairingUrl : maskPairingUrl(pairingUrl)}</div>
+          ) : (
+            <p className="pb-meta">{t('pairing.unavailable')}</p>
+          )}
+          <div className="pb-actions">
+            <button
+              type="button"
+              className="pb-btn"
+              disabled={pairingUrl === null}
+              onClick={() => { if (pairingUrl !== null) void copyText(pairingUrl, 'url') }}
+            >
+              {copiedKey === 'url' ? t('pairing.copied') : t('pairing.copy')}
+            </button>
+            <button
+              type="button"
+              className="pb-btn"
+              disabled={pairingUrl === null}
+              onClick={() => { setRevealed(prev => !prev) }}
+            >
+              {revealed ? t('pairing.hide') : t('pairing.show')}
+            </button>
+            <button
+              type="button"
+              className="pb-btn"
+              disabled={rotating}
+              onClick={() => { void onRotate() }}
+            >
+              {rotating ? t('pairing.rotating') : t('pairing.rotate')}
+            </button>
+          </div>
+          {status !== null && (
+            <div className="pb-meta">{t('pairing.fingerprint', { fingerprint: status.tokenFingerprint })}</div>
+          )}
+        </details>
       </section>
 
       <section className="pb-card">

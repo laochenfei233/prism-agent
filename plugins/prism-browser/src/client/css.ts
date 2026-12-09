@@ -210,6 +210,34 @@ export const BROWSER_SETTINGS_CSS = `
   word-break: break-all;
   user-select: all;
 }
+.pb-code-strong {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: center;
+  padding: 12px 10px;
+  color: var(--accent, #4f46e5);
+}
+.pb-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pb-details summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-secondary, #64748b);
+}
+.pb-details summary:hover {
+  color: inherit;
+}
+.pb-brand-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  object-fit: contain;
+}
 .pb-actions {
   display: flex;
   flex-wrap: wrap;

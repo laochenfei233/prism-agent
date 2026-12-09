@@ -20,26 +20,43 @@
       <span class="dot" aria-hidden="true"></span>
       <div class="status-copy">
         <strong id="status-label" data-i18n="statusUnconfigured">Not paired</strong>
-        <span id="status-detail" data-i18n="statusUnconfiguredDetail">Paste the pairing URL from Prism Settings.</span>
+        <span id="status-detail" data-i18n="statusUnconfiguredDetail">Generate a pairing code from Prism Settings.</span>
       </div>
       <button id="refresh" class="btn-ghost" type="button" data-i18n="reconnect">Reconnect</button>
     </section>
 
     <form id="pairing-form" class="pairing-form">
-      <label for="pairing-url" class="field-label" data-i18n="pairingLabel">Pairing URL</label>
-      <input
-        id="pairing-url"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        data-i18n-placeholder="pairingPlaceholder"
-        placeholder="ws://127.0.0.1:3080/prism-browser/ws?token=..."
-      >
-      <p id="pairing-error" class="error-text" hidden></p>
-      <div class="pairing-actions">
-        <button type="submit" class="btn-primary" data-i18n="connect">Save &amp; Connect</button>
-        <button id="disconnect" type="button" class="btn-danger" data-i18n="disconnect" hidden>Disconnect</button>
+      <label for="pairing-code" class="field-label" data-i18n="codeLabel">Pairing code</label>
+      <div class="code-row">
+        <input
+          id="pairing-code"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="9"
+          data-i18n-placeholder="codePlaceholder"
+          placeholder="XXXX-XXXX"
+        >
+        <button type="submit" class="btn-primary" data-i18n="connectByCode">Connect</button>
       </div>
+      <p id="code-error" class="error-text" hidden></p>
+      <details id="advanced" class="advanced">
+        <summary data-i18n="advancedSummary">Use the full pairing URL (advanced)</summary>
+        <label for="pairing-url" class="field-label" data-i18n="pairingLabel">Pairing URL</label>
+        <input
+          id="pairing-url"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          data-i18n-placeholder="pairingPlaceholder"
+          placeholder="ws://127.0.0.1:3080/prism-browser/ws?token=..."
+        >
+        <p id="pairing-error" class="error-text" hidden></p>
+        <div class="pairing-actions">
+          <button type="button" id="save-url" class="btn-primary" data-i18n="connect">Save &amp; connect</button>
+          <button id="disconnect" type="button" class="btn-danger" data-i18n="disconnect" hidden>Disconnect</button>
+        </div>
+      </details>
     </form>
 
     <section class="sessions-section">

@@ -1,4 +1,5 @@
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { get as httpGet, type IncomingMessage } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,11 +23,14 @@ import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import * as PrismBrowser from '../src/index.ts'
 import { BROWSER_PROTOCOL_VERSION } from '../src/protocol.ts'
 import {
+  BROWSER_ICON_PATH,
   BROWSER_OPEN_FOLDER_PATH,
   BROWSER_OPEN_PAGE_PATH,
+  BROWSER_PAIRING_CODE_PATH,
   BROWSER_ROTATE_TOKEN_PATH,
   BROWSER_STATUS_PATH,
   BROWSER_TOGGLE_PATH,
+  BROWSER_WS_PATH,
 } from '../src/routes.ts'
 
 /** Valid 1x1 transparent PNG encoded as canonical base64. */
@@ -415,6 +419,92 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(openUnknownBody.ok).toBe(false)
     expect(openUnknownBody.error).toContain('not installed')
 
+    // 7c. Quick-connect pairing code: issue → code-socket admitted → pairing_issued
+    // carries the durable URL → reconnect with the full token works. A wrong code
+    // is rejected 401, and the icon route answers for installed catalog browsers.
+    const codeRes = await fetch(`${origin}${BROWSER_PAIRING_CODE_PATH}`, {
+      method: 'POST',
+      headers: { cookie: 'test-owner=1' },
+    })
+    expect(codeRes.status).toBe(200)
+    const codeBody = await codeRes.json() as PrismBrowser.PairingCodeView
+    expect(codeBody.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/u)
+    expect(codeBody.remainingUses).toBeGreaterThan(0)
+
+    const codeWs = new WebSocket(`${origin.replace(/^http/u, 'ws')}${BROWSER_WS_PATH.replace('/prism-browser/ws', '')}/prism-browser/ws?code=${encodeURIComponent(codeBody.code.replace('-', ''))}`, { headers: { Origin: EXT_ORIGIN } })
+    cleanups.push(async () => { if (codeWs.readyState === WebSocket.OPEN) codeWs.terminate() })
+    await new Promise<void>((resolve, reject) => {
+      codeWs.once('open', () => {
+        codeWs.send(JSON.stringify({
+          type: 'provider_hello',
+          protocol: BROWSER_PROTOCOL_VERSION,
+          extension_id: EXT_ID,
+          extension_version: '0.1.0',
+          browser_family: 'chrome',
+          browser_name: 'Google Chrome',
+        }))
+        resolve()
+      })
+      codeWs.once('error', reject)
+    })
+    const issued = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => { reject(new Error('pairing_issued never arrived')) }, 5_000)
+      codeWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw)) as Record<string, unknown>
+        if (msg['type'] === 'pairing_issued') {
+          clearTimeout(timer)
+          resolve(msg)
+        }
+      })
+    })
+    expect(typeof issued['pairing_url']).toBe('string')
+    expect(issued['pairing_url']).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/prism-browser\/ws\?token=[0-9a-f]{64}$/u)
+    codeWs.close(1000, 'paired')
+    await new Promise(resolve => setTimeout(resolve, 50))
+
+    // The durable URL from pairing_issued reconnects with the full token.
+    const tokenWs = new WebSocket(issued['pairing_url'] as string, { headers: { Origin: EXT_ORIGIN } })
+    cleanups.push(async () => { if (tokenWs.readyState === WebSocket.OPEN) tokenWs.terminate() })
+    await new Promise<void>((resolve, reject) => {
+      tokenWs.once('open', resolve)
+      tokenWs.once('error', reject)
+    })
+    tokenWs.close(1000, 'done')
+
+    // A wrong code is rejected even without a token. The upstream deny response
+    // uses LF line endings, so assert over a raw TCP probe (the ws client's
+    // HTTP parser would reject the non-CRLF response before our assertion).
+    expect(await probeUpgrade(
+      `${origin.replace(/^http/u, 'ws')}/prism-browser/ws?code=YYYY-YYYY`,
+      EXT_ORIGIN,
+    )).toMatch(/^HTTP\/1\.1 401 Unauthorized/u)
+
+    // Icon route: 404 for unknown ids, and PNG bytes when the platform exposes an icon.
+    const rawGet = (href: string): Promise<{ status: number | undefined; contentType: string | undefined; body: Buffer }> =>
+      new Promise((resolve, reject) => {
+        const request = httpGet(href, (response: IncomingMessage) => {
+          const chunks: Buffer[] = []
+          response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+          response.on('end', () => {
+            resolve({
+              status: response.statusCode,
+              contentType: response.headers['content-type'],
+              body: Buffer.concat(chunks),
+            })
+          })
+        })
+        request.once('error', reject)
+      })
+    expect((await rawGet(`${origin}${BROWSER_ICON_PATH}?browser=netscape`)).status).toBe(404)
+    const chromiumIcon = await rawGet(`${origin}${BROWSER_ICON_PATH}?browser=chromium`)
+    if (process.platform === 'darwin') {
+      expect(chromiumIcon.status).toBe(200)
+      expect(chromiumIcon.contentType).toBe('image/png')
+      expect(chromiumIcon.body.subarray(0, 4).toString('latin1')).toBe('\x89PNG')
+    } else {
+      expect(chromiumIcon.status).toBe(404)
+    }
+
     // 8. Disposing the plugin fiber removes ALL tools, guidance, browserUse, service, HTTP routes, and WS upgrade.
     await browserFiber.dispose()
     expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
@@ -422,7 +512,8 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(ctx.get('prismBrowser')).toBeUndefined()
     const afterPrompt = renderPrompt(await systemPrompt.assemble({}))
     expect(afterPrompt).not.toContain('Prism Browser tools')
-    for (const path of [BROWSER_STATUS_PATH, BROWSER_TOGGLE_PATH, BROWSER_OPEN_PAGE_PATH, BROWSER_OPEN_FOLDER_PATH]) {
+    for (const path of [BROWSER_STATUS_PATH, BROWSER_TOGGLE_PATH, BROWSER_OPEN_PAGE_PATH, BROWSER_OPEN_FOLDER_PATH, BROWSER_PAIRING_CODE_PATH]) {
+      void path
       expect((await fetch(`${origin}${path}`, { method: 'POST', headers: { cookie: 'test-owner=1' } })).status).toBe(404)
     }
     // Upgrade route was removed: dialing `/prism-browser/ws` closes without 101 Switching Protocols.
