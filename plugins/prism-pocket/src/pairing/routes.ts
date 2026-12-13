@@ -29,6 +29,8 @@ const MAX_BODY_BYTES = 1024
 export type PairingRouteRegister = (route: {
   kind: 'exact' | 'prefix'
   path: string
+  /** Declared per route: the webserver demands a session for a route without a policy, and the phone has none. */
+  auth: 'anonymous'
   handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
 }) => void
 
@@ -53,6 +55,7 @@ export function registerPairingRoutes(
   register({
     kind: 'exact',
     path: PAIRING_PAGE_PATH,
+    auth: 'anonymous',
     handler: (req, res) => pageHandler(req, res),
   })
   for (const [path, intent] of [
@@ -63,6 +66,7 @@ export function registerPairingRoutes(
     register({
       kind: 'exact',
       path,
+      auth: 'anonymous',
       handler: (req, res) => operationHandler(req, res, deps, intent),
     })
   }
