@@ -334,7 +334,7 @@ function reply(res: ServerResponse, status: number, body: string): void {
  */
 export function registerBotCallbackRoutes(
   ctx: Context,
-  webserver: { register(route: { kind: 'exact'; path: string; handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void> }): () => void },
+  webserver: { register(route: { kind: 'exact'; path: string; /** Declared per route: the webserver demands a session for a route without a policy, and the calling platform has none. */ auth: 'anonymous'; handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void> }): () => void },
   deps: BotRouteDeps,
 ): void {
   const wechatHandler = callbackHandler('wechat', deps.warn, async (request, url, body) => {
@@ -403,8 +403,8 @@ export function registerBotCallbackRoutes(
     return { status: 200, body: 'OK' }
   })
 
-  ctx.effect(() => webserver.register({ kind: 'exact', path: botCallbackPath('wechat'), handler: wechatHandler }), 'pocket: wechat callback')
-  ctx.effect(() => webserver.register({ kind: 'exact', path: botCallbackPath('whatsapp'), handler: whatsappHandler }), 'pocket: whatsapp callback')
+  ctx.effect(() => webserver.register({ kind: 'exact', path: botCallbackPath('wechat'), auth: 'anonymous', handler: wechatHandler }), 'pocket: wechat callback')
+  ctx.effect(() => webserver.register({ kind: 'exact', path: botCallbackPath('whatsapp'), auth: 'anonymous', handler: whatsappHandler }), 'pocket: whatsapp callback')
 }
 
 /** The WeChat-family 4-part signature used by encrypted POSTs. */

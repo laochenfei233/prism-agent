@@ -15,7 +15,13 @@ import { POCKET_ICON_PATH, POCKET_MANIFEST_PATH, POCKET_SW_PATH } from './routes
 
 /** Structural shape of the webserver service this plugin registers into. */
 export interface WebServerLike {
-  register(route: { kind: 'exact' | 'prefix'; path: string; handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void> }): () => void
+  register(route: {
+    kind: 'exact' | 'prefix'
+    path: string
+    /** Declared per route: the webserver demands a session for a route without a policy, and a manifest, worker, or icon fetch carries no cookie. */
+    auth: 'anonymous'
+    handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  }): () => void
   /** The configured bind address. */
   readonly host: string
   /** The listening port, or undefined before the listener bound. */
@@ -101,10 +107,11 @@ export function registerPwaAssets(ctx: Context, webserver: WebServerLike): void 
 }
 
 /** One exact-path static handler with no-cache semantics. */
-function exact(path: string, body: string, contentType: string): { kind: 'exact'; path: string; handler: (req: IncomingMessage, res: ServerResponse) => void } {
+function exact(path: string, body: string, contentType: string): { kind: 'exact'; path: string; auth: 'anonymous'; handler: (req: IncomingMessage, res: ServerResponse) => void } {
   return {
     kind: 'exact',
     path,
+    auth: 'anonymous',
     handler: (_req, res) => {
       res.writeHead(200, { 'Content-Type': `${contentType}; charset=utf-8`, 'Cache-Control': 'no-cache' })
       res.end(body)
