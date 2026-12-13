@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for pocket-anonymous-routes.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/pocket-anonymous-routes.md
+/:
+  en: aaea89b4b0168c49
+  zh: aaea89b4b0168c49
+/pocket-anonymous-routes-declare-anonymous-auth:
+  en: 05cc8cb55f6bcc59
+  zh: 2e670112321708b6
+/pocket-anonymous-routes-declare-anonymous-auth/report:
+  en: 6d1de00bd08fc091
+  zh: 2f81918cd055ba6f
+/pocket-anonymous-routes-declare-anonymous-auth/s1-problem:
+  en: a464ed13ccf5a64b
+  zh: 17bdd5f11d7efa7f
+/pocket-anonymous-routes-declare-anonymous-auth/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/pocket-anonymous-routes-declare-anonymous-auth/s2-design/s2-1-route-policy:
+  en: 31800853a01688f5
+  zh: b8922f2e824e9055
+/pocket-anonymous-routes-declare-anonymous-auth/s2-design/s2-2-structural-registration-types:
+  en: e3b89d7c48eb6ea2
+  zh: dfaf36e5051c768e
+/pocket-anonymous-routes-declare-anonymous-auth/s2-design/s2-3-regression-test:
+  en: f04119ae7583b221
+  zh: e981368823c3b63a
+/pocket-anonymous-routes-declare-anonymous-auth/s2-design/s2-4-documentation:
+  en: 0ebcb1c3e41d099d
+  zh: 29e873b8b84200a4
+/pocket-anonymous-routes-declare-anonymous-auth/s3-scope:
+  en: 3704c2c6f3fa22d6
+  zh: 8df5ee488db6bf3d
+/pocket-anonymous-routes-declare-anonymous-auth/tasks:
+  en: dfdeb102ab09939c
+  zh: 290398554d66b6fb
+/pocket-anonymous-routes-declare-anonymous-auth/s4-acceptance:
+  en: d40509ddcfc4a2db
+  zh: 3b6b45d4962f12eb
