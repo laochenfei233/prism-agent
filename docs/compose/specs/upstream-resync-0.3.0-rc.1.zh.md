@@ -99,7 +99,7 @@ A1、A4、A8、A10 按[差异索引](../spec/fork-upstream-divergence.zh.md)的�
 - [x] T5: 把本分支自有代码从被移除的 API 上迁走：投影缓存、工具注册表、客户端引用方式、React 固定版本、会话夹具、guardrails overlay 与工具名单（covers: S2.4, S2.5, S2.6, S2.7, S2.8）（depends: T3）
 - [x] T6: 运行生成器，更新版本字段和插件固定版本，重新生成插件锁文件，重新记录配对（covers: S2.9）（depends: T4）
 - [x] T7: 复核静默合并的带标记路径、A3、A8 和 bundle 行路径，以及桌面打包脚本的锚点（covers: S2.2, S2.3）（depends: T4）
-- [ ] T8: 运行检查，修复检查暴露的漂移，逐项记录结果（covers: S2.11）（depends: T5, T6, T7）
+- [x] T8: 运行检查，修复检查暴露的漂移，逐项记录结果（covers: S2.11）（depends: T5, T6, T7）
 - [ ] T11: 把桌面运行时迁到 Node 24 LTS 系列，并固定发布流水线的 Node 版本（covers: S2.12）（depends: T8）
 - [ ] T12: 升级主运行时清单（Node 24.24.0、Python 3.15.3、Python 包）并重新生成第三方声明（covers: S2.12）（depends: T8）
 - [ ] T13: 在 `apps/desktop/src-tauri` 下执行 `cargo update`（covers: S2.12）（depends: T8）
