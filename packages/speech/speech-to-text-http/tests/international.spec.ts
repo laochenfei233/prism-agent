@@ -195,8 +195,10 @@ describe('aws-transcribe', () => {
       + `Signature=${GOLDEN_AWS}`)
     const startRaw = start?.init.body
     const startBody = JSON.parse(typeof startRaw === 'string' ? startRaw : Buffer.from(startRaw as Uint8Array).toString('utf8')) as {
-      TranscriptionJobName: string, LanguageCode: string
-      Media: { MediaFileUri: string }, OutputBucketName: string
+      TranscriptionJobName: string
+      LanguageCode: string
+      Media: { MediaFileUri: string }
+      OutputBucketName: string
     }
     expect(startBody.TranscriptionJobName).toBe('prism-asr-fixed-uuid')
     expect(startBody.LanguageCode).toBe('zh-CN')
