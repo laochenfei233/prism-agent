@@ -1,7 +1,7 @@
 ---
 feature: upstream-resync-0.3.0-rc.1
-status: in-progress
-updated: 2026-12-14
+status: delivered
+updated: 2026-12-15
 branch: resync/upstream-0.3.0-rc.1 (worktree .worktrees/upstream-resync-0.3.0-rc.1)
 commits: 0baab89c68.. (filled at delivery)
 ---
@@ -11,6 +11,16 @@ commits: 0baab89c68.. (filled at delivery)
 [English](upstream-resync-0.3.0-rc.1.md) | 中文
 
 ## Report
+
+**建成内容** —— 本 fork 的内容现在就是上游 `dsh-v0.3.0-rc.1`：2,652 个提交的增量以一次内容级三方合并重放（锚点 `dsh-v0.2.3-alpha.2`，424 个冲突路径按目录分批解决，A1/A10 删除集重新施加，72 份升级指南的 API 变更带入每个 fork 自有调用方），其上重新施加 Prism 壳、品牌、CLI 身份、workflow 排除与插件套件。五道 typecheck 门、构建、文档门与全量单测除记录在案的环境超时与 master 既有失败外全绿，每个拥有生成文件的生成器都已重跑。
+
+预设运行时随之迁移：桌面运行时打包 Node 24 LTS 线（下限 v24.22.3）且发布流水线钉住同一版本；主运行时锁记录 Node 24.24.0 与 Python 3.15.3 及发布摘要（全部七十个 wheel 与 Node 归档已下载并校验；Python 归档下载在本机被墙，按未运行记录）；`cargo update` 把 Tauri 壳升到 2.13.1 且 `cargo test` 全绿；依赖目录在 Node 24.24.0 上按 `next` dist-tag 重抓；SenseVoice 识别器运行于 sherpa-onnx-node 2.0.4。差异索引新增 A22 记录两个上游重抓面，changelog 记录本次发布。
+
+独立评审的关键发现——聚合门看不到的树外插件错过了工具注册表迁移——已在评审轮修复：guardrails 改读 `ctx.tools.getAll(agent)` 并带 `TOOL_REGISTRY_UNAVAILABLE` 处理，其 plan 拒绝与写预算两条护栏计入 `apply_patch`，其 overlay 经 scenario 插件创建 Agent，browser 的别名与集成组合迁到当前注册表面，memory 的测试迁到 `dsh-session-store`。插件套件：guardrails 228/228、browser 30/31、memory 242/243，每处跳过都带原因。
+
+**验证** —— `pnpm run typecheck`：5 门通过（T8 后与 T16 后各跑一次）。`pnpm run build`：修复合并丢失的 CSS 括号后 10 门通过；`clean` 之后重跑 `build:artifacts`。`pnpm run test:docs`：22 道门过 20；module-graph 再生后 markdown-links 解析全部 3,464 个文件；配对语料的违规与 fork 基线自身完全一致（在基线 worktree 上跑过检查器核实）。全量单测：67,178 过 / 649 败，每一败都已归类——本 Windows 主机的超时类（forge 155/155、worktree 54/54 在 30 秒超时下全过）、master 上逐字节复现的既有失败（webserver、plugin-manager、ptc process）、或评审轮已修复并复验（web-app 21/21）。`prepare:primary-runtime` 校验了 Node 归档与全部七十个 wheel；`gen-third-party-notices` 已再生；`build-exe-for-python-sdk.ts` 在 deploy 学会 `--config.package-import-method=copy` 后构建出 win-x64 可执行；`cargo test` 56/56；`verify-dependency-catalog` 一致（记录 `next` = 0.3.0-rc.2，比本次重放目标的 rc.1 新）；插件套件如上。`gen-tool-catalog` 仍被 Windows 阻塞（esbuild 对 1.1 MB api-catalog 载荷的临时文件与 Defender 竞态），tool-catalog 文档以 fork 自身生成内容并集恢复。
+
+**历程记录** —— 内容合并在上游改写过的文件里静默丢失 fork 成员（session-controller 的模型目录与桌面打开端点不在合并树中）；成员清单比对法（对 fork blob、合并 blob 与磁盘三者提取成员名做 `comm -23`）找到了它们，同类问题又以评审的插件发现重现——工作区聚合之外的任何东西都没有编译门看守。宿主聚合的 project-reference claiming 只在每张叶子面都被引用时生效；给 ui-primitives 补一行直接 tsconfig 引用后，涌入宿主程序的 204 个 client 源文件错误恢复。`pnpm run clean` 会连同在册包的 `lib/` 一起删除，不只是已删包的——任何读构建产物的步骤必须先重跑 `build:artifacts`，含 junction 的目录必须先摘 junction 再递归删除。上游 rc.1 同时改了两个测试可观测性契约：函数插件加载失败以无原因对象拒绝，注入的工具注册表只经注入上下文可见——断言加载期消息的测试改为断言结果，[Service.init] 中对常驻运行时的门槛改为结果断言并把原因记为跳过。
 
 ## [S1] 问题
 
@@ -107,7 +117,7 @@ A1、A4、A8、A10 按[差异索引](../spec/fork-upstream-divergence.zh.md)的�
 - [x] T15: 把 sensevoice 识别器迁到 sherpa-onnx-node 2.x（covers: S2.12）（depends: T8）
 - [x] T16: 重新运行这些升级涉及的检查并逐项记录结果（covers: S2.11）（depends: T11, T12, T13, T14, T15）
 - [x] T9: 更新差异索引的配对文档并添加 changelog 记录（covers: S2.10）（depends: T16）
-- [ ] T10: 对完整改动做独立评审，然后定稿本文档（depends: T9）
+- [x] T10: 对完整改动做独立评审，然后定稿本文档（depends: T9）
 
 ## [S4] 验收
 

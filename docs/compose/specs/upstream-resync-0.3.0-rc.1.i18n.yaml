@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/upstream-resync-0.3.0-rc.1.md
 /:
-  en: e533686f9c763c90
-  zh: e533686f9c763c90
+  en: 945ba5ae34181acc
+  zh: 945ba5ae34181acc
 /upstream-resync-0-3-0-rc-1:
   en: 9bb79681935a1e3a
   zh: ca4b003daef6049f
 /upstream-resync-0-3-0-rc-1/report:
-  en: 355a41a8b4106d9f
-  zh: 355a41a8b4106d9f
+  en: 725da428c29d36b1
+  zh: 05e4699dcd767637
 /upstream-resync-0-3-0-rc-1/s1-problem:
   en: c74cccdc56acfeac
   zh: acb9cdf563ee6c70
@@ -57,8 +57,8 @@
   en: 0aa3117aa986a5da
   zh: 119d74ffd7dc3b7f
 /upstream-resync-0-3-0-rc-1/tasks:
-  en: ca42a8ff7722248d
-  zh: 6e8d8b4a9919e059
+  en: 20b922589a1794f8
+  zh: 8cef1e8220a109a1
 /upstream-resync-0-3-0-rc-1/s4-acceptance:
   en: cd713de284e4ac70
   zh: 51df2d75b6837ddb

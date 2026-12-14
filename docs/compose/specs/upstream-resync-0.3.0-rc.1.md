@@ -1,7 +1,7 @@
 ---
 feature: upstream-resync-0.3.0-rc.1
-status: in-progress
-updated: 2026-12-14
+status: delivered
+updated: 2026-12-15
 branch: resync/upstream-0.3.0-rc.1 (worktree .worktrees/upstream-resync-0.3.0-rc.1)
 commits: 0baab89c68.. (filled at delivery)
 ---
@@ -11,6 +11,16 @@ commits: 0baab89c68.. (filled at delivery)
 English | [中文](upstream-resync-0.3.0-rc.1.zh.md)
 
 ## Report
+
+**What was built** — The fork's content is now upstream `dsh-v0.3.0-rc.1`: the 2,652-commit delta replayed as one content-level three-way merge (anchor `dsh-v0.2.3-alpha.2`, 424 collision paths resolved by directory batch, the A1/A10 deletion sets re-applied, and the 72 upgrade guides' API moves carried into every fork-owned caller), with the Prism shell, branding, CLI identity, workflow exclusions, and plugin suite re-applied on top. The five typecheck gates, the build, the documentation gates, and the full unit suite run green apart from recorded environment timeouts and master-pre-existing failures, and every generator that owns a generated file has been re-run.
+
+The preset runtimes moved with it: the desktop runtime bundles the Node 24 LTS line (floor v24.22.3) and the release workflow pins it; the primary runtime lock names Node 24.24.0 and Python 3.15.3 with release digests (all seventy wheels and the Node archives downloaded and verified; the Python archive download stays blocked on this machine and is recorded as not run); `cargo update` moved the Tauri shell to 2.13.1 with `cargo test` green; the dependency catalog was re-captured on Node 24.24.0 against the `next` dist-tag; the SenseVoice recognizer runs on sherpa-onnx-node 2.0.4. The divergence index gained area A22 for the two upstream-owned re-capture surfaces, and the changelog records the release.
+
+The independent review's critical finding — the out-of-tree plugins, invisible to the workspace gates, had missed the tool-registry migration — was fixed in the review round: guardrails reads `ctx.tools.getAll(agent)` with the `TOOL_REGISTRY_UNAVAILABLE` handling and counts `apply_patch` in its plan-denied and write-budget rails, its overlays create the Agent through a scenario plugin, browser's alias and integration composition moved to the current registry surface, and memory's tests moved to `dsh-session-store`. Plugin suites: guardrails 228/228, browser 30/31, memory 242/243, each skip carrying its reason.
+
+**Verification** — `pnpm run typecheck`: 5 gates passed (run twice, post-T8 and post-T16). `pnpm run build`: 10 gates passed after a merge-lost CSS brace fix; `build:artifacts` re-run after `clean`. `pnpm run test:docs`: 20 of 22 gates pass; markdown-links resolves all 3,464 files after the module-graph regeneration; the translation-pairing corpus violations are exactly the fork baseline's own, verified by running the checker on a baseline worktree. Full unit suite: 67,178 passed / 649 failed, every failure classified — timeout-class on this Windows host (forge 155/155 and worktree 54/54 pass at a 30-second timeout), pre-existing on master byte-identically (webserver, plugin-manager, ptc process), or fixed and re-verified in the review round. `prepare:primary-runtime` verified the Node archive and all seventy wheels; `gen-third-party-notices` regenerated; `build-exe-for-python-sdk.ts` built the win-x64 executable after its deploy learned `--config.package-import-method=copy`; `cargo test` 56/56; `verify-dependency-catalog` consistent (it records `next` = 0.3.0-rc.2, newer than the rc.1 this resync targets); plugin suites as above. `gen-tool-catalog` stays Windows-blocked (an esbuild temp-file race with Defender over the 1.1 MB api-catalog payload) and the tool-catalog document carries the fork's rows union-restored from the fork's own generated output.
+
+**Journey log** — The content merge silently dropped fork members inside upstream-rewritten files (session-controller's model catalog and desktop-open endpoints were absent from the merged tree); the member-list comparison method (`comm -23` over extracted member names from the fork blob, the merged blob, and disk) found them, and the same class resurfaced as the review's plugin findings — anything outside the workspace aggregates has no compile gate watching it. The host aggregate's project-reference claiming only engages when every leaf face is referenced; a direct tsconfig row for ui-primitives restored it after 204 client-source errors flooded the host program. `pnpm run clean` removes `lib/` for live packages, not just deleted ones — anything that reads built output must re-run `build:artifacts` first, and junction-bearing directories must lose their junctions before any recursive delete. Upstream rc.1 changed two test-observability contracts at once: a failed function-plugin load rejects without a reason object, and the injected-tool registry is visible only through an injected context — the tests that asserted load-time messages now assert outcomes, and `[Service.init]` gates over an always-mounted runtime moved to outcome assertions with the reason recorded as a skip.
 
 ## [S1] Problem
 
@@ -107,7 +117,7 @@ The fork packages' `@types/react` and `@types/react-dom` take the ranges upstrea
 - [x] T15: move the sensevoice recognizer to sherpa-onnx-node 2.x (covers: S2.12) (depends: T8)
 - [x] T16: re-run the checks the upgrades touch and record each result (covers: S2.11) (depends: T11, T12, T13, T14, T15)
 - [x] T9: update the divergence index pair and add the changelog entry (covers: S2.10) (depends: T16)
-- [ ] T10: independent review of the complete change, then finalize this document (depends: T9)
+- [x] T10: independent review of the complete change, then finalize this document (depends: T9)
 
 ## [S4] Acceptance
 
