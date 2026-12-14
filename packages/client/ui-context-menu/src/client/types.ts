@@ -29,7 +29,7 @@ export interface ContextMenuTargetMap {
   session: { readonly sessionId: SessionId; readonly displayTitle: string }
   file: { readonly sessionId: SessionId; readonly path: string; readonly line?: number; readonly paneId?: PaneId }
   directory: { readonly sessionId: SessionId; readonly path: string }
-  url: { readonly sessionId: SessionId; readonly url: string }
+  url: { readonly sessionId: SessionId; readonly url: string; readonly text?: string }
   image: {
     readonly sessionId?: SessionId
     readonly url: string
@@ -70,6 +70,8 @@ export interface MenuActionView {
   readonly icon?: ContextMenuIcon
   readonly danger?: boolean
   readonly separatorBefore?: boolean
+  /** Render as a non-interactive heading row showing the label as plain text. */
+  readonly heading?: boolean
   /** Render after legacy component contributions in the shared Web popup. */
   readonly afterContent?: boolean
   readonly children?: readonly MenuActionView[]

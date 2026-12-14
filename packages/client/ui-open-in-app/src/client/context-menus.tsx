@@ -42,6 +42,23 @@ function settleWithin(pending: Promise<void>, ms: number, signal: AbortSignal): 
   })
 }
 
+/** The parsed target's host with its non-default port, or undefined for an unparsable target. */
+export function urlHeading(url: string): string | undefined {
+  try {
+    const host = new URL(url).host
+    return host === '' ? undefined : host
+  } catch {
+    return undefined
+  }
+}
+
+/** One CommonMark link re-parsing to the same text and target: the label escapes backslashes and brackets, a destination with separators wraps in angle brackets. */
+export function markdownLink(text: string, url: string): string {
+  const label = text.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
+  const destination = /[()\s<>]/u.test(url) ? `<${url.replaceAll('<', '\\<').replaceAll('>', '\\>')}>` : url
+  return `[${label}](${destination})`
+}
+
 /**
  * Register native opening, original-path reveal, and URL actions.
  * @param ctx - declared plugin dependencies.
@@ -189,15 +206,28 @@ export function registerContextMenus(
   }), 'open-in-app: file context menu')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'open-in-app.url', target: 'url', order: 100,
-    resolve: ({ sessionId, url }) => [
-      { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: ctx.sidebarRightTabs.get('browser') === undefined,
-        run: () => { ctx.sidebarRight.openTabIn(sessionId, 'browser', { params: { url } }) } },
-      { id: 'external', label: t('menu.external'),
-        run: () => { window.open(url, '_blank', 'noopener,noreferrer') } },
-      { id: 'copy', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyLink'), run: async () => {
-        await navigator.clipboard.writeText(url); ctx.contextMenus.notify(t('menu.copied'), true)
-      } },
-    ],
+    resolve: ({ sessionId, url, text }) => {
+      const heading = urlHeading(url)
+      const markdown = text === undefined || text === '' ? undefined : markdownLink(text, url)
+      return [
+        ...(heading === undefined ? [] : [{ id: 'target', label: heading, heading: true }]),
+        { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: ctx.sidebarRightTabs.get('browser') === undefined,
+          run: () => { ctx.sidebarRight.openTabIn(sessionId, 'browser', { params: { url } }) } },
+        { id: 'external', label: t('menu.external'),
+          run: () => { window.open(url, '_blank', 'noopener,noreferrer') } },
+        ...(text === undefined || text === '' || text === url ? [] : [{ id: 'copyText', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyLinkText'), run: async () => {
+          await navigator.clipboard.writeText(text)
+          ctx.contextMenus.notify(t('menu.copied'), true)
+        } }]),
+        ...(markdown === undefined ? [] : [{ id: 'copyMarkdown', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyMarkdownLink'), run: async () => {
+          await navigator.clipboard.writeText(markdown)
+          ctx.contextMenus.notify(t('menu.copied'), true)
+        } }]),
+        { id: 'copy', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyLink'), run: async () => {
+          await navigator.clipboard.writeText(url); ctx.contextMenus.notify(t('menu.copied'), true)
+        } },
+      ]
+    },
   }), 'open-in-app: URL context menu')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'open-in-app.image', target: 'image', order: 200,

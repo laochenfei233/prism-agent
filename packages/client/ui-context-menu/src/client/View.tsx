@@ -18,6 +18,7 @@ export function menuEntries(
   renderSlot: PropsRenderSlots<'contextMenu.icon'>['renderSlot'],
 ): MenuEntry[] {
   return actions.flatMap((action) => {
+    if (action.heading === true) return [{ type: 'label', id: action.id, text: action.label, clip: true }]
     const shortcut = catalog.find(entry => entry.id === action.commandId)
     const item: MenuEntry = { id: action.id, label: action.label,
       ...(shortcut === undefined ? {} : { shortcut }),
