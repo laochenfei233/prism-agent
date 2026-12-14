@@ -36,7 +36,12 @@ async function main(): Promise<void> {
     await execa(command, args, { cwd: root, stdio: 'inherit', cancelSignal: controller.signal, killDescendants: true })
   }
   const verify = async (application: string, architecture: 'arm64' | 'x64'): Promise<void> => {
-    await run('/usr/bin/lipo', ['-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64', join(application, 'Contents/MacOS/dsh-cua-native')])
+    verifyMacOSRuntimeCode(application, signing)
+    for (const executable of ['Contents/MacOS/dsh-cua-native', 'Contents/Helpers/dsh-app-cast-helper']) {
+      await run('/usr/bin/lipo', ['-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64', join(application, executable)])
+    }
+    await run('/usr/bin/xcrun', ['stapler', 'validate', application])
+    await run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=4', application])
   }
   try {
     const payload = join(scratch, 'payload')

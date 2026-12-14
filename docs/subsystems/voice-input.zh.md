@@ -6,17 +6,11 @@
 
 ## Provider 选择
 
-`SpeechProviderId` 为注册标识添加类型品牌。`SpeechProviderInfo` 携带显示名称、支持的 `languages` 语言提示、未指定选择时运行的 `model`、本部署提供的 `models`，以及 `host-local` 或 `cloud` 处理位置。`SpeechRequest` 包含 WAV 字节和可选的 Provider、语言、模型选择；`resolve()` 生成捕获一个 Provider 实例的 `SpeechSpec`。缺失的 Provider、不支持的语言或未提供的模型会报错；替换或撤销会使已解析的任务失效。音频不会回退到其他 Provider。
+`SpeechProviderId` 为注册标识添加类型品牌。`SpeechProviderInfo` 携带显示名称、支持的 `languages` 语言提示及 `host-local` 或 `cloud` 处理位置。`SpeechRequest` 包含 WAV 字节和可选的 Provider、语言选择；`resolve()` 生成捕获一个 Provider 实例的 `SpeechSpec`。缺失的 Provider 或不支持的语言会报错；替换或撤销会使已解析的任务失效。音频不会回退到其他 Provider。
 
-`SpeechProvider.transcribe()` 接收完整的 `SpeechInput` 与 `AbortSignal`。`Transcript` 返回纯文本 `text`、`audioSeconds` 和 `inferenceSeconds`，并在识别器区分说话人时返回 `segments`：每个 `SpeechSegment` 携带其文本、服务分配的 `speaker`，以及识别器报告时序时的起止偏移。Provider 响应取消，并在注销完成前结束其任务。本地 Provider 串行执行调用、限制队列，并独立于 Session 管理工作进程生命周期。
+`defaultProvider: auto` 在录音前选择 `autoOrder` 中第一个无需准备即可录音的已注册 Provider；没有时选择第一个既不是 `unavailable` 也不是 `failed` 的。Bundle 把 [DeepSeek 云端 Provider](../../packages/experimental/speech-to-text-deepseek/README.zh.md) 排在 SenseVoice 之前，因此已登录 DeepSeek 账号或配置了 DeepSeek API Key 时使用云端识别。云端 Provider 用 `ctx.deepseekAuth` 发放的凭据把录音发送到 `/v1/tools/asr`，账号登录优先于 API Key；两者都没有时处于带 `sign-in-required` 的 `unavailable`。服务自行判断语言，因此云端 Provider 只声明 `auto`；未列出已保存语言的 Provider 收到 `auto`。可预期的失败通过 Remote 携带 `SpeechFailureCode`，供界面本地化恢复提示。
 
-## 实时会话
-
-提供方可以在准备状态之外公布 `streaming` 能力。`SpeechStreaming` 声明单次识别流式到什么程度——`duplex` 在结果返回的同时接受音频，`incremental-output` 接受一份完整录音并逐步返回文本——并打开一个 `SpeechStream`。
-
-`push()` 按顺序追加规范的 PCM16 采样，并在提供方接收后 resolve，因此实时音源可以施加背压。`close()` 排空会话；`cancel()` 放弃会话。`events()` 投递 `SpeechStreamUpdate`：`partial` 携带某个仍未关闭片段在提供方分配 id 下的文本，`segment` 以 `SpeechSegment` 关闭一个片段，一个 `final` 携带完整 `Transcript`。观察者可以被放弃而不结束会话。
-
-`snapshot()` 报告每个提供方的模式，因此消费者会选择具备实时能力的识别器，而不是在调用时才发现缺口。`resolveStream()` 应用组合默认值，并在所选提供方不做任何流式时失败。`openStream()` 打开确切的已解析会话并跟踪它：撤销注册会取消它，而调用方自行关闭或取消的会话不再被跟踪。
+`SpeechProvider.transcribe()` 接收完整的 `SpeechInput` 与 `AbortSignal`。`Transcript` 返回纯文本 `text`、`audioSeconds` 和 `inferenceSeconds`。Provider 响应取消，并在注销完成前结束其任务。本地 Provider 串行执行调用、限制队列，并独立于 Session 管理工作进程生命周期。
 
 ## 浏览器与 Host 所有权
 
@@ -132,8 +126,9 @@ async *follow(caller: AbortSignal): AsyncIterable<SpeechSnapshot>
 snapshot(): SpeechSnapshot
 
 /**
- * Persist changed selection fields into this plugin's profile entry; the resulting language must be accepted by the selected provider.
- * @param patch - explicit provider or language changes.
+ * Persist changed selection fields into this plugin's profile entry. The language must be listed by at least one
+ * registered provider; a provider that does not list it receives `auto` when it transcribes.
+ * @param patch - explicit provider, `auto`, or language changes.
  * @returns after the profile write and the live update it applies.
  */
 async configure(patch: SpeechSelectionPatch): Promise<void>
@@ -153,7 +148,9 @@ prepare(id: SpeechProviderId, options?: SpeechPreparationOptions): void
 async cancelPreparation(id: SpeechProviderId): Promise<void>
 
 /**
- * Apply composition defaults and capture the selected provider. Missing providers and unsupported languages fail explicitly.
+ * Apply the saved selection and capture the provider. Missing providers and requested hints no registered provider
+ * lists fail explicitly; a saved hint no registered provider lists becomes `auto`. The captured provider receives the
+ * hint when it lists it and `auto` otherwise.
  * @param request - complete recording and optional selection.
  * @returns provider-pinned input for transcribe().
  */
@@ -161,29 +158,11 @@ resolve(request: SpeechRequest): SpeechSpec
 
 /**
  * Execute exactly the resolved provider; no fallback sends audio elsewhere.
- * Recordings beyond the provider's declared request cap are split at quiet
- * boundaries and merged, so the cap never rejects an admitted recording.
  * @param spec - resolved input; a withdrawn or replaced registration is rejected.
  * @param signal - caller cancellation.
  * @returns final transcript after provider settlement.
  */
 async transcribe(spec: SpeechSpec, signal: AbortSignal): Promise<Transcript>
-
-/**
- * Apply composition defaults and capture the selected provider's live capability.
- * @param request - optional provider and language selection.
- * @returns provider-pinned input for openStream().
- * @throws {Error} The selected provider offers no live session.
- */
-resolveStream(request: SpeechStreamRequest): SpeechStreamSpec
-
-/**
- * Open one live session on exactly the resolved provider; withdrawing the registration cancels it.
- * @param spec - resolved selection; a withdrawn or replaced registration is rejected.
- * @param signal - caller cancellation.
- * @returns the open session, tracked until it closes, cancels, or the registration withdraws.
- */
-async openStream(spec: SpeechStreamSpec, signal: AbortSignal): Promise<SpeechStream>
 ```
 
 Source: [`packages/experimental/speech-to-text/src/index.ts`](../../packages/experimental/speech-to-text/src/index.ts)
