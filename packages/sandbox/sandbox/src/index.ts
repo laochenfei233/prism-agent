@@ -6,7 +6,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
 export {
@@ -23,11 +23,13 @@ export {
 export type {
   EscalationApproval,
   EscalationApprover,
+  EscalationHost,
   EscalationOutcome,
   EscalationRequest,
   SandboxEscalationErrorCode,
 } from './escalation.ts'
 export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
+export { remoteSandboxPolicy } from './remote-policy.ts'
 
 /**
  * File-effect policy for confined processes. `read-only` permits only required
@@ -39,6 +41,12 @@ export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
 /** A confining (non-`danger-full-access`) mode — the modes a {@link SandboxPolicy} can carry. */
 export type ConfinedSandboxMode = Exclude<SandboxMode, 'danger-full-access'>
+
+/** Every built-in confinement runner identity a provider can select. */
+export const SANDBOX_RUNNERS = ['bwrap', 'landlock', 'seatbelt', 'windows-acl'] as const
+
+/** Confinement runner a provider selects. */
+export type SandboxRunner = typeof SANDBOX_RUNNERS[number]
 
 /**
  * The complete file-effect policy resolved for one capability call. The root
@@ -74,6 +82,14 @@ export interface SandboxExecutionPolicy {
  * an absolute boundary must not treat it as `full`.
  */
 export type SandboxEnforcement = 'full' | 'partial'
+
+/** How completely one provider's selected backend enforces a confined policy. */
+export interface SandboxBackendDescription {
+  /** Selected runner identity. */
+  readonly runner: SandboxRunner
+  /** Enforcement completeness of the selected runner. */
+  readonly enforcement: SandboxEnforcement
+}
 
 /**
  * What one confined execution is allowed to touch — carried PER CALL, not
@@ -160,7 +176,11 @@ export class SandboxUnavailableError extends HarnessError {
   }
 }
 
-/** PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2). The fork's Windows ACL runner rejects unsupported policies fail-loud; upstream's tree dropped this error class with its direct-grant path. */
+/**
+ * PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2).
+ * The fork's Windows ACL runner rejects unsupported policies fail-loud;
+ * upstream's tree dropped this error class with its direct-grant path.
+ */
 /** The selected backend is available but cannot enforce the requested policy. */
 export class SandboxUnsupportedPolicyError extends HarnessError {
   constructor(detail: string) {
@@ -232,6 +252,19 @@ export abstract class SandboxProvider extends Service {
    *   the selected backend achieves for it.
    */
   abstract confine(argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv>
+
+  /**
+   * Report a backend already selected or deterministically known without probing.
+   * Reporting consumers use this fact; it wraps no argv, prepares no state, and starts no probe.
+   * @param signal - checks cancellation before returning the current description.
+   * @returns the selected runner and enforcement, or `undefined` until selection is known.
+   */
+  describe(signal?: AbortSignal): Promise<SandboxBackendDescription | undefined> {
+    return Promise.resolve().then(() => {
+      signal?.throwIfAborted()
+      return undefined
+    })
+  }
 }
 
 export default SandboxProvider

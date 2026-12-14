@@ -1,6 +1,7 @@
 CLAUDE.local.md
 .env
 apps/desktop/.env.windows
+apps/desktop/.env.linux
 apps/desktop/.env.macos
 apps/desktop/*.p12
 node_modules/
@@ -76,3 +77,7 @@ apps/desktop/.packaging/
 /packages/experimental/cua-macos/cua-helper.json
 dist/
 .cargo-home/
+
+# Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
+/Heap.*.heapsnapshot
+/report.*.json
