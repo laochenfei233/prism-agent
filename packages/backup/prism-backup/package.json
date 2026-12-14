@@ -1,7 +1,7 @@
 {
   "name": "@prism/prism-backup",
   "description": "Back up configuration, memory, and project folders to WebDAV, SMB, or S3 from the settings page",
-  "version": "0.2.3-alpha.2",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
@@ -82,6 +82,6 @@
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "@deepseek-ai/dsh-storage-json": "workspace:*",
     "@prism/prism-data": "workspace:*",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   }
 }

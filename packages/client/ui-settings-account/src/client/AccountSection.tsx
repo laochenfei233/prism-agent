@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountDetails, AccountView, SignInAttemptId, SignInAttemptView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsRuntime, PropsLocale, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { PlatformPage, PlatformPages } from './platform-pages.ts'
 import { formatBalance } from './formatBalance.ts'
 import { AccountAvatar } from './AccountAvatar.tsx'
@@ -52,8 +53,11 @@ export interface AccountSectionInjected {
   openPlatformPage?: PlatformPages['open']
 
   /** Account stream owned by the Host, observed through a framework hook. */
+  /** Account stream owned by the Host and theme snapshots published by the renderer, observed through framework hooks. */
   hooks: {
     account: HostObservable<AccountSnapshot>
+    /** Palette the Platform login pages follow. */
+    theme: HostObservable<ThemeSnapshot>
   }
   /**
    * Retry a failed avatar, read the profile and balances, and notify account refresh extensions. The Settings launcher

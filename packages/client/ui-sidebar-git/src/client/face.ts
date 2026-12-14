@@ -10,7 +10,7 @@
  * leave behind, so a stage, unstage, or commit needs no second round trip.
  */
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import {
   GIT_COMMIT_ROUTE, GIT_STAGE_ROUTE, GIT_UNSTAGE_ROUTE, gitDiffUrl, gitStatusUrl, isGitDiff, isGitStatus,
   type GitDiff, type GitFileEntry, type GitSide, type GitStatus,

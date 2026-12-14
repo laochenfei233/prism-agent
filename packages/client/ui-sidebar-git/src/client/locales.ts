@@ -7,9 +7,9 @@
  * a different next step. The namespace merge lives with its key set so a
  * module naming `TranslateNS<'sidebarGit'>` needs only this file.
  */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Git workbench type name, guide entry, sections, actions, and empty states. */
     sidebarGit: SidebarGitKey

@@ -11,6 +11,10 @@ flowchart LR
   svc_deviceHub["ctx.deviceHub<br/>Device directory"]
   pkg_remote_config["remote-config"]
   svc_remoteConfig["ctx.remoteConfig<br/>Remote configuration"]
+  pkg_prism_meeting["prism-meeting"]
+  svc_meetingMinutes["ctx.meetingMinutes<br/>Meeting minutes capability"]
+  pkg_prism_microcompact["prism-microcompact"]
+  svc_microcompact["ctx.microcompact<br/>Microcompact pass capability"]
   pkg_client_remote_connection["client-remote-connection"]
   svc_remoteConnection["ctx.remoteConnection<br/>Remote browser login"]
   pkg_action_cards["action-cards"]
@@ -74,6 +78,10 @@ flowchart LR
   pkg_experimental_client_ui_forge["experimental-client-ui-forge"]
   svc_forgeSession["ctx.forgeSession<br/>Session change request bindings"]
   svc_forgePanel["ctx.forgePanel<br/>Forge panel Remote"]
+  pkg_prism_wiki["prism-wiki"]
+  svc_wikiVault["ctx.wikiVault<br/>Wiki vault capability"]
+  pkg_prism_core["prism-core"]
+  svc_prismCore["ctx.prismCore<br/>Prism core capability"]
   pkg_experimental_worktree["experimental-worktree"]
   svc_worktrees["ctx.worktrees<br/>Git worktree creation"]
   pkg_experimental_tool_worktree["experimental-tool-worktree"]
@@ -338,8 +346,9 @@ flowchart LR
   pkg_tool_subagent_control["tool-subagent-control"]
   pkg_tool_ralph["tool-ralph"]
   pkg_experimental_speech_to_text["experimental-speech-to-text"]
-  svc_speechToText["ctx.speechToText<br/>Experimental speech recognition providers"]
+  svc_speechToText["ctx.speechToText<br/>Speech recognition providers"]
   pkg_experimental_speech_to_text_sensevoice["experimental-speech-to-text-sensevoice"]
+  pkg_experimental_speech_to_text_dashscope["experimental-speech-to-text-dashscope"]
   pkg_text_to_speech["text-to-speech"]
   svc_textToSpeech["ctx.textToSpeech<br/>Experimental speech synthesis providers"]
   pkg_text_to_speech_deepseek["text-to-speech-deepseek"]
@@ -467,6 +476,7 @@ flowchart LR
   pkg_experimental_forge_session --> svc_forgeSession
   pkg_experimental_liveshare --> svc_liveshareShares
   pkg_experimental_speech_to_text --> svc_speechToText
+  pkg_experimental_speech_to_text_dashscope --> svc_speechToText
   pkg_experimental_speech_to_text_sensevoice --> svc_speechToText
   pkg_experimental_translator --> svc_translator
   pkg_experimental_worktree --> svc_worktrees
@@ -513,6 +523,10 @@ flowchart LR
   pkg_plugin_market --> svc_pluginMarket
   pkg_plugin_package_inventory_deepseek --> svc_deepseekLlmApiExtensions
   pkg_plugin_recommendations --> svc_pluginRecommendations
+  pkg_prism_core --> svc_prismCore
+  pkg_prism_meeting --> svc_meetingMinutes
+  pkg_prism_microcompact --> svc_microcompact
+  pkg_prism_wiki --> svc_wikiVault
   pkg_ptc_runtime --> svc_ptcRuntime
   pkg_ptc_runtime_node --> svc_ptcRuntime
   pkg_pwsh_local --> svc_shell
@@ -722,6 +736,7 @@ flowchart LR
   svc_sidechat --> pkg_client_ui_sidechat
   svc_skills --> pkg_tool_skill
   svc_speechToText --> pkg_experimental_api_speech_to_text
+  svc_speechToText --> pkg_prism_meeting
   svc_spillStore --> pkg_spill_policy
   svc_ssh --> pkg_fs_ssh
   svc_ssh --> pkg_sandbox_ssh
@@ -806,6 +821,8 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- | --- |
 | `ctx.deviceHub` | `service` | [`device-hub`](../packages/host/device-hub) | - | - | - | Associates authenticated Peers with device identities and counts live browser streams for the owner’s device list. |
 | `ctx.remoteConfig` | `core` | [`remote-config`](../packages/boot/remote-config) | - | - | - | Retrieves and persists validated configuration by default on Desktop; consumers own the resulting product behavior. |
+| `ctx.meetingMinutes` | `core` | [`prism-meeting`](../packages/prism/prism-meeting) | - | - | - | Owns the meeting-minutes service: session speech capture, the minutes projection, and the model-facing minutes tools. |
+| `ctx.microcompact` | `core` | [`prism-microcompact`](../packages/prism/prism-microcompact) | - | - | - | Owns the optional microcompact pass that clears stale tool results in place ahead of the compaction-basic arming threshold. |
 | `ctx.remoteConnection` | `service` | [`client-remote-connection`](../packages/client/remote-connection) | - | - | - | Owns QR invitations, approved pairing requests, Remote browser credentials and the anonymous login document; its Client provides approval controls and an independent Token-link shortcut. |
 | `ctx.actionCards` | `service` | [`action-cards`](../packages/interaction/action-cards) | - | [`creation-recommendations`](../packages/extensions/creation-recommendations), [`client-ui-action-cards`](../packages/client/ui-action-cards) | - | Owns card state, user actions and status notices; card kinds register their actions and handlers. |
 | `ctx.pluginRecommendations` | `service` | [`plugin-recommendations`](../packages/extensions/plugin-recommendations) | - | [`client-ui-plugin-recommendations`](../packages/client/ui-plugin-recommendations) | - | Reads the current catalog text of an official plugin card and enables the plugin through the profile plugin manager after a click. |
@@ -831,6 +848,8 @@ flowchart LR
 | `ctx.forge` | `seam` | [`experimental-forge`](../packages/experimental/forge) | [`experimental-forge-github`](../packages/experimental/forge-github), [`forge-gitlab`](../packages/experimental/forge-gitlab) | [`experimental-forge-session`](../packages/experimental/forge-session), [`experimental-client-ui-forge`](../packages/experimental/client-ui-forge) | - | Providers map remote and change request URLs, look up change requests by head branch, and read status in batches; watchers of one change request share one polling loop. |
 | `ctx.forgeSession` | `service` | [`experimental-forge-session`](../packages/experimental/forge-session) | - | [`experimental-client-ui-forge`](../packages/experimental/client-ui-forge) | - | A Session projection derives bindings from shell results and binding records and publishes their URLs without status to clients; push results trigger head-branch discovery, and Session watchers poll bound change requests through the forge registry. |
 | `ctx.forgePanel` | `service` | [`experimental-client-ui-forge`](../packages/experimental/client-ui-forge) | - | - | - | Streams one panel state per followed Session: Git inspection using Session permissions, the recognized code host and its sign-in, and the bound change requests with polled status. |
+| `ctx.wikiVault` | `core` | [`prism-wiki`](../packages/prism/prism-wiki) | - | - | - | Owns the per-Workspace markdown vault: the three-layer directory, atomic page writes with a generated catalog and log, the rebuildable SQLite full-text cache, and the search over it. |
+| `ctx.prismCore` | `core` | [`prism-core`](../packages/prism/prism-core) | - | - | - | Owns the family status surface and the scheduled curator passes for the memory and wiki plugins: the daily schedule rows, the reserved curator sessions, and their report frames. |
 | `ctx.worktrees` | `seam` | [`experimental-worktree`](../packages/experimental/worktree) | [`experimental-worktree`](../packages/experimental/worktree) | [`experimental-tool-worktree`](../packages/experimental/tool-worktree) | - | Explicit experimental creation from a pinned local commit. Existing write permissions govern checkout and shared Git metadata; the working-directory service owns the resulting Session directory. |
 | `ctx.execHosts` | `seam` | [`exec-host`](../packages/experimental/exec-host) | [`exec-host-ssh`](../packages/experimental/exec-host-ssh), [`exec-host-ssh-config`](../packages/experimental/exec-host-ssh-config), [`exec-host-local`](../packages/experimental/exec-host-local) | - | - | Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol. |
 | `ctx.toolExecHosts` | `service` | [`tool-exec-host`](../packages/experimental/tool-exec-host) | [`tool-exec-host`](../packages/experimental/tool-exec-host) | [`tool-fs`](../packages/fs/tool-fs), [`tool-bash`](../packages/shell/tool-bash), [`tool-fs-search`](../packages/fs/tool-fs-search), [`agent-instructions`](../packages/context/agent-instructions), [`tool-skill`](../packages/skill/tool-skill), [`skill-filesystem`](../packages/skill/skill-filesystem), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`harness-dev-context`](../packages/context/harness-dev-context), [`cli-account`](../packages/connector/cli-account), [`working-directory-context`](../packages/context/working-directory-context) | - | A Host plugin reads the selectable hosts and records the host a Session's tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs. Plugins that build model context read from it whether the model can switch hosts. |
@@ -924,7 +943,7 @@ flowchart LR
 | `ctx.fs` | `seam` | [`fs`](../packages/fs/fs) | [`fs-local`](../packages/fs/fs-local), [`fs-sandbox`](../packages/fs/fs-sandbox), [`fs-ssh`](../packages/ssh/fs-ssh) | [`tool-fs`](../packages/fs/tool-fs) | [`fs-observation-policy`](../packages/fs/fs-observation-policy) | tool-fs executes read/write/edit through ctx.fs; fs-sandbox fences mutations by the shared sandbox mode; fs-observation-policy contributes observed-state checks through the fs/* event gate. |
 | `ctx.compaction` | `seam` | [`compaction`](../packages/compaction/compaction) | [`compaction-basic`](../packages/compaction/compaction-basic) | [`compaction-basic`](../packages/compaction/compaction-basic) | - | The basic backend consumes post-step pressure and request-error recovery events; there is no model-facing compact tool. |
 | `ctx.subagents` | `seam` | [`subagent`](../packages/subagent/subagent) | [`subagent-spawn-in-process`](../packages/subagent/subagent-spawn-in-process), [`subagent-fork-in-process`](../packages/subagent/subagent-fork-in-process), [`subagent-acp`](../packages/subagent/subagent-acp), [`subagent-codex`](../packages/subagent/subagent-codex), [`subagent-claude-code`](../packages/subagent/subagent-claude-code), [`subagent-dsh-sdk`](../packages/subagent/subagent-dsh-sdk) | [`tool-subagent`](../packages/subagent/tool-subagent), [`tool-subagent-control`](../packages/subagent/tool-subagent-control), [`tool-ralph`](../packages/experimental/tool-ralph) | - | Providers prepare local children or execute external tasks; one activation manager owns both lifecycles. The delegation tool selects a backend, control tools deliver local follow-ups, and workflows await activation results. |
-| `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/experimental/speech-to-text) | [`experimental-speech-to-text-sensevoice`](../packages/experimental/speech-to-text-sensevoice) | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | Routes explicit recognizers; the browser uses the authenticated Remote and keeps transcripts in the draft until submission. |
+| `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/experimental/speech-to-text) | [`experimental-speech-to-text-sensevoice`](../packages/experimental/speech-to-text-sensevoice), [`experimental-speech-to-text-dashscope`](../packages/experimental/speech-to-text-dashscope) | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text), [`prism-meeting`](../packages/prism/prism-meeting) | - | Routes explicit recognizers; the browser uses the authenticated Remote and keeps transcripts in the draft until submission. |
 | `ctx.textToSpeech` | `seam` | [`text-to-speech`](../packages/experimental/text-to-speech) | [`text-to-speech-deepseek`](../packages/experimental/text-to-speech-deepseek) | [`read-aloud`](../packages/experimental/read-aloud) | - | Routes text to the configured synthesizer and streams its PCM; the read-aloud Remote is the consumer. |
 | `ctx.agentTeams` | `core` | [`agent-team`](../packages/team/agent-team) | - | [`tool-agent-team`](../packages/team/tool-agent-team) | - | Owns the shared task DAG for a subagent tree; tool-agent-team contributes task controls. |
 | `ctx.claudeCodeMods` | `core` | [`experimental-claude-code-mods`](../packages/experimental/claude-code-mods) | - | - | - | Loads mods that defineMod plugins add, raises their hook chains from harness extension points, and draws the band above the prompt over its Remote. |

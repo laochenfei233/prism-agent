@@ -476,6 +476,21 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('unarchiveSession') unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<WorkspaceArchiveValue>
 
 /**
+ * Hide one known Workspace from grouping surfaces; its record, order, and
+ * accounting are untouched.
+ * @param request - Workspace identity to archive.
+ * @returns the complete resulting archive set.
+ */
+@Remote('archiveWorkspace') archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchivedWorkspacesValue>
+
+/**
+ * Restore one archived Workspace to grouping surfaces.
+ * @param request - Workspace identity to unarchive.
+ * @returns the complete resulting archive set.
+ */
+@Remote('unarchiveWorkspace') unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchivedWorkspacesValue>
+
+/**
  * Hide every unarchived Session of one Workspace from grouping surfaces,
  * keeping the Workspace. Refused as `workspace/sessions-active` without a
  * write while any of them has running work.
@@ -671,6 +686,29 @@ delete(id: WorkspaceId): Promise<boolean>
  * @returns the complete committed workspace order.
  */
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
+
+/**
+ * Archive one Workspace durably by adding it to the registry-global archive
+ * set. Nothing else changes: the directory, record, order, and accounting
+ * stay exactly as they are. An already archived id resolves without
+ * writing. An unknown id rejects — unlike restoring, where removing an id
+ * cannot introduce an unknown one, hiding one that does not exist is a
+ * caller mistake the registry refuses.
+ * @param id - Workspace to archive.
+ * @returns resolution after durability.
+ */
+archiveWorkspace(id: WorkspaceId): Promise<void>
+
+/**
+ * Restore one Workspace durably by dropping it from the registry-global
+ * archive set; the record and accounting were never touched, so the
+ * Workspace returns with its recorded title, order, and Sessions. Removing
+ * an id cannot introduce an unknown one, so an id that is not archived —
+ * or no longer exists — resolves without writing.
+ * @param id - Workspace to restore.
+ * @returns resolution after durability.
+ */
+unarchiveWorkspace(id: WorkspaceId): Promise<void>
 
 /**
  * Archive one session durably. The session must exist (live or in session

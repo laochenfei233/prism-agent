@@ -1,9 +1,22 @@
-/** Client-side Workspace state model shared by Remote transport and UI projection. */
+/** Workspace command implementation and stable Remote failure mapping. */
 
-import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
-import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
-import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
+import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
+import {
+  WorkspaceActiveSessionError,
+  WorkspaceActiveSessionsError,
+  WorkspaceArchivedSessionPinError,
+  WorkspaceId,
+  WorkspaceMoveInvalidError,
+  WorkspaceOrderInvalidError,
+  WorkspaceUnknownSessionError,
+  WorkspaceUnknownWorkspaceError,
+} from '@deepseek-ai/dsh-workspace'
+import { errorMessage } from '@deepseek-ai/dsh-error'
+import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+import { workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
@@ -11,545 +24,295 @@ import type {
   WorkspaceArchivedWorkspacesValue,
   WorkspaceArchiveAllSessionsRequest,
   WorkspaceArchiveAllSessionsValue,
-  WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDeleteRequest,
   WorkspaceDeleteValue,
+  WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
+  WorkspaceRenameRequest,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnarchiveWorkspaceRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
-  WorkspaceId,
-  WorkspaceView,
-} from '../types.ts'
+} from './types.ts'
 
-/** Complete generated `ctx.remote.workspace` namespace. */
-export type WorkspaceRemote = TypertClientRemote['workspace']
+/** Implements Workspace mutations against the authoritative registry. */
+export class WorkspaceCommands {
+  private operationTail = Promise.resolve()
 
-/** Monotone Workspace-list arrival lifecycle. */
-export type WorkspaceListPhase = 'pending' | 'ready'
-
-/** Immutable Client Workspace state. */
-export interface WorkspaceSnapshot {
-  readonly items: readonly WorkspaceView[]
-  /** Complete registry-global archive set in Host order. */
-  readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
-  /** Complete registry-global pin set, most recently pinned first. */
-  readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
-  /** Complete registry-global Workspace archive set in Host order. */
-  readonly archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']
-  readonly state: 'idle' | 'loading' | 'error'
-  readonly phase: WorkspaceListPhase
-  readonly error: RemoteFailure | null
-}
-
-/** State operations emitted by a decoded Workspace follow generation. */
-export interface WorkspaceFollowSink {
-  /** Replace all state from the generation baseline. */
-  replaceBaseline(value: WorkspaceBaseline): void
-  /** Merge one Workspace row. */
-  upsertView(workspace: WorkspaceView): void
-  /** Remove one Workspace row. */
-  removeView(workspaceId: WorkspaceId): void
-  /** Replace the Host-confirmed Workspace order. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void
-  /** Replace the complete archived Session set. */
-  replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
-  /** Replace the complete pinned Session set. */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
-  /** Replace the complete archived Workspace set. */
-  replaceArchivedWorkspaces(workspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void
-}
-
-/**
- * Owns the Client Workspace projection, mutation echoes, and stream/unary race resolution.
- */
-export class ClientWorkspaceModel implements WorkspaceFollowSink {
-  private items: readonly WorkspaceView[] = []
-  private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
-  private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
-  private archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'] = []
-  private state: WorkspaceSnapshot['state'] = 'loading'
-  private phase: WorkspaceListPhase = 'pending'
-  private error: RemoteFailure | null = null
-  /** Latest local reorder request; only its unary echo may install order. */
-  private orderRequestGeneration = 0
-  /** Increments on stream orders so a later remote commit outranks an older unary echo. */
-  private orderFrameGeneration = 0
-  /** Last complete order accepted from a baseline, increment, or current unary echo. */
-  private committedOrder: WorkspaceId[] = []
-  /** Latest archive-set request; a later request or a pushed set supersedes it. */
-  private archiveRequestSeq = 0
-  /** Latest pin-set request; a later request or a pushed set supersedes it. */
-  private pinRequestSeq = 0
-  /** Latest Workspace archive-set request; a later request or a pushed set supersedes it. */
-  private workspaceArchiveRequestSeq = 0
-  /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
-  private readonly removedIds = new Set<WorkspaceId>()
-  private readonly listeners = new Set<() => void>()
-  private snapshotCache: WorkspaceSnapshot
-  private snapshotDirty = false
-  private notificationPending = false
-  private notificationScheduled = false
-  private notificationGeneration = 0
-
-  /** @param remote - generated Workspace Remote namespace. */
-  constructor(private readonly remote: WorkspaceRemote) {
-    this.snapshotCache = this.buildSnapshot()
-  }
+  /** @param ctx - Host context containing the Workspace registry. */
+  constructor(private readonly ctx: Context) {}
 
   /**
-   * Create or resolve a Workspace and merge the unary result immediately.
-   * @param input - existing absolute path to adopt.
-   * @returns generated Remote result.
+   * Create or resolve one Workspace over an existing directory.
+   * @param request - directory path to register.
+   * @returns the Workspace and whether this call created it.
    */
-  async create(input: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
-    const result = await this.remote.create(input)
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Initialize the default Workspace and merge its authoritative row.
-   * @param signal - caller lifetime.
-   * @returns generated Remote result.
-   */
-  async initializeDefault(signal?: AbortSignal): Promise<RemoteResult<WorkspaceValue | undefined>> {
-    const result = await this.remote.initializeDefault(signal)
-    if (result.ok && result.value !== undefined) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Rename a Workspace and merge the unary result immediately.
-   * @param workspaceId - target Workspace.
-   * @param title - new display title.
-   * @returns generated Remote result.
-   */
-  async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.rename({ workspaceId, title })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Delete a Workspace and remove it from the local projection immediately.
-   * @param workspaceId - target Workspace.
-   * @returns generated Remote result.
-   */
-  async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
-    const result = await this.remote.delete({ workspaceId })
-    if (result.ok) this.remove(workspaceId, true)
-    return result
-  }
-
-  /**
-   * Optimistically move a Workspace and reconcile the returned complete order.
-   * @param workspaceId - Workspace to move.
-   * @param beforeWorkspaceId - anchor Workspace; omitted appends.
-   * @returns generated Remote result.
-   */
-  async insertBefore(
-    workspaceId: WorkspaceId,
-    beforeWorkspaceId?: WorkspaceId,
-  ): Promise<RemoteResult<WorkspaceOrderValue>> {
-    const requestGeneration = ++this.orderRequestGeneration
-    const frameGeneration = this.orderFrameGeneration
-    const localOrder = this.items.map(workspace => workspace.workspaceId)
-    this.installOrder(insertIdBefore(localOrder, workspaceId, beforeWorkspaceId))
-    const result = await this.remote.insertBefore({
-      workspaceId,
-      ...beforeWorkspaceId === undefined ? {} : { beforeWorkspaceId },
+  create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
+    return this.enqueue(async () => {
+      try {
+        // The resolve only computes `created`; the create call always runs so
+        // re-adding an archived Workspace's folder restores that registration.
+        const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
+        const workspace = await this.ctx.workspaceRegistry.create(request.path)
+        return { workspace: workspaceView(workspace), created: existing === undefined }
+      } catch (error) {
+        if (remoteErrorOf(error) !== undefined) throw error
+        throw new RemoteError(
+          'workspace/invalid-path',
+          `cannot create a Workspace at "${request.path}": ${errorMessage(error)}`,
+          { path: request.path },
+          { cause: error },
+        )
+      }
     })
-    if (requestGeneration === this.orderRequestGeneration
-      && frameGeneration === this.orderFrameGeneration) {
-      this.installOrder(result.ok ? result.value.workspaceIds : this.committedOrder, result.ok)
-    }
-    return result
   }
 
   /**
-   * Move a Session within its Workspace and merge the returned row.
-   * @param workspaceId - owning Workspace.
-   * @param sessionId - accounted Session to move.
-   * @param beforeSessionId - accounted anchor; omitted appends.
-   * @returns generated Remote result.
+   * Rename one Workspace after serializing title ownership checks.
+   * @param request - Workspace identity and proposed title.
+   * @returns the updated Workspace projection.
    */
-  async insertSessionBefore(
-    workspaceId: WorkspaceInsertSessionBeforeRequest['workspaceId'],
-    sessionId: WorkspaceInsertSessionBeforeRequest['sessionId'],
-    beforeSessionId?: WorkspaceInsertSessionBeforeRequest['beforeSessionId'],
-  ): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.insertSessionBefore({
-      workspaceId,
-      sessionId,
-      ...beforeSessionId === undefined ? {} : { beforeSessionId },
+  rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue> {
+    const title = request.title.trim()
+    if (title === '') {
+      return Promise.reject(new RemoteError('gateway/bad-request', 'Workspace rename requires a non-blank title', {}))
+    }
+    return this.enqueue(async () => {
+      const workspace = this.requireWorkspace(request.workspaceId)
+      if (title !== workspace.title) {
+        if (this.ctx.workspaceRegistry.list().some(candidate =>
+          candidate.id !== workspace.id && candidate.title === title)) {
+          throw new RemoteError(
+            'workspace/name-conflict',
+            `Workspace name '${title}' is already in use`,
+            { name: title },
+          )
+        }
+        await workspace.setTitle(title)
+      }
+      return { workspace: workspaceView(workspace) }
     })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
   }
 
   /**
-   * Archive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to archive.
-   * @param options - Whether the Host stops the Session's running work instead of refusing.
-   * @returns generated Remote result.
+   * Delete one Workspace registration without deleting its directory or Sessions.
+   * @param request - Workspace identity to remove.
+   * @returns deletion confirmation.
    */
-  async archiveSession(
-    sessionId: WorkspaceArchiveSessionRequest['sessionId'],
-    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity'> = {},
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveSession({
-      sessionId,
-      ...(options.stopActivity === true ? { stopActivity: true } : {}),
+  delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue> {
+    return this.enqueue(async () => {
+      if (!await this.ctx.workspaceRegistry.delete(brandString<WorkspaceId>(request.workspaceId))) {
+        throw workspaceNotFound(request.workspaceId)
+      }
+      return { deleted: true }
     })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops an archived session's pin in the same durable write;
-      // mirror that locally so no frame shows the row both archived and pinned.
-      this.installPinned(this.pinnedSessionIds.filter(id => id !== sessionId))
-    }
-    return result
   }
 
   /**
-   * Unarchive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to unarchive.
-   * @returns generated Remote result.
+   * Move one Workspace within the durable registry order.
+   * @param request - moved Workspace and optional anchor.
+   * @returns the complete resulting Workspace order.
    */
-  async unarchiveSession(
-    sessionId: WorkspaceUnarchiveSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.unarchiveSession({ sessionId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
+  async insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue> {
+    try {
+      const workspaceIds = await this.ctx.workspaceRegistry.insertBefore(
+        brandString<WorkspaceId>(request.workspaceId),
+        request.beforeWorkspaceId === undefined
+          ? undefined
+          : brandString<WorkspaceId>(request.beforeWorkspaceId),
+      )
+      return { workspaceIds: [...workspaceIds] }
+    } catch (error) {
+      if (!(error instanceof WorkspaceOrderInvalidError)) throw error
+      throw workspaceNotFound(error.workspaceId)
     }
-    return result
   }
 
   /**
-   * Archive one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to archive.
-   * @returns generated Remote result.
+   * Move one accounted Session within a Workspace's manual order.
+   * @param request - Workspace, Session, and optional anchor identities.
+   * @returns the updated Workspace projection.
    */
-  async archiveWorkspace(
-    workspaceId: WorkspaceArchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.archiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
+  async insertSessionBefore(request: WorkspaceInsertSessionBeforeRequest): Promise<WorkspaceValue> {
+    const workspace = this.requireWorkspace(request.workspaceId)
+    try {
+      await workspace.insertSessionBefore(request.sessionId, request.beforeSessionId)
+    } catch (error) {
+      if (!(error instanceof WorkspaceMoveInvalidError)) throw error
+      throw new RemoteError(
+        'workspace/move-invalid',
+        error.message,
+        {
+          workspaceId: request.workspaceId,
+          sessionId: request.sessionId,
+          ...request.beforeSessionId === undefined
+            ? {}
+            : { beforeSessionId: request.beforeSessionId },
+        },
+        { cause: error },
+      )
     }
-    return result
+    return { workspace: workspaceView(workspace) }
   }
 
   /**
-   * Restore one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to unarchive.
-   * @returns generated Remote result.
+   * Add one known Session to the registry-global archive set. Without
+   * `stopActivity` a Session with running work is refused as
+   * `workspace/session-active` with the activity the registry's providers
+   * reported; with it, the providers stop that work first.
+   * @param request - Session identity to archive and whether to stop its work.
+   * @returns the complete resulting archive set.
    */
-  async unarchiveWorkspace(
-    workspaceId: WorkspaceUnarchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.unarchiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
+  async archiveSession(request: WorkspaceArchiveSessionRequest): Promise<WorkspaceArchiveValue> {
+    try {
+      await this.ctx.workspaceRegistry.archiveSession(
+        request.sessionId,
+        request.stopActivity === true ? { stopActivity: true } : {},
+      )
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceActiveSessionError) {
+        throw new RemoteError(
+          'workspace/session-active',
+          error.message,
+          { sessionId: request.sessionId, activity: error.activity },
+          { cause: error },
+        )
+      }
+      throw error
     }
-    return result
+    return { archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds] }
   }
 
   /**
-   * Archive every unarchived Session of one Workspace and install the returned
-   * complete archive set. A reply superseded by a later archive request or a
-   * pushed set installs nothing.
-   * @param workspaceId - Workspace whose Sessions are archived.
-   * @returns generated Remote result.
+   * Archive every unarchived Session one Workspace accounts. When any of them
+   * has running work the call is refused as `workspace/sessions-active`
+   * without a write, naming every active Session.
+   * @param request - Workspace identity.
+   * @returns the complete resulting archive set and the Sessions this call archived.
    */
   async archiveAllSessions(
-    workspaceId: WorkspaceArchiveAllSessionsRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveAllSessions({ workspaceId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops the archived Sessions' pins in the same durable write.
-      const archived = new Set(result.value.newlyArchivedSessionIds)
-      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
+    request: WorkspaceArchiveAllSessionsRequest,
+  ): Promise<WorkspaceArchiveAllSessionsValue> {
+    let archived: readonly SessionId[] | undefined
+    try {
+      archived = await this.ctx.workspaceRegistry.archiveAllSessions(
+        brandString<WorkspaceId>(request.workspaceId),
+      )
+    } catch (error) {
+      if (!(error instanceof WorkspaceActiveSessionsError)) throw error
+      throw new RemoteError(
+        'workspace/sessions-active',
+        error.message,
+        { workspaceId: request.workspaceId, sessions: error.sessions },
+        { cause: error },
+      )
     }
-    return result
-  }
-
-  /**
-   * Pin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to pin.
-   * @returns generated Remote result.
-   */
-  async pinSession(
-    sessionId: WorkspacePinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.pinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Unpin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to unpin.
-   * @returns generated Remote result.
-   */
-  async unpinSession(
-    sessionId: WorkspaceUnpinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.unpinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Replace the projection from one complete stream-generation baseline.
-   * @param baseline - complete Workspace and archive projection.
-   */
-  replaceBaseline(baseline: WorkspaceBaseline): void {
-    this.orderFrameGeneration++
-    this.archiveRequestSeq++
-    this.pinRequestSeq++
-    this.workspaceArchiveRequestSeq++
-    this.installViews(baseline.items)
-    this.installArchived(baseline.archivedSessionIds)
-    this.installPinned(baseline.pinnedSessionIds)
-    this.installArchivedWorkspaces(baseline.archivedWorkspaceIds)
-    this.state = 'idle'
-    this.phase = 'ready'
-    this.error = null
-    this.invalidate()
-  }
-
-  /** Merge one decoded Workspace upsert from the current follow generation. */
-  upsertView(workspace: WorkspaceView): void {
-    this.upsert(workspace)
-  }
-
-  /** Apply one decoded Workspace removal from the current follow generation. */
-  removeView(workspaceId: WorkspaceId): void {
-    this.remove(workspaceId)
-  }
-
-  /** Replace Host-confirmed order from the current follow generation. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void {
-    this.orderFrameGeneration++
-    this.installOrder(workspaceIds, true)
-  }
-
-  /**
-   * Replace the archived Session set from the current follow generation.
-   * @param archivedSessionIds - complete Host-confirmed archive set.
-   */
-  replaceArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    this.archiveRequestSeq++
-    this.installArchived(archivedSessionIds)
-  }
-
-  /**
-   * Replace the pinned Session set from the current follow generation.
-   * @param pinnedSessionIds - complete Host-confirmed pin set, most recently pinned first.
-   */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    this.pinRequestSeq++
-    this.installPinned(pinnedSessionIds)
-  }
-
-  /**
-   * Replace the archived Workspace set from the current follow generation.
-   * @param archivedWorkspaceIds - complete Host-confirmed archive set.
-   */
-  replaceArchivedWorkspaces(archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void {
-    this.workspaceArchiveRequestSeq++
-    this.installArchivedWorkspaces(archivedWorkspaceIds)
-  }
-
-  /** Keep the last complete projection visible while a lost carrier reconnects. */
-  handleCarrierFailure(): void {
-    this.state = 'loading'
-    this.error = null
-    this.invalidate()
-  }
-
-  /**
-   * Publish a non-retryable stream or protocol failure.
-   * @param error - terminal stream failure.
-   */
-  handleStreamFailure(error: unknown): void {
-    if (!isRemoteFailure(error)) throw error
-    this.state = 'error'
-    this.error = error
-    this.invalidate()
-  }
-
-  /**
-   * Subscribe to Workspace state invalidation.
-   * @param listener - invalidation callback.
-   * @returns unsubscribe function.
-   */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-
-  /**
-   * Read the cached state, rebuilding it first when necessary.
-   * @returns the current stable Workspace list snapshot.
-   */
-  getSnapshot(): WorkspaceSnapshot {
-    this.refreshSnapshot()
-    return this.snapshotCache
-  }
-
-  private buildSnapshot(): WorkspaceSnapshot {
+    if (archived === undefined) throw workspaceNotFound(request.workspaceId)
     return {
-      items: this.items,
-      archivedSessionIds: this.archivedSessionIds,
-      pinnedSessionIds: this.pinnedSessionIds,
-      archivedWorkspaceIds: this.archivedWorkspaceIds,
-      state: this.state,
-      phase: this.phase,
-      error: this.error,
+      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
+      newlyArchivedSessionIds: [...archived],
     }
   }
 
-  private installArchivedWorkspaces(
-    archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'],
-  ): void {
-    if (archivedWorkspaceIds.length === this.archivedWorkspaceIds.length
-      && archivedWorkspaceIds.every((id, index) => id === this.archivedWorkspaceIds[index])) return
-    this.archivedWorkspaceIds = [...archivedWorkspaceIds]
-    this.invalidate()
+  /**
+   * Drop one Session from the registry-global archive set. An id that is not
+   * archived is not an error: the call is idempotent, so a lost race with
+   * another surface resolves as a no-op.
+   * @param request - Session identity to unarchive.
+   * @returns the complete resulting archive set.
+   */
+  async unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<WorkspaceArchiveValue> {
+    await this.ctx.workspaceRegistry.unarchiveSession(request.sessionId)
+    return { archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds] }
   }
 
-  private installArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    if (archivedSessionIds.length === this.archivedSessionIds.length
-      && archivedSessionIds.every((id, index) => id === this.archivedSessionIds[index])) return
-    this.archivedSessionIds = [...archivedSessionIds]
-    this.invalidate()
-  }
-
-  private installPinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    if (pinnedSessionIds.length === this.pinnedSessionIds.length
-      && pinnedSessionIds.every((id, index) => id === this.pinnedSessionIds[index])) return
-    this.pinnedSessionIds = [...pinnedSessionIds]
-    this.invalidate()
-  }
-
-  private installOrder(workspaceIds: readonly WorkspaceId[], committed = false): void {
-    if (committed) this.committedOrder = [...workspaceIds]
-    const rank = new Map(workspaceIds.map((id, index) => [id, index]))
-    const items = [...this.items].sort((left, right) =>
-      (rank.get(left.workspaceId) ?? Number.MAX_SAFE_INTEGER)
-      - (rank.get(right.workspaceId) ?? Number.MAX_SAFE_INTEGER))
-    if (items.every((item, index) => item === this.items[index])) return
-    this.items = items
-    this.invalidate()
-  }
-
-  private upsert(view: WorkspaceView): void {
-    if (this.removedIds.has(view.workspaceId)) return
-    const index = this.items.findIndex(item => item.workspaceId === view.workspaceId)
-    const installed = this.items[index]
-    // Unary responses and stream increments race on separate requests. Keep
-    // the newest Host projection regardless of their arrival order.
-    if (installed !== undefined && Date.parse(view.updatedAt) < Date.parse(installed.updatedAt)) return
-    if (!this.committedOrder.includes(view.workspaceId)) {
-      this.committedOrder = [view.workspaceId, ...this.committedOrder]
+  /**
+   * Add one known Workspace to the registry-global archive set; its record,
+   * order, and accounting are untouched, so restoring is the exact prior state.
+   * @param request - Workspace identity to archive.
+   * @returns the complete resulting archive set.
+   */
+  async archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchivedWorkspacesValue> {
+    try {
+      await this.ctx.workspaceRegistry.archiveWorkspace(WorkspaceId(request.workspaceId))
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownWorkspaceError) {
+        throw workspaceNotFound(request.workspaceId)
+      }
+      throw error
     }
-    this.items = index === -1
-      ? [view, ...this.items]
-      : this.items.map((item, position) => position === index ? view : item)
-    this.invalidate()
+    return { archivedWorkspaceIds: [...this.ctx.workspaceRegistry.archivedWorkspaceIds] }
   }
 
-  private remove(workspaceId: WorkspaceId, immediate = false): void {
-    this.removedIds.add(workspaceId)
-    this.committedOrder = this.committedOrder.filter(id => id !== workspaceId)
-    const items = this.items.filter(item => item.workspaceId !== workspaceId)
-    if (items.length === this.items.length) {
-      // A successful unary echo still publishes an earlier increment's
-      // pending removal before the user operation resolves.
-      if (immediate) this.invalidate(true)
-      return
+  /**
+   * Drop one Workspace from the registry-global archive set. An id that is
+   * not archived is not an error: the call is idempotent, so a lost race with
+   * another surface resolves as a no-op.
+   * @param request - Workspace identity to restore.
+   * @returns the complete resulting archive set.
+   */
+  async unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchivedWorkspacesValue> {
+    await this.ctx.workspaceRegistry.unarchiveWorkspace(WorkspaceId(request.workspaceId))
+    return { archivedWorkspaceIds: [...this.ctx.workspaceRegistry.archivedWorkspaceIds] }
+  }
+
+  /**
+   * Add one known unarchived Session to the registry-global pin set.
+   * @param request - Session identity to pin.
+   * @returns the complete resulting pin set, most recently pinned first.
+   */
+  async pinSession(request: WorkspacePinSessionRequest): Promise<WorkspacePinValue> {
+    try {
+      await this.ctx.workspaceRegistry.pinSession(request.sessionId)
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceArchivedSessionPinError) {
+        throw new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
+      }
+      throw error
     }
-    this.items = items
-    this.invalidate(immediate)
+    return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
   }
 
-  private installViews(views: readonly WorkspaceView[]): void {
-    const installed = new Map<WorkspaceId, WorkspaceView>()
-    for (const view of views) {
-      if (!this.removedIds.has(view.workspaceId)) installed.set(view.workspaceId, view)
-    }
-    this.items = [...installed.values()]
-    this.committedOrder = views.map(view => view.workspaceId)
+  /**
+   * Drop one Session from the registry-global pin set. An id that is not
+   * pinned is not an error: the call is idempotent, so a lost race with
+   * another surface resolves as a no-op.
+   * @param request - Session identity to unpin.
+   * @returns the complete resulting pin set, most recently pinned first.
+   */
+  async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
+    await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
+    return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
   }
 
-  private invalidate(immediate = false): void {
-    this.snapshotDirty = true
-    this.notificationPending = true
-    if (immediate) {
-      this.notificationGeneration++
-      this.notificationScheduled = false
-      this.flush()
-      return
-    }
-    if (this.notificationScheduled) return
-    this.notificationScheduled = true
-    const generation = ++this.notificationGeneration
-    queueMicrotask(() => {
-      if (generation !== this.notificationGeneration) return
-      this.notificationScheduled = false
-      this.flush()
-    })
+  private requireWorkspace(workspaceId: WorkspaceId): Workspace {
+    const workspace = this.ctx.workspaceRegistry.get(brandString<WorkspaceId>(workspaceId))
+    if (workspace === undefined) throw workspaceNotFound(workspaceId)
+    return workspace
   }
 
-  private flush(): void {
-    if (!this.notificationPending || this.listeners.size === 0) return
-    this.notificationPending = false
-    this.refreshSnapshot()
-    notifySubscribers(this.listeners, '[workspace-controller]')
-  }
-
-  private refreshSnapshot(): void {
-    if (!this.snapshotDirty) return
-    this.snapshotDirty = false
-    this.snapshotCache = this.buildSnapshot()
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.operationTail.then(operation)
+    this.operationTail = result.then(() => undefined, () => undefined)
+    return result
   }
 }
 
-function insertIdBefore(
-  ids: readonly WorkspaceId[],
-  id: WorkspaceId,
-  beforeId?: WorkspaceId,
-): WorkspaceId[] {
-  if (!ids.includes(id) || (beforeId !== undefined && !ids.includes(beforeId)) || beforeId === id) {
-    return [...ids]
-  }
-  const without = ids.filter(candidate => candidate !== id)
-  const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
-  return [...without.slice(0, at), id, ...without.slice(at)]
+function workspaceNotFound(workspaceId: WorkspaceId): RemoteError<'workspace/not-found'> {
+  return new RemoteError(
+    'workspace/not-found',
+    `Workspace "${workspaceId}" not found`,
+    { workspaceId },
+  )
 }

@@ -5,10 +5,10 @@
  * the row unmounts with the menu; its draft is keyed by Session so a new
  * request starts fresh.
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Button, IconLikeFillRegular, IconListPenOutlineRegular, IconQueueOutlineRegular, MenuItemButton, Modal,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   annotationPrompt, type AnnotationDraft, composeAnnotation, DEFAULT_PRIORITY, formatTags,
   parseAnnotationImport, type SessionAnnotation, type SessionPriority,
@@ -31,13 +31,14 @@ export function FavoriteSessionMenuItem(props: SessionMenuItemProps<SessionAnnot
   const [, setMenuOpen] = useMenuOpenState()
   const annotation = useAnnotations(all => all[sessionId])
   const favorite = annotation?.favorite === true
+  const toggleFavorite = useCallback((): void => {
+    setMenuOpen(false)
+    setAnnotation(sessionId, { ...annotation, favorite: !favorite })
+  }, [annotation, favorite, sessionId, setAnnotation, setMenuOpen])
   return (
     <MenuItemButton
       icon={<IconLikeFillRegular />}
-      onSelect={() => {
-        setMenuOpen(false)
-        setAnnotation(sessionId, { ...annotation, favorite: !favorite })
-      }}
+      onSelect={toggleFavorite}
     >
       {t(favorite ? 'menu.unfavoriteSession' : 'menu.favoriteSession')}
     </MenuItemButton>
@@ -54,13 +55,14 @@ export function ReviewLaterSessionMenuItem(props: SessionMenuItemProps<SessionAn
   const [, setMenuOpen] = useMenuOpenState()
   const annotation = useAnnotations(all => all[sessionId])
   const reviewLater = annotation?.reviewLater === true
+  const toggleReviewLater = useCallback((): void => {
+    setMenuOpen(false)
+    setAnnotation(sessionId, { ...annotation, reviewLater: !reviewLater })
+  }, [annotation, reviewLater, sessionId, setAnnotation, setMenuOpen])
   return (
     <MenuItemButton
       icon={<IconQueueOutlineRegular />}
-      onSelect={() => {
-        setMenuOpen(false)
-        setAnnotation(sessionId, { ...annotation, reviewLater: !reviewLater })
-      }}
+      onSelect={toggleReviewLater}
     >
       {t(reviewLater ? 'menu.unreviewSession' : 'menu.reviewLaterSession')}
     </MenuItemButton>
@@ -76,13 +78,14 @@ export function AnnotateSessionMenuItem({
   sessionId, displayTitle, useMenuOpenState, requestAnnotation, t,
 }: SessionMenuItemProps<SessionAnnotationInjected>) {
   const [, setMenuOpen] = useMenuOpenState()
+  const requestEditor = useCallback((): void => {
+    setMenuOpen(false)
+    requestAnnotation(sessionId, displayTitle)
+  }, [displayTitle, requestAnnotation, sessionId, setMenuOpen])
   return (
     <MenuItemButton
       icon={<IconListPenOutlineRegular />}
-      onSelect={() => {
-        setMenuOpen(false)
-        requestAnnotation(sessionId, displayTitle)
-      }}
+      onSelect={requestEditor}
     >
       {t('menu.annotate')}
     </MenuItemButton>
@@ -144,14 +147,14 @@ function AnnotationForm({
   // The dialog publishes what the draft means, not the raw fields, so the
   // clipboard prompt and the stored record agree on one set of values.
   const composed = composeAnnotation(draft)
-  const save = (): void => {
+  const save = useCallback((): void => {
     setAnnotation(request.sessionId, composed)
     onSettle()
-  }
+  }, [composed, onSettle, request.sessionId, setAnnotation])
   // clipboard: the prompt leaves with the current draft as its context; the
   // import replaces the draft only after it parses, so a bad answer never
   // wipes what the user typed.
-  const copyPrompt = async (): Promise<void> => {
+  const copyPrompt = useCallback(async (): Promise<void> => {
     try {
       if (await copyAnnotationPrompt(annotationPrompt(t('annotation.prompt'), request.displayTitle, composed))) return
       setNotice(t('annotation.copyFailed'))
@@ -159,8 +162,8 @@ function AnnotationForm({
       console.warn('annotation prompt copy failed:', error)
       setNotice(t('annotation.copyFailed'))
     }
-  }
-  const importFromClipboard = async (): Promise<void> => {
+  }, [composed, copyAnnotationPrompt, request.displayTitle, t])
+  const importFromClipboard = useCallback(async (): Promise<void> => {
     let text: string
     try {
       text = await readAnnotationClipboard()
@@ -183,7 +186,7 @@ function AnnotationForm({
       console.warn('annotation import rejected:', error)
       setNotice(t('annotation.importFailed'))
     }
-  }
+  }, [readAnnotationClipboard, t])
   return (
     <Modal
       open
@@ -246,8 +249,8 @@ function AnnotationForm({
         />
       </label>
       <div className={css.annotationTools}>
-        <Button variant="outline" onClick={() => { void copyPrompt() }}>{t('annotation.copyPrompt')}</Button>
-        <Button variant="outline" onClick={() => { void importFromClipboard() }}>{t('annotation.import')}</Button>
+        <Button variant="outline" onClick={copyPrompt}>{t('annotation.copyPrompt')}</Button>
+        <Button variant="outline" onClick={importFromClipboard}>{t('annotation.import')}</Button>
         <span className={css.annotationHint}>{t('annotation.hint')}</span>
       </div>
       {notice !== null && <div className={css.renameError} role="alert">{notice}</div>}

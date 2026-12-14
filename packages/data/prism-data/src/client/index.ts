@@ -23,7 +23,7 @@ export type { DataSectionInjected, DataSectionProps } from './DataSection.tsx'
 export type { StoragePageProps } from './StoragePage.tsx'
 export type { DataLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Data settings page copy. */
     'settings.data': DataLocaleKey

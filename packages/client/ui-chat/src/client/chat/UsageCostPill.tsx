@@ -5,9 +5,9 @@
  * @module UsageCostPill
  */
 
-import { useState } from 'react'
-import { IconDataOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useState } from 'react'
+import { IconDataOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/types'
 import type { UsagePriceEditorInjected } from '../contract/usage.ts'
 import { UsageDashboard } from './UsageDashboard.tsx'
@@ -31,6 +31,7 @@ export type UsageCostPillProps =
  */
 export function UsageCostPill({ useProjection, useUnitPrices, setUnitPrice, t }: UsageCostPillProps) {
   const [open, setOpen] = useState(false)
+  const closeDashboard = useCallback((): void => { setOpen(false) }, [])
   const usage = useProjection('tokenUsage')
   const selection = useProjection('modelSelection')
   const overrides = useUnitPrices(value => value)
@@ -58,7 +59,7 @@ export function UsageCostPill({ useProjection, useUnitPrices, setUnitPrice, t }:
       </button>
       <Modal
         open={open}
-        onClose={() => { setOpen(false) }}
+        onClose={closeDashboard}
         title={t('cost.dialog.title')}
         closeLabel={t('cost.dialog.close')}
       >

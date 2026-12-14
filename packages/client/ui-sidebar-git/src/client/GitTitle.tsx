@@ -5,8 +5,8 @@
  * show the bare label.
  */
 import type { ReactNode } from 'react'
-import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** The title seat narrowed to the one member this component draws. */
 type TitleSeat = ReturnType<PropsRuntime<'sidebar.right.pane.tab.title'>['useTabInfo']>['tab']

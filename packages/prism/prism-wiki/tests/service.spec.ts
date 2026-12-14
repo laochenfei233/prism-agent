@@ -13,13 +13,13 @@ import type { AgentDefaultModelConfig as AgentDefaultModel } from '@deepseek-ai/
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import { createMessage, createUserMessage, ToolCallId, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { VaultFiles, WikiVaultError, WikiVaultService, brandPagePath, brandSourcePath } from '../src/service.ts'
 import type { WikiRouteRule } from '../src/types.ts'
 import {
-  callTool, createAgent, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
+  callTool, createAgent, fixtureSession, mountVault, mountWiki, proposeStep, schemaFrames, valueJson, writePage,
 } from './fixtures/harness.ts'
 import type { VaultMountOptions } from './fixtures/harness.ts'
 
@@ -512,7 +512,7 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     const stubRegistry: Partial<AgentRegistry> = {
       async create(options) {
         const followups: UserMessage[] = []
-        const session = Session.create(options.sessionId ?? SessionId('wiki-review-stub'))
+        const session = fixtureSession(options.sessionId ?? SessionId('wiki-review-stub'))
         const agent: Agent = {
           ...createAgent(session.id),
           session,
@@ -683,9 +683,7 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       id: 'ws-only', description: '', enabled: true, workspace: ['ws-dir'], keywords: [], tags: [],
       pages: ['concepts/ws.md'], mode: 'summary', priority: 0,
     }], null)
-    const wsSession = Session.create(SessionId('service-ws-only'), undefined, {
-      version: SESSION_FORMAT_VERSION, id: SessionId('service-ws-only'), createdAt: 0, cwd: '/work/ws-dir', isSeeded: false,
-    })
+    const wsSession = fixtureSession(SessionId('service-ws-only'), { createdAt: 0, cwd: '/work/ws-dir' })
     const wsAgent: Agent = { ...createAgent('service-ws-only'), session: wsSession }
     const blankPrompt = createUserMessage({ content: [{ type: 'text', text: '   ' }], source: { kind: 'user' } })
     const blankDecision = await agentEvents(longCtx, wsAgent).waterfall(
@@ -804,7 +802,7 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
     expect(turnCand?.sourceRef).not.toBeNull()
     const stubAgents: Partial<AgentRegistry> = {
       async create(options) {
-        const session = Session.create(options.sessionId ?? SessionId('wiki-review-edge'))
+        const session = fixtureSession(options.sessionId ?? SessionId('wiki-review-edge'))
         const a: Agent = { ...createAgent(session.id), session, followup: () => {} }
         return { agent: a, dispose: async () => {} }
       },
@@ -847,7 +845,7 @@ describe('turn-end candidate capture and user-approved review dispatch', () => {
       async create(options) {
         createCalls += 1
         await new Promise<void>((resolve) => { releaseCreate = resolve })
-        const session = Session.create(options.sessionId ?? SessionId('wiki-review-race'))
+        const session = fixtureSession(options.sessionId ?? SessionId('wiki-review-race'))
         const a: Agent = { ...createAgent(session.id), session, followup: () => {} }
         return { agent: a, dispose: async () => {} }
       },

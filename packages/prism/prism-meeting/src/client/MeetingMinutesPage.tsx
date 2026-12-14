@@ -9,9 +9,9 @@
  * @module @prism/prism-meeting/src/client/MeetingMinutesPage
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Input, Menu, Modal, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Button, Input, Menu, Modal, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AnswerView, MeetingView } from '../view.ts'
 import type { MeetingSpeechStatus } from '../types.ts'
 import type {
@@ -580,6 +580,133 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
     setImporting(false)
   }, [])
 
+  /** Store the list filter text. */
+  const onQueryChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setQuery(event.target.value)
+  }, [])
+
+  /** Re-read the stored list from the toolbar's refresh button. */
+  const onRefreshClick = useCallback((): void => { void refresh() }, [refresh])
+
+  /** Open the audio-import dialog. */
+  const onImportClick = useCallback((): void => { setImporting(true) }, [])
+
+  /** Start one live recording from the toolbar's button. */
+  const onStartClick = useCallback((): void => { void onStart() }, [onStart])
+
+  /** Start or join the selected provider's preparation from the speech bar. */
+  const onPrepareClick = useCallback((): void => { void onPrepare() }, [onPrepare])
+
+  /** Cancel the selected provider's preparation from the speech bar. */
+  const onCancelPrepareClick = useCallback((): void => { void onCancelPrepare() }, [onCancelPrepare])
+
+  /** Open the editor on the selected meeting's stored fields. */
+  const onEditClick = useCallback((): void => {
+    /* v8 ignore next -- the edit button renders only while a meeting is selected. */
+    if (selected === null) return
+    setEditing(true)
+    setDraftTitle(selected.title)
+    setDraftParticipants(selected.participants.join(', '))
+  }, [selected])
+
+  /** Stop the live recording and store its transcript. */
+  const onFinishClick = useCallback((): void => { void onFinish() }, [onFinish])
+
+  /** Stop the live recording and offer its record for deletion. */
+  const onDiscardClick = useCallback((): void => { void onDiscard() }, [onDiscard])
+
+  /** Store the edited title as typed. */
+  const onDraftTitleChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDraftTitle(event.target.value)
+  }, [])
+
+  /** Store the edited participants as typed. */
+  const onDraftParticipantsChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDraftParticipants(event.target.value)
+  }, [])
+
+  /** Store the edited fields of the selected meeting. */
+  const onSaveEditClick = useCallback((): void => {
+    /* v8 ignore next -- the save button renders only while a meeting is selected. */
+    if (selected === null) return
+    void onSaveEdit(selected)
+  }, [onSaveEdit, selected])
+
+  /** Close the editor without storing. */
+  const onCancelEditClick = useCallback((): void => { setEditing(false) }, [])
+
+  /** Close the still-running record the page found. */
+  const onCloseRecordingClick = useCallback((): void => {
+    /* v8 ignore next -- the stop button renders only while a meeting is selected. */
+    if (selected === null) return
+    void onCloseRecording(selected)
+  }, [onCloseRecording, selected])
+
+  /** Generate and store the summary of the selected meeting. */
+  const onSummarizeClick = useCallback((): void => {
+    /* v8 ignore next -- the summarize button renders only while a meeting is selected. */
+    if (selected === null) return
+    void onSummarize(selected)
+  }, [onSummarize, selected])
+
+  /** Open the push dialog on the selected meeting. */
+  const onPushClick = useCallback((): void => {
+    /* v8 ignore next -- the push button renders only while a meeting is selected. */
+    if (selected === null) return
+    setQuestion({ meeting: selected, text: t('pushDefaultQuestion') })
+  }, [selected, t])
+
+  /** Open the delete confirmation on the selected meeting. */
+  const onDeleteClick = useCallback((): void => { setDeleting(selected) }, [selected])
+
+  /** Store the drafted question as typed. */
+  const onDraftQuestionChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDraftQuestion(event.target.value)
+  }, [])
+
+  /** Ask the selected meeting the drafted question. */
+  const onAskClick = useCallback((): void => {
+    /* v8 ignore next -- the ask button renders only while a meeting is selected. */
+    if (selected === null) return
+    void onAsk(selected)
+  }, [onAsk, selected])
+
+  /** Close the audio-import dialog. */
+  const onImportClose = useCallback((): void => { setImporting(false) }, [])
+
+  /** Recognize one audio file and store it as one meeting. */
+  const onImportSave = useCallback(async (
+    file: File,
+    request: { readonly title: string; readonly participants: readonly string[] },
+  ): Promise<void> => {
+    adopt(await uploadAudio(file, request))
+  }, [adopt, uploadAudio])
+
+  /** Close the delete confirmation dialog. */
+  const onDeleteDialogClose = useCallback((): void => { setDeleting(null) }, [])
+
+  /** Delete the dialog's meeting. */
+  const onDeleteConfirmClick = useCallback((): void => {
+    if (deleting !== null) void onDelete(deleting)
+  }, [deleting, onDelete])
+
+  /** Close the push dialog. */
+  const onPushDialogClose = useCallback((): void => { setQuestion(null) }, [])
+
+  /** Send the dialog's question into a new Session. */
+  const onPushSendClick = useCallback((): void => {
+    if (question !== null) void onPush(question.meeting, question.text.trim())
+  }, [onPush, question])
+
+  /** Close the row context menu. */
+  const onMenuClose = useCallback((): void => { setMenu(null) }, [])
+
+  /** Open the push dialog for the row menu's meeting. */
+  const onMenuSelect = useCallback((): void => {
+    if (menu !== null) setQuestion({ meeting: menu.meeting, text: t('pushDefaultQuestion') })
+    setMenu(null)
+  }, [menu, t])
+
   const visible = useMemo(() => filterMeetings(meetings, query), [meetings, query])
   const translate: Translate = t
   const liveMeeting = live === null ? null : meetings.find(row => row.id === live.meetingId) ?? null
@@ -603,7 +730,7 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
             placeholder={t('search')}
             aria-label={t('search')}
             value={query}
-            onChange={(event) => { setQuery(event.target.value) }}
+            onChange={onQueryChange}
           />
           {speechStatus !== null && speechStatus.providers.length > 0 && (
             <label className={css.speechSelect}>
@@ -619,12 +746,12 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
               </select>
             </label>
           )}
-          <Button variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
-          <Button variant="outline" onClick={() => { setImporting(true) }}>{t('createImport')}</Button>
+          <Button variant="outline" onClick={onRefreshClick}>{t('refresh')}</Button>
+          <Button variant="outline" onClick={onImportClick}>{t('createImport')}</Button>
           <Button
             variant="primary"
             disabled={starting || live !== null}
-            onClick={() => { void onStart() }}
+            onClick={onStartClick}
           >
             {starting ? t('liveStarting') : t('createLive')}
           </Button>
@@ -648,12 +775,12 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
           <span className={css.barText}>{speechWarning}</span>
           <span className={css.barActions}>
             {speechAction === 'prepare' && (
-              <Button variant="outline" disabled={speechBusy} onClick={() => { void onPrepare() }}>
+              <Button variant="outline" disabled={speechBusy} onClick={onPrepareClick}>
                 {t('speechPrepare')}
               </Button>
             )}
             {speechAction === 'cancel' && (
-              <Button variant="ghost" disabled={speechBusy} onClick={() => { void onCancelPrepare() }}>
+              <Button variant="ghost" disabled={speechBusy} onClick={onCancelPrepareClick}>
                 {t('speechCancelPrepare')}
               </Button>
             )}
@@ -727,11 +854,7 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                 {!liveHere && !editing && (
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setEditing(true)
-                      setDraftTitle(selected.title)
-                      setDraftParticipants(selected.participants.join(', '))
-                    }}
+                    onClick={onEditClick}
                   >
                     {t('edit')}
                   </Button>
@@ -762,8 +885,8 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                     )}
                     {live.phase !== 'finishing' && (
                       <>
-                        <Button variant="primary" onClick={() => { void onFinish() }}>{t('stopRecording')}</Button>
-                        <Button variant="ghost" onClick={() => { void onDiscard() }}>{t('discard')}</Button>
+                        <Button variant="primary" onClick={onFinishClick}>{t('stopRecording')}</Button>
+                        <Button variant="ghost" onClick={onDiscardClick}>{t('discard')}</Button>
                       </>
                     )}
                   </div>
@@ -780,7 +903,7 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                     <Input
                       value={draftTitle}
                       placeholder={t('fieldTitlePlaceholder')}
-                      onChange={(event) => { setDraftTitle(event.target.value) }}
+                      onChange={onDraftTitleChange}
                     />
                   </label>
                   <label className={css.field}>
@@ -788,18 +911,18 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                     <Input
                       value={draftParticipants}
                       placeholder={t('fieldParticipantsPlaceholder')}
-                      onChange={(event) => { setDraftParticipants(event.target.value) }}
+                      onChange={onDraftParticipantsChange}
                     />
                   </label>
                   <div className={css.meetingActions}>
                     <Button
                       variant="primary"
                       disabled={busy}
-                      onClick={() => { void onSaveEdit(selected) }}
+                      onClick={onSaveEditClick}
                     >
                       {t('saveChanges')}
                     </Button>
-                    <Button variant="ghost" onClick={() => { setEditing(false) }}>{t('cancel')}</Button>
+                    <Button variant="ghost" onClick={onCancelEditClick}>{t('cancel')}</Button>
                   </div>
                 </div>
               ) : (
@@ -828,7 +951,7 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                   <Button
                     variant="outline"
                     disabled={busy}
-                    onClick={() => { void onCloseRecording(selected) }}
+                    onClick={onCloseRecordingClick}
                   >
                     {t('stopRecording')}
                   </Button>
@@ -838,19 +961,19 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
               <div className={css.meetingActions}>
                 {selected.status !== 'recording' && (
                   <>
-                    <Button variant="outline" disabled={busy} onClick={() => { void onSummarize(selected) }}>
+                    <Button variant="outline" disabled={busy} onClick={onSummarizeClick}>
                       {busy ? t('summarizing') : t('summarize')}
                     </Button>
                     <Button
                       variant="ghost"
                       disabled={busy}
-                      onClick={() => { setQuestion({ meeting: selected, text: t('pushDefaultQuestion') }) }}
+                      onClick={onPushClick}
                     >
                       {t('push')}
                     </Button>
                   </>
                 )}
-                <Button variant="ghost" onClick={() => { setDeleting(selected) }}>{t('delete')}</Button>
+                <Button variant="ghost" onClick={onDeleteClick}>{t('delete')}</Button>
               </div>
 
               {selected.status === 'recording' ? (
@@ -897,12 +1020,12 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
                           value={draftQuestion}
                           placeholder={t('askPlaceholder')}
                           aria-label={t('ask')}
-                          onChange={(event) => { setDraftQuestion(event.target.value) }}
+                          onChange={onDraftQuestionChange}
                         />
                         <Button
                           variant="primary"
                           disabled={busy || asking || draftQuestion.trim().length === 0}
-                          onClick={() => { void onAsk(selected) }}
+                          onClick={onAskClick}
                         >
                           {asking ? t('asking') : t('ask')}
                         </Button>
@@ -938,24 +1061,24 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
       {importing && (
         <ImportDialog
           t={translate}
-          onClose={() => { setImporting(false) }}
-          onSave={async (file, request) => { adopt(await uploadAudio(file, request)) }}
+          onClose={onImportClose}
+          onSave={onImportSave}
         />
       )}
 
       <Modal
         open={deleting !== null}
-        onClose={() => { setDeleting(null) }}
+        onClose={onDeleteDialogClose}
         title={t('deleteTitle')}
         closeLabel={t('close')}
         {...(deleting === null ? {} : { description: t('deleteBody', { title: deleting.title }) })}
         footer={(
           <>
-            <Button variant="ghost" onClick={() => { setDeleting(null) }}>{t('cancel')}</Button>
+            <Button variant="ghost" onClick={onDeleteDialogClose}>{t('cancel')}</Button>
             <Button
               variant="primary"
               disabled={busy}
-              onClick={() => { if (deleting !== null) void onDelete(deleting) }}
+              onClick={onDeleteConfirmClick}
             >
               {t('confirmDelete')}
             </Button>
@@ -965,17 +1088,17 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
 
       <Modal
         open={question !== null}
-        onClose={() => { setQuestion(null) }}
+        onClose={onPushDialogClose}
         title={t('pushTitle')}
         closeLabel={t('close')}
         {...(question === null ? {} : { description: t('pushBody', { title: question.meeting.title }) })}
         footer={(
           <>
-            <Button variant="ghost" onClick={() => { setQuestion(null) }}>{t('cancel')}</Button>
+            <Button variant="ghost" onClick={onPushDialogClose}>{t('cancel')}</Button>
             <Button
               variant="primary"
               disabled={busy || question === null || question.text.trim().length === 0}
-              onClick={() => { if (question !== null) void onPush(question.meeting, question.text.trim()) }}
+              onClick={onPushSendClick}
             >
               {t('pushSend')}
             </Button>
@@ -999,12 +1122,9 @@ export function MeetingMinutesPage(props: MeetingMinutesPageProps): ReactNode {
         portal
         anchor={<span className={css.menuAnchor} aria-hidden="true" />}
         anchorPoint={menu === null ? undefined : { x: menu.rect.x, y: menu.rect.y }}
-        onClose={() => { setMenu(null) }}
+        onClose={onMenuClose}
         items={[{ id: 'push', label: t('push') }]}
-        onSelect={() => {
-          if (menu !== null) setQuestion({ meeting: menu.meeting, text: t('pushDefaultQuestion') })
-          setMenu(null)
-        }}
+        onSelect={onMenuSelect}
       />
     </section>
   )
@@ -1034,7 +1154,7 @@ function ImportDialog(props: ImportDialogProps): ReactNode {
   const [failure, setFailure] = useState<string | null>(null)
 
   /** Validate the draft and store the recognized meeting. */
-  const save = async (): Promise<void> => {
+  const save = useCallback(async (): Promise<void> => {
     const name = title.trim()
     if (name.length === 0) {
       setFailure(t('missingTitle'))
@@ -1054,7 +1174,20 @@ function ImportDialog(props: ImportDialogProps): ReactNode {
     } finally {
       setSaving(false)
     }
-  }
+  }, [file, onClose, onSave, participants, t, title])
+
+  /** Store the recognized meeting from the dialog's save button. */
+  const onSaveClick = useCallback((): void => { void save() }, [save])
+
+  /** Store the draft title as typed. */
+  const onTitleChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setTitle(event.target.value)
+  }, [])
+
+  /** Store the draft participants as typed. */
+  const onParticipantsChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setParticipants(event.target.value)
+  }, [])
 
   return (
     <Modal
@@ -1066,7 +1199,7 @@ function ImportDialog(props: ImportDialogProps): ReactNode {
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>{t('cancel')}</Button>
-          <Button variant="primary" disabled={saving} onClick={() => { void save() }}>
+          <Button variant="primary" disabled={saving} onClick={onSaveClick}>
             {saving ? t('saving') : t('save')}
           </Button>
         </>
@@ -1078,7 +1211,7 @@ function ImportDialog(props: ImportDialogProps): ReactNode {
         <Input
           value={title}
           placeholder={t('fieldTitlePlaceholder')}
-          onChange={(event) => { setTitle(event.target.value) }}
+          onChange={onTitleChange}
         />
       </label>
       <label className={css.field}>
@@ -1086,7 +1219,7 @@ function ImportDialog(props: ImportDialogProps): ReactNode {
         <Input
           value={participants}
           placeholder={t('fieldParticipantsPlaceholder')}
-          onChange={(event) => { setParticipants(event.target.value) }}
+          onChange={onParticipantsChange}
         />
       </label>
       <div className={css.field}>

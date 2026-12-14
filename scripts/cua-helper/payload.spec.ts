@@ -104,7 +104,7 @@ it.skipIf(process.platform === 'win32')('keeps npm tarball bytes when reusing a 
   expect(rebuilt.equals(first)).toBe(false)
 })
 
-it.skipIf(process.platform === 'win32').each(['version', 'commit', 'architecture', 'missing', 'extra', 'permissions', 'symlink'] as const)('rejects %s damage before staging', (damage) => {
+it.skipIf(process.platform === 'win32').each(['version', 'commit', 'architecture', 'missing', 'companion', 'extra', 'permissions', 'symlink'] as const)('rejects %s damage before staging', (damage) => {
   const f = fixture()
   const before = readCuaApplication(f.directory)
   if (damage === 'version') f.manifest.version = '2.0.0'

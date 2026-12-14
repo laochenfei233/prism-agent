@@ -501,7 +501,7 @@ function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnin
 /** Describe two layers that bind one name and reach different copies of the package; none when they agree. */
 function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer): string[] {
   const copy = (layer: ProfileLayer): string | undefined => {
-    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name)
+    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name, new Map())
     return dir === undefined ? undefined : realModuleDirectory(dir)
   }
   const kept = copy(first)

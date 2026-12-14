@@ -3,7 +3,7 @@
  * controls, and the font settings, all fed by the one section store mirror of
  * the theme snapshot.
  */
-import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CustomThemeInputs, FontRole } from '../theme-settings.ts'
 import type { createAppearanceSectionStore } from './settings-store.ts'
 import { AppearanceRow } from './AppearanceRow.tsx'

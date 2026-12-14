@@ -1217,6 +1217,38 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('selectModel') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>
 
 /**
+ * Describe every currently routable model for Host-generation selectors without requiring a Session.
+ * @returns provider-grouped models, the deployment default, and isolated provider failures.
+ * @throws RemoteError when the `settings-controller` plugin is not composed.
+ */
+@Remote('modelCatalog') modelCatalog(): Promise<ModelCatalog>
+
+/**
+ * Select the first available account model after login when no provider API key is configured.
+ * @returns after saving the first available model or retaining the existing default.
+ * @throws RemoteError when the `settings-controller` plugin is not composed.
+ */
+@Remote initializeDefaultModel(): Promise<void>
+
+/**
+ * Verify one path through the composed filesystem and open it on the Host desktop.
+ * @param request - path after best-effort Session workspace resolution, and the requested action or application.
+ * @param signal - caller lifetime; abort terminates the native command.
+ * @returns confirmation after the native opener accepts the path.
+ * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
+ */
+@Remote('openWorkspacePath') openWorkspacePath( request: SessionOpenWorkspacePathRequest, signal: AbortSignal, ): Promise<SessionOpenWorkspacePathValue>
+
+/**
+ * Query current file handlers on the serving desktop without activating an Agent.
+ * @param request - file path in Host filesystem syntax.
+ * @param signal - caller lifetime, propagated to filesystem and desktop queries.
+ * @returns OS application names, icons, and default selection; empty when desktop opening is unavailable.
+ * @throws RemoteError when the path is invalid, the query is cancelled, or native discovery fails.
+ */
+@Remote('workspacePathApplications') workspacePathApplications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly SessionWorkspacePathApplication[]>
+
+/**
  * Rename one Session after explicitly resuming it.
  * @param request - Session identity and proposed title.
  * @returns the accepted title and durable event sequence.
@@ -1334,7 +1366,7 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote({ mode: 'stream' }) async *control(signal: AbortSignal): AsyncIterable<SessionControlFrame>
 ```
 
-Types: [SessionId](core.zh.md) · [SessionSearchRequest](session-query.zh.md)
+Types: [ModelCatalog](settings.zh.md) · [SessionId](core.zh.md) · [SessionSearchRequest](session-query.zh.md) · [SessionWorkspacePathApplication](workspace.zh.md)
 
 Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/session-controller/src/index.ts)
 

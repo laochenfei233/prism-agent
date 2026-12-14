@@ -20,7 +20,7 @@ import { MeetingMinutesPage, type MeetingPageFace } from './MeetingMinutesPage.t
 import { MeetingPanelIcon } from './MeetingPanelIcon.tsx'
 import { pushMeetingQuestion } from './push.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Meeting page copy. */
     meetingMinutes: MeetingLocaleKey

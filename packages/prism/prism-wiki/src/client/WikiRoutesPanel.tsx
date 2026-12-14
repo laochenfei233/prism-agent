@@ -5,10 +5,10 @@
  * @module @prism/prism-wiki/src/client/WikiRoutesPanel
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Button, DisclosureRow, FileTypeIcon, Input, PathLabel, Pill, StateDot, Tag, type TagTone,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WikiRouteMode, WikiRouteReasonKind } from '../types.ts'
 import type {
   WikiRouteApiRequest, WikiRouteApiValue, WikiRouteRulePayload, WikiRoutesSaveRequest, WikiRoutesValue,
@@ -140,10 +140,10 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null)
   const [savingRules, setSavingRules] = useState(false)
 
-  const patchRule = (patch: Partial<RuleDraft>): void => {
+  const patchRule = useCallback((patch: Partial<RuleDraft>): void => {
     /* v8 ignore next -- field change handlers render only while ruleDraft is non-null. */
     setRuleDraft(current => (current === null ? null : { ...current, ...patch }))
-  }
+  }, [])
 
   const loadRules = useCallback(async () => {
     try {
@@ -157,7 +157,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
 
   useEffect(() => { void loadRules() }, [loadRules])
 
-  const runRoute = async (): Promise<void> => {
+  const runRoute = useCallback(async (): Promise<void> => {
     setRouting(true)
     try {
       const answered = await face.route({
@@ -170,9 +170,9 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
     } finally {
       setRouting(false)
     }
-  }
+  }, [face, onFailure, query, t, workspace])
 
-  const persistRules = async (nextRules: readonly WikiRouteRulePayload[]): Promise<void> => {
+  const persistRules = useCallback(async (nextRules: readonly WikiRouteRulePayload[]): Promise<void> => {
     setSavingRules(true)
     try {
       const saved = await face.routesSave({ rules: nextRules, expectedRevision: revision })
@@ -186,9 +186,9 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
     } finally {
       setSavingRules(false)
     }
-  }
+  }, [face, onFailure, revision, t])
 
-  const commitRuleDraft = async (): Promise<void> => {
+  const commitRuleDraft = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- commit button renders only while ruleDraft is open. */
     if (ruleDraft === null) return
     const built = ruleFromDraft(ruleDraft)
@@ -196,7 +196,59 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
       ? [...rules, built]
       : rules.map((item, idx) => (idx === editingIndex ? built : item))
     await persistRules(next)
-  }
+  }, [editingIndex, persistRules, ruleDraft, rules])
+
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.target.value) }, [])
+  const submitRouteQuery = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    void runRoute()
+  }, [runRoute])
+  const changeWorkspace = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setWorkspace(event.target.value) }, [])
+  const runRouteClick = useCallback((): void => { void runRoute() }, [runRoute])
+  const togglePreview = useCallback((): void => { setPreviewOpen(open => !open) }, [])
+  const startRuleDraft = useCallback((): void => {
+    setEditingIndex(null)
+    setRuleDraft(blankRuleDraft())
+  }, [])
+  const changeRuleId = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ id: event.target.value })
+  }, [patchRule])
+  const changeRuleDescription = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ description: event.target.value })
+  }, [patchRule])
+  const changeRuleWorkspace = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ workspace: event.target.value })
+  }, [patchRule])
+  const changeRuleKeywords = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ keywords: event.target.value })
+  }, [patchRule])
+  const changeRuleTags = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ tags: event.target.value })
+  }, [patchRule])
+  const changeRulePages = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ pages: event.target.value })
+  }, [patchRule])
+  const changeRulePriority = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    patchRule({ priority: event.target.value })
+  }, [patchRule])
+  const commitRuleDraftClick = useCallback((): void => { void commitRuleDraft() }, [commitRuleDraft])
+  const cancelRuleDraft = useCallback((): void => { setRuleDraft(null); setEditingIndex(null) }, [])
+  const toggleRule = useCallback((index: number): (() => void) => {
+    return (): void => {
+      const toggled = rules.map((item, idx) => (idx === index ? { ...item, enabled: !item.enabled } : item))
+      void persistRules(toggled)
+    }
+  }, [persistRules, rules])
+  const editRule = useCallback((index: number, target: WikiRouteRulePayload): (() => void) => {
+    return (): void => {
+      setEditingIndex(index)
+      setRuleDraft(draftFromRule(target))
+    }
+  }, [])
+  const removeRule = useCallback((index: number): (() => void) => {
+    return (): void => { void persistRules(rules.filter((_, idx) => idx !== index)) }
+  }, [persistRules, rules])
 
   return (
     <div className={css.columns}>
@@ -209,12 +261,8 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
             <Input
               value={query}
               placeholder={t('routeQueryPlaceholder')}
-              onChange={(event) => { setQuery(event.target.value) }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                void runRoute()
-              }}
+              onChange={changeQuery}
+              onKeyDown={submitRouteQuery}
             />
           </label>
           <label className={css.field}>
@@ -222,12 +270,12 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
             <Input
               value={workspace}
               placeholder={t('routeWorkspacePlaceholder')}
-              onChange={(event) => { setWorkspace(event.target.value) }}
+              onChange={changeWorkspace}
             />
           </label>
         </div>
         <div className={css.actions}>
-          <Button variant="primary" disabled={routing} onClick={() => { void runRoute() }}>
+          <Button variant="primary" disabled={routing} onClick={runRouteClick}>
             {routing ? t('routeRunning') : t('routeRun')}
           </Button>
         </div>
@@ -277,7 +325,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                   title={t('routePreviewTitle')}
                   open={previewOpen}
                   expandable
-                  onToggle={() => { setPreviewOpen(open => !open) }}
+                  onToggle={togglePreview}
                   collapsedContent={result.truncated ? <span className={css.hint}>{t('routeTruncated')}</span> : undefined}
                 >
                   {result.truncated && <p className={css.hint}>{t('routeTruncated')}</p>}
@@ -294,10 +342,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
           <h3 className={css.sectionTitle}>{t('rulesTitle')}</h3>
           <Button
             variant="outline"
-            onClick={() => {
-              setEditingIndex(null)
-              setRuleDraft(blankRuleDraft())
-            }}
+            onClick={startRuleDraft}
           >
             {t('rulesAdd')}
           </Button>
@@ -311,7 +356,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.id}
                   placeholder={t('ruleIdPlaceholder')}
-                  onChange={(event) => { patchRule({ id: event.target.value }) }}
+                  onChange={changeRuleId}
                 />
               </label>
               <label className={css.field}>
@@ -319,7 +364,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.description}
                   placeholder={t('ruleDescriptionPlaceholder')}
-                  onChange={(event) => { patchRule({ description: event.target.value }) }}
+                  onChange={changeRuleDescription}
                 />
               </label>
             </div>
@@ -329,7 +374,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.workspace}
                   placeholder={t('ruleWorkspacePlaceholder')}
-                  onChange={(event) => { patchRule({ workspace: event.target.value }) }}
+                  onChange={changeRuleWorkspace}
                 />
               </label>
               <label className={css.field}>
@@ -337,7 +382,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.keywords}
                   placeholder={t('ruleKeywordsPlaceholder')}
-                  onChange={(event) => { patchRule({ keywords: event.target.value }) }}
+                  onChange={changeRuleKeywords}
                 />
               </label>
             </div>
@@ -347,7 +392,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.tags}
                   placeholder={t('ruleTagsPlaceholder')}
-                  onChange={(event) => { patchRule({ tags: event.target.value }) }}
+                  onChange={changeRuleTags}
                 />
               </label>
               <label className={css.field}>
@@ -355,7 +400,7 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <Input
                   value={ruleDraft.pages}
                   placeholder={t('rulePagesPlaceholder')}
-                  onChange={(event) => { patchRule({ pages: event.target.value }) }}
+                  onChange={changeRulePages}
                 />
               </label>
             </div>
@@ -375,15 +420,15 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                 <span className={css.fieldLabel}>{t('rulePriority')}</span>
                 <Input
                   value={ruleDraft.priority}
-                  onChange={(event) => { patchRule({ priority: event.target.value }) }}
+                  onChange={changeRulePriority}
                 />
               </label>
             </div>
             <div className={css.actions}>
-              <Button variant="primary" disabled={savingRules} onClick={() => { void commitRuleDraft() }}>
+              <Button variant="primary" disabled={savingRules} onClick={commitRuleDraftClick}>
                 {savingRules ? t('saving') : t('rulesSave')}
               </Button>
-              <Button variant="ghost" onClick={() => { setRuleDraft(null); setEditingIndex(null) }}>
+              <Button variant="ghost" onClick={cancelRuleDraft}>
                 {t('cancel')}
               </Button>
             </div>
@@ -403,27 +448,21 @@ export function WikiRoutesPanel({ t, face, onOpenPage, onFailure }: WikiRoutesPa
                   </Tag>
                   <Pill
                     active={rule.enabled}
-                    onClick={() => {
-                      const toggled = rules.map((item, idx) => (idx === index ? { ...item, enabled: !item.enabled } : item))
-                      void persistRules(toggled)
-                    }}
+                    onClick={toggleRule(index)}
                   >
                     {rule.enabled ? t('ruleEnabled') : t('ruleDisabled')}
                   </Pill>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => {
-                      setEditingIndex(index)
-                      setRuleDraft(draftFromRule(rule))
-                    }}
+                    onClick={editRule(index, rule)}
                   >
                     {t('edit')}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { void persistRules(rules.filter((_, idx) => idx !== index)) }}
+                    onClick={removeRule(index)}
                   >
                     {t('ruleRemove')}
                   </Button>

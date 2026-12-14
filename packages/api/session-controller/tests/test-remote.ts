@@ -53,6 +53,10 @@ import type {
   SessionForkValue,
   SessionFollowFrame,
   SessionFollowRequest,
+  ModelCatalog,
+  SessionOpenWorkspacePathRequest,
+  SessionOpenWorkspacePathValue,
+  SessionWorkspacePathApplication,
   SessionListRequest,
   SessionListValue,
   SessionEventsPage,
@@ -79,6 +83,16 @@ export interface TestSessionRemote {
   selectModel(request: SessionSelectModelRequest): Promise<RemoteResult<SessionSelectModelValue>>
   rename(request: SessionRenameRequest): Promise<RemoteResult<SessionRenameValue>>
   fork(request: SessionForkRequest): Promise<RemoteResult<SessionForkValue>>
+  modelCatalog(): Promise<RemoteResult<ModelCatalog>>
+  initializeDefaultModel(): Promise<RemoteResult<void>>
+  openWorkspacePath(
+    request: SessionOpenWorkspacePathRequest,
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<SessionOpenWorkspacePathValue>>
+  workspacePathApplications(
+    request: { readonly path: string },
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<readonly SessionWorkspacePathApplication[]>>
   prompt(request: SessionPromptRequest, signal?: AbortSignal): Promise<RemoteResult<SessionPromptValue>>
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
@@ -453,6 +467,16 @@ export async function createSessionTestRemote(
     selectModel: request => remoteResult(() => direct.selectModel(request)),
     rename: request => remoteResult(() => direct.rename(request)),
     fork: request => remoteResult(() => direct.fork(request)),
+    modelCatalog: () => remoteResult(() => direct.modelCatalog()),
+    initializeDefaultModel: () => remoteResult(() => direct.initializeDefaultModel()),
+    openWorkspacePath: (request, signal = new AbortController().signal) => remoteResult(
+      () => direct.openWorkspacePath(request, signal),
+      signal,
+    ),
+    workspacePathApplications: (request, signal = new AbortController().signal) => remoteResult(
+      () => direct.workspacePathApplications(request, signal),
+      signal,
+    ),
     prompt: (request, signal = new AbortController().signal) => remoteResult(
       () => direct.prompt(request, signal),
       signal,

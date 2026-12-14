@@ -158,11 +158,29 @@ resolve(request: SpeechRequest): SpeechSpec
 
 /**
  * Execute exactly the resolved provider; no fallback sends audio elsewhere.
+ * Recordings beyond the provider's declared request cap are split at quiet
+ * boundaries and merged, so the cap never rejects an admitted recording.
  * @param spec - resolved input; a withdrawn or replaced registration is rejected.
  * @param signal - caller cancellation.
  * @returns final transcript after provider settlement.
  */
 async transcribe(spec: SpeechSpec, signal: AbortSignal): Promise<Transcript>
+
+/**
+ * Apply composition defaults and capture the selected provider's live capability.
+ * @param request - optional provider and language selection.
+ * @returns provider-pinned input for openStream().
+ * @throws {Error} The selected provider offers no live session.
+ */
+resolveStream(request: SpeechStreamRequest): SpeechStreamSpec
+
+/**
+ * Open one live session on exactly the resolved provider; withdrawing the registration cancels it.
+ * @param spec - resolved selection; a withdrawn or replaced registration is rejected.
+ * @param signal - caller cancellation.
+ * @returns the open session, tracked until it closes, cancels, or the registration withdraws.
+ */
+async openStream(spec: SpeechStreamSpec, signal: AbortSignal): Promise<SpeechStream>
 ```
 
 Source: [`packages/experimental/speech-to-text/src/index.ts`](../../packages/experimental/speech-to-text/src/index.ts)

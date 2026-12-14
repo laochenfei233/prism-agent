@@ -1,10 +1,12 @@
-/** `deepseekChatImport` namespace dictionaries for the General settings row and the import dialog. */
+/** `deepseekChatImport` namespace dictionaries for the General settings row, the import dialog, and the import-page source card. */
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'deepseekChatImport'
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  'source.name': 'DeepSeek 网页版导出（ZIP）',
+  'source.description': '导入 chat.deepseek.com 导出的 deepseek_data-*.zip，保留原标题、时间、推理与搜索卡片，可继续对话。',
   'settings.title': '导入 DeepSeek 会话',
   'settings.description': '从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DeepSeek Harness 中继续对话',
   'settings.action': '导入',
@@ -68,6 +70,8 @@ export type DeepseekChatImportKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  'source.name': 'DeepSeek web export (ZIP)',
+  'source.description': 'Import a deepseek_data-*.zip exported from chat.deepseek.com; titles, times, reasoning, and search cards are kept, and the conversations continue.',
   'settings.title': 'Import DeepSeek chats',
   'settings.description': 'Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.',
   'settings.action': 'Import',
@@ -128,6 +132,8 @@ export const en = {
 
 /** Japanese dictionary, checked complete against the zh key set. */
 export const ja = {
+  'source.name': 'DeepSeek ウェブエクスポート（ZIP）',
+  'source.description': 'chat.deepseek.com からエクスポートした deepseek_data-*.zip をインポートします。タイトル・日時・推論・検索カードを保持し、会話を続けられます。',
   'settings.title': 'DeepSeek のチャットをインポート',
   'settings.description': 'DeepSeek アカウント、または DeepSeek の Web サイトからエクスポートした ZIP ファイルからチャット履歴をインポートし、DeepSeek Harness で続けられます。',
   'settings.action': 'インポート',
@@ -188,6 +194,8 @@ export const ja = {
 
 /** Spanish dictionary, checked complete against the zh key set. */
 export const es = {
+  'source.name': 'Exportación web de DeepSeek (ZIP)',
+  'source.description': 'Importa un deepseek_data-*.zip exportado desde chat.deepseek.com; conserva títulos, tiempos, razonamiento y tarjetas de búsqueda, y las conversaciones pueden continuar.',
   'settings.title': 'Importar chats de DeepSeek',
   'settings.description': 'Importa tus chats desde tu cuenta de DeepSeek o desde un ZIP exportado del sitio web de DeepSeek y continúalos en DeepSeek Harness.',
   'settings.action': 'Importar',
@@ -248,6 +256,8 @@ export const es = {
 
 /** French dictionary, checked complete against the zh key set. */
 export const fr = {
+  'source.name': 'Export web DeepSeek (ZIP)',
+  'source.description': 'Importez un deepseek_data-*.zip exporté depuis chat.deepseek.com ; titres, horodatages, raisonnement et cartes de recherche sont conservés, et les conversations peuvent continuer.',
   'settings.title': 'Importer des discussions DeepSeek',
   'settings.description': 'Importez vos discussions depuis votre compte DeepSeek ou depuis un ZIP exporté du site DeepSeek, puis poursuivez-les dans DeepSeek Harness.',
   'settings.action': 'Importer',
@@ -308,6 +318,8 @@ export const fr = {
 
 /** German dictionary, checked complete against the zh key set. */
 export const de = {
+  'source.name': 'DeepSeek-Web-Export (ZIP)',
+  'source.description': 'Importiere eine von chat.deepseek.com exportierte deepseek_data-*.zip; Titel, Zeiten, Reasoning und Suchkarten bleiben erhalten, und die Unterhaltungen können fortgesetzt werden.',
   'settings.title': 'DeepSeek-Chats importieren',
   'settings.description': 'Importiere deine Chats aus deinem DeepSeek-Konto oder aus einem ZIP-Export der DeepSeek-Website und setze sie in DeepSeek Harness fort.',
   'settings.action': 'Importieren',
@@ -368,6 +380,8 @@ export const de = {
 
 /** Russian dictionary, checked complete against the zh key set. */
 export const ru = {
+  'source.name': 'Веб-экспорт DeepSeek (ZIP)',
+  'source.description': 'Импортируйте deepseek_data-*.zip, экспортированный с chat.deepseek.com; сохраняются заголовки, время, рассуждения и карточки поиска, а беседы можно продолжить.',
   'settings.title': 'Импортировать чаты DeepSeek',
   'settings.description': 'Импортируйте чаты из аккаунта DeepSeek или из ZIP-экспорта с сайта DeepSeek и продолжайте их в DeepSeek Harness.',
   'settings.action': 'Импортировать',
@@ -428,6 +442,8 @@ export const ru = {
 
 /** Portuguese dictionary, checked complete against the zh key set. */
 export const pt = {
+  'source.name': 'Exportação web do DeepSeek (ZIP)',
+  'source.description': 'Importe um deepseek_data-*.zip exportado do chat.deepseek.com; títulos, horários, raciocínio e cartões de busca são preservados, e as conversas podem continuar.',
   'settings.title': 'Importar conversas do DeepSeek',
   'settings.description': 'Importe suas conversas da sua conta DeepSeek ou de um ZIP exportado do site do DeepSeek e continue-as no DeepSeek Harness.',
   'settings.action': 'Importar',

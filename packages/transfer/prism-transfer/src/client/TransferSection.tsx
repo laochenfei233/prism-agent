@@ -8,9 +8,9 @@
  * @module @prism/prism-transfer/client/TransferSection
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { IWorkspaces } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { TRANSFER_EXPORT_PATH, TRANSFER_IMPORT_PATH, TRANSFER_JOB_PATH } from '../routes.ts'
 import type { TransferJobSnapshot } from '../types.ts'
@@ -126,19 +126,27 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
     pollSeq.current += 1
   }, [])
 
-  const toggle = (id: string, checked: boolean): void => {
+  const toggle = useCallback((id: string, checked: boolean): void => {
     setSelected(current => checked ? [...current, id] : current.filter(existing => existing !== id))
-  }
+  }, [])
+
+  const projectToggle = useCallback((projectId: string): ((next: boolean) => void) => {
+    return (next: boolean): void => { toggle(projectId, next) }
+  }, [toggle])
+
+  const toggleAll = useCallback((next: boolean): void => {
+    setSelected(next ? items.map(item => item.id) : [])
+  }, [items])
 
   /* v8 ignore start -- same jsdom v8 remap loss; the typed-failure spec asserts this path. */
-  const exportFailure = async (response: Response): Promise<string> => {
+  const exportFailure = useCallback(async (response: Response): Promise<string> => {
     const body: unknown = await response.json().catch(() => undefined)
     const failure = failureOf(body)
     return failure === undefined ? t('requestFailed', { status: String(response.status) }) : failureText(failure, t)
-  }
+  }, [t])
   /* v8 ignore stop */
 
-  const download = async (): Promise<void> => {
+  const download = useCallback(async (): Promise<void> => {
     setExporting(true)
     setExportError(null)
     setExportNotice(null)
@@ -168,9 +176,9 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
     } finally {
       setExporting(false)
     }
-  }
+  }, [exportFailure, includeSecrets, includeSettings, selected, t])
 
-  const exportSettingsOnly = async (): Promise<void> => {
+  const exportSettingsOnly = useCallback(async (): Promise<void> => {
     setExporting(true)
     setExportError(null)
     setExportNotice(null)
@@ -190,9 +198,9 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
     } finally {
       setExporting(false)
     }
-  }
+  }, [exportFailure, includeSecrets, t])
 
-  const pollJob = (jobId: string, seq: number): void => {
+  const pollJob = useCallback((jobId: string, seq: number): void => {
     const tick = (): void => {
       void (async () => {
         const response = await fetch(`${TRANSFER_JOB_PATH}?jobId=${encodeURIComponent(jobId)}`)
@@ -214,9 +222,9 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
       })
     }
     setTimeout(tick, 300)
-  }
+  }, [t])
 
-  const startImport = async (): Promise<void> => {
+  const startImport = useCallback(async (): Promise<void> => {
     // v8 ignore next 1 -- the start button is disabled while no file is chosen, so the guard cannot trip
     if (file === null) return
     setStarting(true)
@@ -248,9 +256,9 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
     } finally {
       setStarting(false)
     }
-  }
+  }, [destination, file, pollJob, t])
 
-  const pickDestination = async (): Promise<void> => {
+  const pickDestination = useCallback(async (): Promise<void> => {
     try {
       const picked = await directoryPicker.pick()
       if (picked !== null) {
@@ -260,7 +268,10 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
     } catch {
       setPickerFailed(true)
     }
-  }
+  }, [directoryPicker])
+
+  const chooseFile = useCallback((): void => { fileInputRef.current?.click() }, [])
+  const dismissResult = useCallback((): void => { setJob(null) }, [])
 
   const running = job?.state === 'running'
   const allSelected = items.length > 0 && selected.length === items.length
@@ -281,7 +292,7 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
           {items.map(item => <li key={item.id} className={css.project}>
             <Checkbox
               checked={selected.includes(item.id)}
-              onChange={(next) => { toggle(item.id, next) }}
+              onChange={projectToggle(item.id)}
               label={item.title}
               className={css.projectCheck}
             />
@@ -294,7 +305,7 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
         ? <div className={css.selectAllRow}>
           <Checkbox
             checked={allSelected}
-            onChange={(next) => { setSelected(next ? items.map(item => item.id) : []) }}
+            onChange={toggleAll}
             label={t('selectAll')}
           />
         </div>
@@ -326,7 +337,7 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
           className={css.fileInput}
           onChange={(event) => { setFile(event.target.files?.item(0) ?? null); setImportError(null) }}
         />
-        <Button variant="outline" size="sm" onClick={() => { fileInputRef.current?.click() }} disabled={starting || running}>
+        <Button variant="outline" size="sm" onClick={chooseFile} disabled={starting || running}>
           {t('chooseFile')}
         </Button>
         {file !== null
@@ -336,19 +347,19 @@ export function TransferSection({ t, workspaces, directoryPicker }: TransferSect
       <div className={css.destinationRow}>
         <span className={css.destinationLabel}>{t('destination')}</span>
         <span className={css.destinationValue}>{destination ?? t('destinationDefault')}</span>
-        {pickerFailed ? null : <Button variant="outline" size="sm" onClick={() => { void pickDestination() }} disabled={starting || running}>
+        {pickerFailed ? null : <Button variant="outline" size="sm" onClick={pickDestination} disabled={starting || running}>
           {t('changeDestination')}
         </Button>}
       </div>
       {pickerFailed ? <p className={css.note} role="status">{t('destinationPickerUnavailable')}</p> : null}
       {running && job !== null ? <Progress job={job} t={t} /> : null}
-      {job?.state === 'done' ? <Result job={job} t={t} onDismiss={() => { setJob(null) }} /> : null}
+      {job?.state === 'done' ? <Result job={job} t={t} onDismiss={dismissResult} /> : null}
       {starting || running ? <div className={css.loading} role="status"><span>{t('importing')}</span></div> : null}
       <footer className={css.cardActions}>
         <span />
         <Button
           variant="primary"
-          onClick={() => { void startImport() }}
+          onClick={startImport}
           disabled={!importAllowed}
         >
           {t('importButton')}

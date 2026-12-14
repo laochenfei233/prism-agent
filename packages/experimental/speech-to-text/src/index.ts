@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { transcribeCapped } from './chunk.ts'
 import type {
   SpeechPreparationOptions, SpeechProvider, SpeechProviderId, SpeechProviderInfo, SpeechSelection, SpeechSnapshot, SpeechSelectionPatch,
-  SpeechPreparationState, SpeechRequest, SpeechSpec, Transcript,
+  SpeechPreparationState, SpeechRequest, SpeechSpec, SpeechStream, SpeechStreamRequest, SpeechStreamSpec, Transcript,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -193,6 +193,11 @@ export default class SpeechToText extends Service {
       this.registered(choice as SpeechProviderId)
     }
     this.knownLanguage(patch.language ?? this.config.language.get())
+    // Naming a different recognizer without a model selects that recognizer's own
+    // default, because the previous model belongs to the recognizer being left.
+    const switching = patch.providerId !== undefined && patch.providerId !== this.config.defaultProvider.get()
+    const model = patch.model ?? (switching ? '' : this.config.model.get())
+    if (choice !== AUTO) this.selectedProvider(choice as SpeechProviderId, patch.language ?? this.config.language.get(), model)
     await settings.update(entry, { ...patch.providerId === undefined ? {} : { defaultProvider: patch.providerId },
       ...patch.language === undefined ? {} : { language: patch.language },
       // A stored model the resulting selection cannot run is replaced, never left behind.
@@ -202,6 +207,18 @@ export default class SpeechToText extends Service {
   private registered(id: SpeechProviderId): SpeechProvider {
     const registration = this.providers.get(id)
     if (!registration) throw new Error(`Speech provider is unavailable: ${id}`)
+    return registration.provider
+  }
+
+  private selectedProvider(id: SpeechProviderId, language: string, model: string): SpeechProvider {
+    const registration = this.providers.get(id)
+    if (!registration) throw new Error(`Speech provider is unavailable: ${id}`)
+    if (!registration.provider.info.languages.includes(language)) {
+      throw new Error(`Speech provider ${id} does not support language: ${language}`)
+    }
+    if (model !== '' && registration.provider.info.models?.includes(model) !== true) {
+      throw new Error(`Speech provider ${id} does not offer model: ${model}`)
+    }
     return registration.provider
   }
 
@@ -246,7 +263,12 @@ export default class SpeechToText extends Service {
     }
     const provider = this.registered(request.providerId ?? this.selection().providerId)
     const language = request.language === undefined ? this.savedLanguage() : this.knownLanguage(request.language)
-    return { provider, audio: request.audio, language: provider.info.languages.includes(language) ? language : AUTO }
+    const model = request.model ?? this.config.model.get()
+    if (model !== '' && provider.info.models?.includes(model) !== true) {
+      throw new Error(`Speech provider ${provider.info.id} does not offer model: ${model}`)
+    }
+    return { provider, audio: request.audio, language: provider.info.languages.includes(language) ? language : AUTO,
+      ...model === '' ? {} : { model } }
   }
 
   /**

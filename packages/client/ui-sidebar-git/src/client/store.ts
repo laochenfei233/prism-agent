@@ -8,7 +8,7 @@
  * writes, and the tab record's own abort signal ends its bucket.
  */
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { GitDiff, GitSide, GitStatus } from '../contract.ts'
 
 /** What the panel is doing about the repository status. */
@@ -133,7 +133,11 @@ export function createGitStore(): EngineStoreHandle<GitState, GitActions> {
         tab.selection = undefined
         tab.diff = undefined
       },
-      forget: (d, tabId: TabId) => { delete d.byTab[tabId] },
+      forget: (d, tabId: TabId) => {
+        // Rebuild the record instead of `delete`, which degrades V8 property-layout performance.
+        const { [tabId]: _forgotten, ...rest } = d.byTab
+        d.byTab = rest
+      },
     },
   })
 }

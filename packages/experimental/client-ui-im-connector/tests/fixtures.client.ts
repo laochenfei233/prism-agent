@@ -149,7 +149,7 @@ export function workspaceStore(items: readonly { path: string; title: string }[]
       workspaceId: brandString<WorkspaceId>(`ws-${String(index)}`), path: item.path, title: item.title, sessionIds: [],
       createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
     })),
-    archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    archivedWorkspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   }
   return createSnapshotStore(snapshot)
 }

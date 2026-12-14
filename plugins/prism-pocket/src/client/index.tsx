@@ -35,7 +35,7 @@ function PocketNavIcon({ size }: { size: number; active: boolean }) {
   return <IconPaperPlaneOutlineMedium size={size} />
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Pocket settings and card copy. */
     'pocket.settings': PocketLocaleKey

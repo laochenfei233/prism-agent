@@ -6,9 +6,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import TimerPlugin from '@deepseek-ai/cordis-plugin-timer'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -33,6 +36,21 @@ async function mountCore(config: Record<string, unknown> = {}): Promise<Context>
   return ctx
 }
 
+/** The Memory provider backing fixture sessions; Memory data holds no external resources. */
+const fixtureData = new MemorySessionDataService(new Context())
+
+/**
+ * One writable Session over fresh in-memory data for a hand-built agent identity.
+ * @param id - the session identity.
+ * @returns the independent Session.
+ */
+function fixtureSession(id: SessionId): Session {
+  return Session.fromData(new ArraySessionData(
+    checkSessionLog(id, buildSessionHeader(id), [], undefined, 'snapshot'),
+    fixtureData,
+  ), { mode: 'create' })
+}
+
 /**
  * One hand-built agent identity, enough for the command registry's dispatch path.
  * @param id - the session identity.
@@ -54,7 +72,7 @@ function createAgent(id: string): Agent {
   return {
     id: sessionId,
     options: {},
-    session: Session.create(sessionId),
+    session: fixtureSession(sessionId),
     model: { current: () => undefined, select: () => {} },
     inbox,
     status: 'idle',
@@ -95,6 +113,9 @@ describe('familyOf', () => {
     const vaultRoot = await mkdtemp(join(tmpdir(), 'prism-core-family-'))
     onTestFinished(() => { void rm(vaultRoot, { recursive: true, force: true }) })
     const ctx = await mountCore()
+    // The projection registry registers each unit's state on `sessionData`, so
+    // a provider must be live before the vault service mounts its unit.
+    await ctx.plugin(MemorySessionDataService)
     // The vault service registers through these two registries.
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

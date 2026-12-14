@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { IconClockOutlineMedium, IconInfoOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconClockOutlineMedium, IconInfoOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { AboutSection } from './about/AboutSection.tsx'
 import { en, NS, zh, type AboutLocaleKey } from './about/locales.ts'
@@ -40,7 +40,7 @@ export type { CuratorApi } from './curator/api.ts'
 /** Namespace owning the official wordmark's product name. */
 export const BRAND_NS = 'brand'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The About settings section's copy. */
     'settings.about': AboutLocaleKey

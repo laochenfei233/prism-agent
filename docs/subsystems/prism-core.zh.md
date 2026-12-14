@@ -20,20 +20,20 @@ Prism core 是 Prism 家族的 Host 侧核心：`ctx.prismCore` 服务汇报哪�
 
 ## Cordis API
 
-由 `scripts/gen-cordis-catalog.ts` 从源码生成（doc-sync 里由 `pnpm run verify-cordis-catalog` 校验新鲜度；用 `pnpm run gen-cordis-catalog` 再生成）——双语两侧仅语言配对文档路径不同。签名块使用 `ts cordis-catalog` 围栏并保留源码 JSDoc；dispatch 模式见[入门](../cordis-primer.zh.md#dispatch-modes)，框架继承的 `ctx` API 见 [cordis-api/inherited.zh.md](../cordis-api/inherited.md)。在 `pnpm run gen-cordis-catalog` 因十三条既有 `ctx.wikiVault` 类型链接违规而失败期间，本节为手写投影。
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
 <a id="ctxprismcore--prismcoreservice"></a>
 
 ### `ctx.prismCore` — `PrismCoreService`
 
-Prism 家族的 Host 侧核心服务。不持有持久状态、不发出模型请求；从活上下文汇报家族，并拥有宿主 schedule 服务之上的 Curator 调度。
+The Prism family's Host-side core service.
 
 ```ts cordis-catalog
 /**
  * The curator choices this deployment runs with.
- * @returns the configured hour (unset keeps scheduling off) and the wiki auto-review switch.
+ * @returns the enabled switch, the configured hour, and the wiki auto-review switch.
  */
-curatorSettings(): { readonly hour: number | undefined, readonly wikiAutoReview: boolean }
+curatorSettings(): { readonly enabled: boolean readonly hour: number readonly wikiAutoReview: boolean readonly wikiPromotion: boolean }
 
 /**
  * The known Prism members with their live presence on this context.
@@ -48,11 +48,16 @@ family(): PrismFamilyEntry[]
 curatorSessions(): readonly SessionId[]
 
 /**
- * Drive every sibling row to its configured state; a failure is logged and
- * otherwise dropped, because scheduling must never break the plugin. This is
- * the entry the `loader/volatile-update` event re-arms through.
+ * Drive every sibling row to its configured state; concurrent callers chain
+ * behind one in-flight ensure, so two overlapping reads can never both
+ * create an owned row. A failure is logged and otherwise dropped, because
+ * scheduling must never break the plugin. This is the entry the
+ * `loader/volatile-update` event re-arms through.
  */
 ensureCuratorRows(): Promise<void>
 ```
 
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/prism/prism-core/src/service.ts`](../../packages/prism/prism-core/src/service.ts)
 <!-- END GENERATED cordis-surface -->

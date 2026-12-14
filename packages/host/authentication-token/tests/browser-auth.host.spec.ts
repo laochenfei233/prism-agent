@@ -632,9 +632,9 @@ describe('BrowserAuth', () => {
       'dsh-auth-oldest-port=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Strict',
       'dsh-auth-oldest-port=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Strict; Secure',
     ])
-    expect(auth.isAuthenticated(request(
+    expect(auth.authenticateBrowser(request(
       '/', authority, { cookie: mintCookie(res.state).split(';', 1)[0]! },
-    ))).toBe(true)
+    ), false)).toBeDefined()
   })
 
   it('deletes a Secure-attributed stale cookie from an HTTP listener with both secure variants', async () => {
@@ -847,9 +847,9 @@ describe('single-use login tokens', () => {
 
     const first = exchangeUrl(auth, url)
     expect(first.status).toBe(303)
-    expect(auth.isAuthenticated(request(
+    expect(auth.authenticateBrowser(request(
       '/', AUTHORITY, { cookie: mintCookie(first).split(';', 1)[0]! },
-    ))).toBe(true)
+    ), false)).toBeDefined()
 
     const replay = exchangeUrl(auth, url)
     expect(replay.status).toBe(401)

@@ -419,8 +419,10 @@ function installSection(
 }
 
 /**
- * Install the `team_report` tool, available to every member of an enabled
- * team. A teammate's report becomes one message in the Lead's inbox; the
+ * Install the `team_report` tool. The tool registry has no per-agent schema
+ * visibility, so the registration is unconditional and the enabled-team gate
+ * lives in the body: a call outside an enabled team fails as a tool-context
+ * refusal. A teammate's report becomes one message in the Lead's inbox; the
  * Lead's own report only fills the ledger, because the team service refuses
  * self-messages and a Lead report has no other receiver.
  *
@@ -453,7 +455,7 @@ function installReportTool(ctx: Context, ledger: Ledger, names: ReadonlyMap<stri
       const agent = exec.agent
       if (agent === undefined) throw new ToolContextUnavailableError('team_report requires a calling Agent')
       const root = teamRoot(ctx, agent)
-      if (root === undefined) throw new Error('team_report: this session is not on an enabled Team')
+      if (root === undefined) throw new ToolContextUnavailableError('team_report: this session is not on an enabled Team')
       const lead = root === agent
       const key = String(agent.session.id)
       const member = lead ? 'lead' : names.get(key) ?? teamShort(key)
@@ -472,7 +474,7 @@ function installReportTool(ctx: Context, ledger: Ledger, names: ReadonlyMap<stri
       ledger.record(team, entry)
       return { delivered: !lead, status: entry.status, reports: ledger.list(team).length }
     },
-  }), { when: ({ agent }) => agent !== undefined && teamRoot(ctx, agent) !== undefined })
+  }))
 }
 
 /**
@@ -582,7 +584,7 @@ function teamText(
   if (tasks.length > 0) {
     lines.push('', 'tasks:', ...tasks.map(task => `  ${task.id} ${task.status}${task.ownerName === undefined ? '' : ` (${task.ownerName})`}${task.ready ? '' : ' blocked'} · ${task.subject}`))
   }
-  lines.push('', ...members.map(member => {
+  lines.push('', ...members.map((member) => {
     const path = worktreePaths.get(`${teamShort(team)}:${member.name}`)
     return `${memberLine(member)}${path === undefined ? '' : ` · ${path}`}`
   }))

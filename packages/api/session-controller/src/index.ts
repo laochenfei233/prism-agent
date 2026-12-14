@@ -1,6 +1,8 @@
 /** Session Remote owner: cold reads, explicit Agent commands, and live control state. */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-settings-controller'
+import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -26,6 +28,7 @@ import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
 import { ArchivedSessionGate } from './archived-session-gate.ts'
 import type {
+  ModelCatalog,
   SessionAttachmentRequest,
   SessionAttachmentValue,
   SessionCancelRequest,
@@ -39,6 +42,9 @@ import type {
   SessionForkValue,
   SessionListRequest,
   SessionListValue,
+  SessionOpenWorkspacePathRequest,
+  SessionOpenWorkspacePathValue,
+  SessionWorkspacePathApplication,
   SessionEventsPage, SessionPageRequest, SessionEventFrame, SessionObserveEventRequest,
   SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue,
   SessionPromptRequest,
@@ -248,6 +254,81 @@ export class SessionController extends TypertRemoteService {
   @Remote('selectModel')
   selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue> {
     return this.commands.selectModel(request)
+  }
+
+  // PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A12.
+  // Upstream 0.3.0 moved desktop file actions onto the `desktopFiles` Remote
+  // (`workspace-files`) and the browser model catalog onto `models`
+  // (`settings-controller`); the fork's client surfaces still call the session
+  // spellings, so the session namespace re-exposes them over the owning services.
+
+  /**
+   * Describe every currently routable model for Host-generation selectors without requiring a Session.
+   * @returns provider-grouped models, the deployment default, and isolated provider failures.
+   * @throws RemoteError when the `settings-controller` plugin is not composed.
+   */
+  @Remote('modelCatalog')
+  modelCatalog(): Promise<ModelCatalog> {
+    return this.modelController().catalog()
+  }
+
+  /**
+   * Select the first available account model after login when no provider API key is configured.
+   * @returns after saving the first available model or retaining the existing default.
+   * @throws RemoteError when the `settings-controller` plugin is not composed.
+   */
+  @Remote
+  initializeDefaultModel(): Promise<void> {
+    return this.modelController().initializeDefaultModel()
+  }
+
+  /**
+   * Verify one path through the composed filesystem and open it on the Host desktop.
+   * @param request - path after best-effort Session workspace resolution, and the requested action or application.
+   * @param signal - caller lifetime; abort terminates the native command.
+   * @returns confirmation after the native opener accepts the path.
+   * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
+   */
+  @Remote('openWorkspacePath')
+  openWorkspacePath(
+    request: SessionOpenWorkspacePathRequest,
+    signal: AbortSignal,
+  ): Promise<SessionOpenWorkspacePathValue> {
+    return this.desktopFiles().open(request, signal)
+  }
+
+  /**
+   * Query current file handlers on the serving desktop without activating an Agent.
+   * @param request - file path in Host filesystem syntax.
+   * @param signal - caller lifetime, propagated to filesystem and desktop queries.
+   * @returns OS application names, icons, and default selection; empty when desktop opening is unavailable.
+   * @throws RemoteError when the path is invalid, the query is cancelled, or native discovery fails.
+   */
+  @Remote('workspacePathApplications')
+  workspacePathApplications(
+    request: { readonly path: string }, signal: AbortSignal,
+  ): Promise<readonly SessionWorkspacePathApplication[]> {
+    return this.desktopFiles().applications(request, signal)
+  }
+
+  /** Host `models` owner behind the fork's session catalog spellings. */
+  private modelController(): Context['modelController'] {
+    const modelController = this.ctx.get('modelController')
+    if (modelController === undefined) {
+      throw new RemoteError('gateway/internal',
+        'the settings-controller plugin is not composed; the session model-catalog routes are unavailable', {})
+    }
+    return modelController
+  }
+
+  /** Host `desktopFiles` owner behind the fork's session desktop-open spellings. */
+  private desktopFiles(): Context['desktopFiles'] {
+    const desktopFiles = this.ctx.get('desktopFiles')
+    if (desktopFiles === undefined) {
+      throw new RemoteError('gateway/internal',
+        'the workspace-files plugin is not composed; the session desktop-open routes are unavailable', {})
+    }
+    return desktopFiles
   }
 
   /**

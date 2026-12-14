@@ -33,6 +33,15 @@
       "path": "../gateway/tsconfig.host.json"
     },
     {
+      "path": "../remote-access/tsconfig.host.json"
+    },
+    {
+      "path": "../settings-controller/tsconfig.json"
+    },
+    {
+      "path": "../workspace-files/tsconfig.host.json"
+    },
+    {
       "path": "../../util/timeout"
     },
     {
@@ -109,9 +118,6 @@
     },
     {
       "path": "../../typert/protocol"
-    },
-    {
-      "path": "../remote-access/tsconfig.host.json"
     },
     {
       "path": "../../typert/registry"

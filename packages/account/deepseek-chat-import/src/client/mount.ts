@@ -1,4 +1,4 @@
-/** Remote contribution mounting and the General settings row. */
+/** Remote contribution mounting, the General settings row, and the import-page source card. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -9,6 +9,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-deepseek-chat-import/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+// Type-only: the `settings.sessionImport.source` SlotMap merge declared by the
+// import page's browser half; this package only contributes an entry to it.
+import type {} from '@prism/prism-session-import/client'
+import { DeepseekImportSource } from './ImportSourceCard.tsx'
 import { ImportSessionsRow } from './ImportSessions.tsx'
 import { ImportToast, type ImportFailureNotice, type ImportToastInjected } from './ImportToast.tsx'
 import type {
@@ -22,8 +26,10 @@ import type { UploadAnswer } from './upload.ts'
 export const inject = ['remote', 'slots', 'locale', 'sessions']
 
 /**
- * Register the dictionaries and the `settings.general.group.data.item` row, which General settings shows in its Data management
- * group; order 92 places it after the Session-log upload row (order 90).
+ * Register the dictionaries, the `settings.general.group.data.item` row, which General settings shows in its Data
+ * management group (order 92 places it after the Session-log upload row, order 90), and the `settings.sessionImport.source`
+ * card, which the cross-agent import page shows as its first foreign source (order -1 places it ahead of the page's
+ * built-in list).
  * @param ctx - Context injecting the mounted `deepseekChatImport` Remote namespace.
  */
 function registerUi(ctx: Context): void {
@@ -153,6 +159,14 @@ function registerUi(ctx: Context): void {
     locale: NS,
     inject: () => injected,
   }, ImportSessionsRow))
+  // PRISM-DIVERGENCE: replay list in docs/compose/specs/deepseek-import-entry.md (S2.3).
+  ctx.slots.inject('settings.sessionImport.source', () => ctx.slots.register({
+    name: 'settings.sessionImport.source',
+    id: 'deepseek-export',
+    order: -1,
+    locale: NS,
+    inject: () => injected,
+  }, DeepseekImportSource))
 }
 
 /**

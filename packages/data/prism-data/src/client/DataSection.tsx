@@ -5,8 +5,8 @@
  */
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { StoragePage } from './StoragePage.tsx'
 import css from './DataSection.module.css'
 

@@ -31,7 +31,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { renderPrompt, SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { ToolsService, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import * as PrismBrowser from '../src/index.ts'
 
 const RUN_E2E = process.env['PRISM_BROWSER_E2E'] === '1'
@@ -200,7 +200,7 @@ describe('@prism/prism-browser live Chromium interaction', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolsService)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeRoot)
     await ctx.plugin(BrowserUseRegistry)
     await ctx.plugin(LocalAttachmentStore, { dshHome: home })
     await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })

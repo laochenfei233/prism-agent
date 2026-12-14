@@ -100,6 +100,8 @@ GUI model selection requires the exact provider/model pair in the available cata
 
 A successful `selectModel` response acknowledges the recorded Session selection without waiting for the default profile setting to save. The loop registers its projection; a change applies to the next step while a prepared step retains its captured choice. Default saves run in the background in submission order; a failure logs a warning and leaves the Session selection intact. A Session with no recorded selection or request reads the last successfully saved default through live `AgentOptions` accessors. An explicit choice is recorded even when it equals that default. Omitting reasoning effort clears the explicit effort and lets each request use the adapter default.
 
+The session namespace also carries `session/modelCatalog`, `session/initializeDefaultModel`, `session/openWorkspacePath`, and `session/workspacePathApplications`, re-exposing capabilities upstream 0.3.0 moved to the `models` and `desktopFiles` namespaces so fork client surfaces keep their spellings; the catalog pair delegates to `ctx.modelController` and the desktop-open pair to `ctx.desktopFiles`, each rejecting with `gateway/internal` when the owning plugin is not composed. Path verification, native-command execution, catalog building, and default-model selection stay owned by [`workspace-files`](../workspace-files/README.md) and [`settings-controller`](../settings-controller/README.md).
+
 -----
 
 <a id="configuration"></a>

@@ -393,11 +393,12 @@ describe('transfer routes', () => {
     })
   })
 
-  it('checkpoints restored sessions into the projection cache through the shipped route', async () => {
+  it('restores sessions without an importer-side projection-cache write', async () => {
     const { home } = await buildPlugin()
-    const checkpoints: string[] = []
-    // Re-apply over a context that carries the cache, then drive one import
-    // through the real route and watch the checkpoint fold land.
+    const cacheCalls: string[] = []
+    // Re-apply over a context whose projection cache records every touch, then
+    // drive one import through the real route: the read-open path restores
+    // projection rows, so the import must write the log only.
     const ctx = new Context()
     const connection = fakeConnection()
     const stores = fakeStores(join(home, 'project'), 'Cached')
@@ -415,83 +416,19 @@ describe('transfer routes', () => {
       },
     } as never)
     ctx.provide('settings', fakeSettings() as never)
-    ctx.provide('sessionProjectionCache', {
-      coldSnapshot: (header: { id: string }) => {
-        checkpoints.push(header.id)
-        return { values: { title: 'x' } }
+    ctx.provide('sessionProjectionCache', new Proxy({}, {
+      get: (_target, property) => {
+        if (typeof property === 'string' && property !== 'then') cacheCalls.push(property)
+        return undefined
       },
-      cachedSnapshot: (header: { id: string }) => (checkpoints.includes(header.id) ? { values: {} } : undefined),
-    } as never)
+    }) as never)
     Reflect.set(ctx, 'dshHomePath', () => home)
     apply(ctx)
     const { jobId, routes: importRoutes } = await postArchive(connection, home, 'Cached', 'c-9')
     const snapshot = await awaitDone(importRoutes, jobId)
     expect(snapshot['state']).toBe('done')
-    expect(checkpoints).toContain('c-9')
+    expect(cacheCalls).toEqual([])
     await ctx.fiber.dispose()
-  })
-
-  it('skips the checkpoint drain when the cache holds no client view and when it never becomes readable', async () => {
-    const { home } = await buildPlugin()
-    const ctx = new Context()
-    const connection = fakeConnection()
-    const stores = fakeStores(join(home, 'project'), 'Cached')
-    ctx.provide('connection', connection.connection as never)
-    ctx.provide('sessionQuery', { traceSession: async () => ({ descendants: [] }) } as never)
-    ctx.provide('sessionPersistence', stores.sessionPersistence)
-    ctx.provide('workspaceRegistry', stores.workspaceRegistry)
-    ctx.provide('attachments', {
-      imageLimits: { maxImageBytes: 8 * 2 ** 20 },
-      saveImage: async () => {
-        throw new Error('not used')
-      },
-      saveFileStream: async () => {
-        throw new Error('not used')
-      },
-    } as never)
-    ctx.provide('settings', fakeSettings() as never)
-    // No served value: coldSnapshot returns an empty record, so the fold
-    // returns before waiting.
-    ctx.provide('sessionProjectionCache', {
-      coldSnapshot: () => ({ values: {} }),
-      cachedSnapshot: () => undefined,
-    } as never)
-    Reflect.set(ctx, 'dshHomePath', () => home)
-    apply(ctx)
-    const first = await postArchive(connection, home, 'Cold', 'cold-1')
-    const coldSnapshot = await awaitDone(connection.routes, first.jobId)
-    expect(coldSnapshot['state']).toBe('done')
-    await ctx.fiber.dispose()
-
-    // Never readable: the drain polls until its deadline and gives up, still
-    // finishing the import. The deadline is the fixed two-second bound.
-    const never = new Context()
-    const neverConnection = fakeConnection()
-    const neverStores = fakeStores(join(home, 'project'), 'Never')
-    never.provide('connection', neverConnection.connection as never)
-    never.provide('sessionQuery', { traceSession: async () => ({ descendants: [] }) } as never)
-    never.provide('sessionPersistence', neverStores.sessionPersistence)
-    never.provide('workspaceRegistry', neverStores.workspaceRegistry)
-    never.provide('attachments', {
-      imageLimits: { maxImageBytes: 8 * 2 ** 20 },
-      saveImage: async () => {
-        throw new Error('not used')
-      },
-      saveFileStream: async () => {
-        throw new Error('not used')
-      },
-    } as never)
-    never.provide('settings', fakeSettings() as never)
-    never.provide('sessionProjectionCache', {
-      coldSnapshot: () => ({ values: { title: 'x' } }),
-      cachedSnapshot: () => undefined,
-    } as never)
-    Reflect.set(never, 'dshHomePath', () => home)
-    apply(never)
-    const second = await postArchive(neverConnection, home, 'Never', 'never-1')
-    const neverSnapshot = await awaitDone(neverConnection.routes, second.jobId)
-    expect(neverSnapshot['state']).toBe('done')
-    await never.fiber.dispose()
   })
 
   it('refuses to compose without a working dshHomePath service', () => {

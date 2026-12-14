@@ -148,7 +148,7 @@ it('persists settings and reports disconnection in the detail card', async () =>
 })
 it('offers the models a recognizer publishes and persists the choice', async () => {
   const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: {
-    selection: { providerId: id, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
+    selection: { mode: 'explicit' as const, providerId: id, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
     providers: [
       { id, name: 'SenseVoiceSmall', location: 'host-local', languages: ['auto'], preparation: { phase: 'ready' } },
       { id: 'cloud' as SpeechProviderId, name: 'Cloud', location: 'cloud', languages: ['auto'], model: 'whisper-1',
@@ -160,13 +160,14 @@ it('offers the models a recognizer publishes and persists the choice', async () 
   const configure = vi.fn<VoiceInputProps['configure']>(async () => {})
   const props = { useSpeechReadiness: bindSnapshotSelector(store), configure, t,
     prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}), transcribe: vi.fn(), createRecording: vi.fn(),
-    selectMicrophone: vi.fn(), useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })) }
+    selectMicrophone: vi.fn(), useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    signIn: vi.fn(), useAccountSignIn: bindSnapshotSelector(createSnapshotStore<boolean>(false)) }
   render(<VoicePreparation {...props} />)
   const select = (): HTMLSelectElement => screen.getByLabelText(zh.model) as HTMLSelectElement
   const selectProvider = (providerId: string, model?: string): void => {
     const current = store.getSnapshot()
     act(() => { store.set({ ...current, catalog: { ...current.catalog!,
-      selection: { providerId: providerId as SpeechProviderId, language: 'auto', ...model === undefined ? {} : { model } } } }) })
+      selection: { mode: 'explicit' as const, providerId: providerId as SpeechProviderId, language: 'auto', ...model === undefined ? {} : { model } } } }) })
   }
   // A recognizer that offers no choice runs the model its deployment configured.
   expect(screen.queryByLabelText(zh.model)).toBeNull()

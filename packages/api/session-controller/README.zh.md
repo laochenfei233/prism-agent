@@ -100,6 +100,8 @@ GUI 模型选择要求确切提供方／模型对出现在可用目录中；不�
 
 `selectModel` 成功返回表示会话模型选择已记录，不等待默认 profile 设置保存。循环注册该投影；变更从下一个步骤开始生效，已准备的步骤保留捕获的选择。默认设置在后台按提交顺序保存；保存失败会记录警告，并保留会话选择。尚未记录选择或请求的会话通过 `AgentOptions` 的动态访问器读取最近一次成功保存的默认值。显式选择即使与默认值相同也会记录。省略推理强度会清除显式强度，让每次请求使用适配器默认值。
 
+session namespace 还保留 `session/modelCatalog`、`session/initializeDefaultModel`、`session/openWorkspacePath` 与 `session/workspacePathApplications`，把上游 0.3.0 移入 `models` 与 `desktopFiles` namespace 的能力重新暴露出来，使本 fork 的客户端界面维持原有拼写；目录一对委托给 `ctx.modelController`，桌面打开一对委托给 `ctx.desktopFiles`，所属插件未组合时以 `gateway/internal` 拒绝。路径校验、原生命令执行、目录构建与默认模型选择仍由 [`workspace-files`](../workspace-files/README.zh.md) 与 [`settings-controller`](../settings-controller/README.zh.md) 持有。
+
 -----
 
 <a id="configuration"></a>

@@ -1,9 +1,9 @@
 /** Command palette: filters the live command catalog and runs the selected command. */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Modal, ShortcutKeys, Toast, focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal, ShortcutKeys, Toast, focusWithoutRing } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { rankByName } from './rank-by-name.ts'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot, PropsStore } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCatalogEntry, ShortcutCommandId, Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { createCommandPaletteStore } from './palette-store.ts'
@@ -34,7 +34,8 @@ export function CommandPalette({ useStore, actions, useCatalog, invoke, t }:
   const rows = useMemo(() => rankByName(catalog.map(row => ({ name: row.label, label: row.aliases.join(' '), row })),
     query.trim()).map(match => match.row), [catalog, query])
   const selected = rows[Math.min(index, Math.max(rows.length - 1, 0))]
-  const cancel = (): void => { actions.close() }
+  const cancel = useCallback((): void => { actions.close() }, [actions])
+  const clearToast = useCallback((): void => { setToast(null) }, [])
   const run = (id: ShortcutCommandId): void => {
     cancel()
     // The modal primitive restores the invoking focus while it unmounts, so the command resolves against that element.
@@ -99,6 +100,6 @@ export function CommandPalette({ useStore, actions, useCatalog, invoke, t }:
         </div>
       </div>
     </Modal>
-    {toast !== null && <Toast key={toast.seq} text={toast.text} onDone={() => { setToast(null) }} />}
+    {toast !== null && <Toast key={toast.seq} text={toast.text} onDone={clearToast} />}
   </>
 }

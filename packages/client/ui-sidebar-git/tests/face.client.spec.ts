@@ -1,6 +1,6 @@
 /** The panel's face: reads, mutations, races, and refusals over a scripted fetch. */
 import { describe, expect, it } from 'vitest'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { GIT_COMMIT_ROUTE, GIT_STAGE_ROUTE, GIT_UNSTAGE_ROUTE } from '../src/contract.ts'
 import { createGitFace, GitRefusal, postCommit, postPaths, readDiff, readStatus } from '../src/client/face.ts'
 import { createGitStore } from '../src/client/store.ts'

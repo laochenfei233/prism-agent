@@ -20,7 +20,7 @@ import { en, zh, type ImportLocaleKey } from './locales.ts'
 export type { ImportSectionProps } from './ImportSection.tsx'
 export type { ImportLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Cross-agent import page copy. */
     'settings.sessionImport': ImportLocaleKey

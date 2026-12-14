@@ -10,11 +10,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as SpeechToTextDefinition from '@deepseek-ai/dsh-experimental-speech-to-text'
 import * as DashScopeProvider from '@deepseek-ai/dsh-experimental-speech-to-text-dashscope'
 import * as MeetingMinutesTool from '@deepseek-ai/dsh-experimental-tool-meeting-minutes'
 import FileSystemLocal from '@deepseek-ai/dsh-fs-local'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 
@@ -63,8 +65,10 @@ async function boot(): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-meeting-bundle-'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
-    // The surrounding composition a profile supplies: the tool registry, its prompt
-    // provider, and a filesystem backend. The bundle's own patch adds only its rows.
+    // The surrounding composition a profile supplies: the projection registry
+    // the prompt provider waits for, the tool registry, and a filesystem
+    // backend. The bundle's own patch adds only its rows.
+    "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
     "- name: '@deepseek-ai/dsh-fs-local'",
@@ -81,9 +85,13 @@ async function boot(): Promise<Context> {
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
+  // The composed session-projection row registers its units' state on
+  // `sessionData`, so a provider must be live before the Loader mounts rows.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
+    ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
     ['@deepseek-ai/dsh-fs-local', FileSystemLocal],
@@ -123,7 +131,7 @@ describe('the meeting-minutes bundle patch', () => {
         model: 'fun-asr-realtime',
       },
     ])
-    const tool = ctx.tools.schemas().find(schema => schema.name === 'meeting_minutes')
+    const tool = ctx.tools.getAll().find(definition => definition.name === 'meeting_minutes')
     expect(tool).toBeDefined()
     expect(tool?.description).toContain('16 kHz mono 16-bit PCM WAV')
   }, 60_000)

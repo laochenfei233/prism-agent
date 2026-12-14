@@ -27,6 +27,7 @@
     { "path": "../../subagent/subagent" },
     { "path": "../../util/brand" },
     { "path": "../../util/crypto" },
+    { "path": "../../util/native-command" },
     { "path": "../../util/workspace-path" },
     { "path": "../../workspace/workspace" },
     { "path": "../../typert/protocol" }

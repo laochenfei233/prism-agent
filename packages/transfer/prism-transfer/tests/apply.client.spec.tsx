@@ -39,6 +39,7 @@ function fakeWorkspaces(): TransferFace['workspaces'] {
     unarchiveSession: vi.fn(),
     archiveWorkspace: vi.fn(),
     unarchiveWorkspace: vi.fn(),
+    archiveAllSessions: vi.fn(async (): Promise<readonly never[]> => []),
     pinSession: vi.fn(),
     unpinSession: vi.fn(),
     insertSessionBefore: vi.fn(),

@@ -1,555 +1,683 @@
-/** Client-side Workspace state model shared by Remote transport and UI projection. */
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
-import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
-import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
-import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
-import type {
-  WorkspaceArchiveSessionRequest,
-  WorkspaceArchiveValue,
-  WorkspaceArchiveWorkspaceRequest,
-  WorkspaceArchivedWorkspacesValue,
-  WorkspaceArchiveAllSessionsRequest,
-  WorkspaceArchiveAllSessionsValue,
-  WorkspaceBaseline,
-  WorkspaceCreateRequest,
-  WorkspaceCreateValue,
-  WorkspaceDeleteValue,
-  WorkspaceInsertSessionBeforeRequest,
-  WorkspaceOrderValue,
-  WorkspacePinSessionRequest,
-  WorkspacePinValue,
-  WorkspaceUnarchiveSessionRequest,
-  WorkspaceUnarchiveWorkspaceRequest,
-  WorkspaceUnpinSessionRequest,
-  WorkspaceValue,
-  WorkspaceId,
-  WorkspaceView,
-} from '../types.ts'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import Storage from '@deepseek-ai/dsh-storage'
+import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import WorkspaceRegistry, { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
+import WorkspaceController from '../src/index.ts'
+import { DEFAULT_WORKSPACE_DIRECTORY } from '../src/default-workspace.ts'
+import { WorkspaceFeed } from '../src/feed.ts'
+import type { WorkspaceFollowFrame } from '../src/types.ts'
+import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-/** Complete generated `ctx.remote.workspace` namespace. */
-export type WorkspaceRemote = TypertClientRemote['workspace']
-
-/** Monotone Workspace-list arrival lifecycle. */
-export type WorkspaceListPhase = 'pending' | 'ready'
-
-/** Immutable Client Workspace state. */
-export interface WorkspaceSnapshot {
-  readonly items: readonly WorkspaceView[]
-  /** Complete registry-global archive set in Host order. */
-  readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
-  /** Complete registry-global pin set, most recently pinned first. */
-  readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
-  /** Complete registry-global Workspace archive set in Host order. */
-  readonly archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']
-  readonly state: 'idle' | 'loading' | 'error'
-  readonly phase: WorkspaceListPhase
-  readonly error: RemoteFailure | null
-}
-
-/** State operations emitted by a decoded Workspace follow generation. */
-export interface WorkspaceFollowSink {
-  /** Replace all state from the generation baseline. */
-  replaceBaseline(value: WorkspaceBaseline): void
-  /** Merge one Workspace row. */
-  upsertView(workspace: WorkspaceView): void
-  /** Remove one Workspace row. */
-  removeView(workspaceId: WorkspaceId): void
-  /** Replace the Host-confirmed Workspace order. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void
-  /** Replace the complete archived Session set. */
-  replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
-  /** Replace the complete pinned Session set. */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
-  /** Replace the complete archived Workspace set. */
-  replaceArchivedWorkspaces(workspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void
-}
-
-/**
- * Owns the Client Workspace projection, mutation echoes, and stream/unary race resolution.
- */
-export class ClientWorkspaceModel implements WorkspaceFollowSink {
-  private items: readonly WorkspaceView[] = []
-  private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
-  private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
-  private archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'] = []
-  private state: WorkspaceSnapshot['state'] = 'loading'
-  private phase: WorkspaceListPhase = 'pending'
-  private error: RemoteFailure | null = null
-  /** Latest local reorder request; only its unary echo may install order. */
-  private orderRequestGeneration = 0
-  /** Increments on stream orders so a later remote commit outranks an older unary echo. */
-  private orderFrameGeneration = 0
-  /** Last complete order accepted from a baseline, increment, or current unary echo. */
-  private committedOrder: WorkspaceId[] = []
-  /** Latest archive-set request; a later request or a pushed set supersedes it. */
-  private archiveRequestSeq = 0
-  /** Latest pin-set request; a later request or a pushed set supersedes it. */
-  private pinRequestSeq = 0
-  /** Latest Workspace archive-set request; a later request or a pushed set supersedes it. */
-  private workspaceArchiveRequestSeq = 0
-  /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
-  private readonly removedIds = new Set<WorkspaceId>()
-  private readonly listeners = new Set<() => void>()
-  private snapshotCache: WorkspaceSnapshot
-  private snapshotDirty = false
-  private notificationPending = false
-  private notificationScheduled = false
-  private notificationGeneration = 0
-
-  /** @param remote - generated Workspace Remote namespace. */
-  constructor(private readonly remote: WorkspaceRemote) {
-    this.snapshotCache = this.buildSnapshot()
-  }
-
-  /**
-   * Create or resolve a Workspace and merge the unary result immediately.
-   * @param input - existing absolute path to adopt.
-   * @returns generated Remote result.
-   */
-  async create(input: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
-    const result = await this.remote.create(input)
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Initialize the default Workspace and merge its authoritative row.
-   * @param signal - caller lifetime.
-   * @returns generated Remote result.
-   */
-  async initializeDefault(signal?: AbortSignal): Promise<RemoteResult<WorkspaceValue | undefined>> {
-    const result = await this.remote.initializeDefault(signal)
-    if (result.ok && result.value !== undefined) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Rename a Workspace and merge the unary result immediately.
-   * @param workspaceId - target Workspace.
-   * @param title - new display title.
-   * @returns generated Remote result.
-   */
-  async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.rename({ workspaceId, title })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Delete a Workspace and remove it from the local projection immediately.
-   * @param workspaceId - target Workspace.
-   * @returns generated Remote result.
-   */
-  async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
-    const result = await this.remote.delete({ workspaceId })
-    if (result.ok) this.remove(workspaceId, true)
-    return result
-  }
-
-  /**
-   * Optimistically move a Workspace and reconcile the returned complete order.
-   * @param workspaceId - Workspace to move.
-   * @param beforeWorkspaceId - anchor Workspace; omitted appends.
-   * @returns generated Remote result.
-   */
-  async insertBefore(
-    workspaceId: WorkspaceId,
-    beforeWorkspaceId?: WorkspaceId,
-  ): Promise<RemoteResult<WorkspaceOrderValue>> {
-    const requestGeneration = ++this.orderRequestGeneration
-    const frameGeneration = this.orderFrameGeneration
-    const localOrder = this.items.map(workspace => workspace.workspaceId)
-    this.installOrder(insertIdBefore(localOrder, workspaceId, beforeWorkspaceId))
-    const result = await this.remote.insertBefore({
-      workspaceId,
-      ...beforeWorkspaceId === undefined ? {} : { beforeWorkspaceId },
-    })
-    if (requestGeneration === this.orderRequestGeneration
-      && frameGeneration === this.orderFrameGeneration) {
-      this.installOrder(result.ok ? result.value.workspaceIds : this.committedOrder, result.ok)
-    }
-    return result
-  }
-
-  /**
-   * Move a Session within its Workspace and merge the returned row.
-   * @param workspaceId - owning Workspace.
-   * @param sessionId - accounted Session to move.
-   * @param beforeSessionId - accounted anchor; omitted appends.
-   * @returns generated Remote result.
-   */
-  async insertSessionBefore(
-    workspaceId: WorkspaceInsertSessionBeforeRequest['workspaceId'],
-    sessionId: WorkspaceInsertSessionBeforeRequest['sessionId'],
-    beforeSessionId?: WorkspaceInsertSessionBeforeRequest['beforeSessionId'],
-  ): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.insertSessionBefore({
-      workspaceId,
-      sessionId,
-      ...beforeSessionId === undefined ? {} : { beforeSessionId },
-    })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Archive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to archive.
-   * @param options - Whether the Host stops the Session's running work instead of refusing.
-   * @returns generated Remote result.
-   */
-  async archiveSession(
-    sessionId: WorkspaceArchiveSessionRequest['sessionId'],
-    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity'> = {},
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveSession({
-      sessionId,
-      ...(options.stopActivity === true ? { stopActivity: true } : {}),
-    })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops an archived session's pin in the same durable write;
-      // mirror that locally so no frame shows the row both archived and pinned.
-      this.installPinned(this.pinnedSessionIds.filter(id => id !== sessionId))
-    }
-    return result
-  }
-
-  /**
-   * Unarchive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to unarchive.
-   * @returns generated Remote result.
-   */
-  async unarchiveSession(
-    sessionId: WorkspaceUnarchiveSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.unarchiveSession({ sessionId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Archive one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to archive.
-   * @returns generated Remote result.
-   */
-  async archiveWorkspace(
-    workspaceId: WorkspaceArchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.archiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
-    }
-    return result
-  }
-
-  /**
-   * Restore one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to unarchive.
-   * @returns generated Remote result.
-   */
-  async unarchiveWorkspace(
-    workspaceId: WorkspaceUnarchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.unarchiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
-    }
-    return result
-  }
-
-  /**
-   * Archive every unarchived Session of one Workspace and install the returned
-   * complete archive set. A reply superseded by a later archive request or a
-   * pushed set installs nothing.
-   * @param workspaceId - Workspace whose Sessions are archived.
-   * @returns generated Remote result.
-   */
-  async archiveAllSessions(
-    workspaceId: WorkspaceArchiveAllSessionsRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveAllSessions({ workspaceId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops the archived Sessions' pins in the same durable write.
-      const archived = new Set(result.value.newlyArchivedSessionIds)
-      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
-    }
-    return result
-  }
-
-  /**
-   * Pin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to pin.
-   * @returns generated Remote result.
-   */
-  async pinSession(
-    sessionId: WorkspacePinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.pinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Unpin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to unpin.
-   * @returns generated Remote result.
-   */
-  async unpinSession(
-    sessionId: WorkspaceUnpinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.unpinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Replace the projection from one complete stream-generation baseline.
-   * @param baseline - complete Workspace and archive projection.
-   */
-  replaceBaseline(baseline: WorkspaceBaseline): void {
-    this.orderFrameGeneration++
-    this.archiveRequestSeq++
-    this.pinRequestSeq++
-    this.workspaceArchiveRequestSeq++
-    this.installViews(baseline.items)
-    this.installArchived(baseline.archivedSessionIds)
-    this.installPinned(baseline.pinnedSessionIds)
-    this.installArchivedWorkspaces(baseline.archivedWorkspaceIds)
-    this.state = 'idle'
-    this.phase = 'ready'
-    this.error = null
-    this.invalidate()
-  }
-
-  /** Merge one decoded Workspace upsert from the current follow generation. */
-  upsertView(workspace: WorkspaceView): void {
-    this.upsert(workspace)
-  }
-
-  /** Apply one decoded Workspace removal from the current follow generation. */
-  removeView(workspaceId: WorkspaceId): void {
-    this.remove(workspaceId)
-  }
-
-  /** Replace Host-confirmed order from the current follow generation. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void {
-    this.orderFrameGeneration++
-    this.installOrder(workspaceIds, true)
-  }
-
-  /**
-   * Replace the archived Session set from the current follow generation.
-   * @param archivedSessionIds - complete Host-confirmed archive set.
-   */
-  replaceArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    this.archiveRequestSeq++
-    this.installArchived(archivedSessionIds)
-  }
-
-  /**
-   * Replace the pinned Session set from the current follow generation.
-   * @param pinnedSessionIds - complete Host-confirmed pin set, most recently pinned first.
-   */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    this.pinRequestSeq++
-    this.installPinned(pinnedSessionIds)
-  }
-
-  /**
-   * Replace the archived Workspace set from the current follow generation.
-   * @param archivedWorkspaceIds - complete Host-confirmed archive set.
-   */
-  replaceArchivedWorkspaces(archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void {
-    this.workspaceArchiveRequestSeq++
-    this.installArchivedWorkspaces(archivedWorkspaceIds)
-  }
-
-  /** Keep the last complete projection visible while a lost carrier reconnects. */
-  handleCarrierFailure(): void {
-    this.state = 'loading'
-    this.error = null
-    this.invalidate()
-  }
-
-  /**
-   * Publish a non-retryable stream or protocol failure.
-   * @param error - terminal stream failure.
-   */
-  handleStreamFailure(error: unknown): void {
-    if (!isRemoteFailure(error)) throw error
-    this.state = 'error'
-    this.error = error
-    this.invalidate()
-  }
-
-  /**
-   * Subscribe to Workspace state invalidation.
-   * @param listener - invalidation callback.
-   * @returns unsubscribe function.
-   */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-
-  /**
-   * Read the cached state, rebuilding it first when necessary.
-   * @returns the current stable Workspace list snapshot.
-   */
-  getSnapshot(): WorkspaceSnapshot {
-    this.refreshSnapshot()
-    return this.snapshotCache
-  }
-
-  private buildSnapshot(): WorkspaceSnapshot {
-    return {
-      items: this.items,
-      archivedSessionIds: this.archivedSessionIds,
-      pinnedSessionIds: this.pinnedSessionIds,
-      archivedWorkspaceIds: this.archivedWorkspaceIds,
-      state: this.state,
-      phase: this.phase,
-      error: this.error,
-    }
-  }
-
-  private installArchivedWorkspaces(
-    archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'],
-  ): void {
-    if (archivedWorkspaceIds.length === this.archivedWorkspaceIds.length
-      && archivedWorkspaceIds.every((id, index) => id === this.archivedWorkspaceIds[index])) return
-    this.archivedWorkspaceIds = [...archivedWorkspaceIds]
-    this.invalidate()
-  }
-
-  private installArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    if (archivedSessionIds.length === this.archivedSessionIds.length
-      && archivedSessionIds.every((id, index) => id === this.archivedSessionIds[index])) return
-    this.archivedSessionIds = [...archivedSessionIds]
-    this.invalidate()
-  }
-
-  private installPinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    if (pinnedSessionIds.length === this.pinnedSessionIds.length
-      && pinnedSessionIds.every((id, index) => id === this.pinnedSessionIds[index])) return
-    this.pinnedSessionIds = [...pinnedSessionIds]
-    this.invalidate()
-  }
-
-  private installOrder(workspaceIds: readonly WorkspaceId[], committed = false): void {
-    if (committed) this.committedOrder = [...workspaceIds]
-    const rank = new Map(workspaceIds.map((id, index) => [id, index]))
-    const items = [...this.items].sort((left, right) =>
-      (rank.get(left.workspaceId) ?? Number.MAX_SAFE_INTEGER)
-      - (rank.get(right.workspaceId) ?? Number.MAX_SAFE_INTEGER))
-    if (items.every((item, index) => item === this.items[index])) return
-    this.items = items
-    this.invalidate()
-  }
-
-  private upsert(view: WorkspaceView): void {
-    if (this.removedIds.has(view.workspaceId)) return
-    const index = this.items.findIndex(item => item.workspaceId === view.workspaceId)
-    const installed = this.items[index]
-    // Unary responses and stream increments race on separate requests. Keep
-    // the newest Host projection regardless of their arrival order.
-    if (installed !== undefined && Date.parse(view.updatedAt) < Date.parse(installed.updatedAt)) return
-    if (!this.committedOrder.includes(view.workspaceId)) {
-      this.committedOrder = [view.workspaceId, ...this.committedOrder]
-    }
-    this.items = index === -1
-      ? [view, ...this.items]
-      : this.items.map((item, position) => position === index ? view : item)
-    this.invalidate()
-  }
-
-  private remove(workspaceId: WorkspaceId, immediate = false): void {
-    this.removedIds.add(workspaceId)
-    this.committedOrder = this.committedOrder.filter(id => id !== workspaceId)
-    const items = this.items.filter(item => item.workspaceId !== workspaceId)
-    if (items.length === this.items.length) {
-      // A successful unary echo still publishes an earlier increment's
-      // pending removal before the user operation resolves.
-      if (immediate) this.invalidate(true)
-      return
-    }
-    this.items = items
-    this.invalidate(immediate)
-  }
-
-  private installViews(views: readonly WorkspaceView[]): void {
-    const installed = new Map<WorkspaceId, WorkspaceView>()
-    for (const view of views) {
-      if (!this.removedIds.has(view.workspaceId)) installed.set(view.workspaceId, view)
-    }
-    this.items = [...installed.values()]
-    this.committedOrder = views.map(view => view.workspaceId)
-  }
-
-  private invalidate(immediate = false): void {
-    this.snapshotDirty = true
-    this.notificationPending = true
-    if (immediate) {
-      this.notificationGeneration++
-      this.notificationScheduled = false
-      this.flush()
-      return
-    }
-    if (this.notificationScheduled) return
-    this.notificationScheduled = true
-    const generation = ++this.notificationGeneration
-    queueMicrotask(() => {
-      if (generation !== this.notificationGeneration) return
-      this.notificationScheduled = false
-      this.flush()
-    })
-  }
-
-  private flush(): void {
-    if (!this.notificationPending || this.listeners.size === 0) return
-    this.notificationPending = false
-    this.refreshSnapshot()
-    notifySubscribers(this.listeners, '[workspace-controller]')
-  }
-
-  private refreshSnapshot(): void {
-    if (!this.snapshotDirty) return
-    this.snapshotDirty = false
-    this.snapshotCache = this.buildSnapshot()
+// The controller relays whatever families the providers report; this suite merges its own.
+declare module '@deepseek-ai/dsh-workspace/types' {
+  interface SessionActivityKindMap {
+    probe: true
+    'probe-items': true
   }
 }
 
-function insertIdBefore(
-  ids: readonly WorkspaceId[],
-  id: WorkspaceId,
-  beforeId?: WorkspaceId,
-): WorkspaceId[] {
-  if (!ids.includes(id) || (beforeId !== undefined && !ids.includes(beforeId)) || beforeId === id) {
-    return [...ids]
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    'fixture/failure': {}
   }
-  const without = ids.filter(candidate => candidate !== id)
-  const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
-  return [...without.slice(0, at), id, ...without.slice(at)]
 }
+
+const roots: Context[] = []
+
+/** Workspace roots created per test, removed after their context settles. */
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map(ctx => ctx.fiber.dispose()))
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+interface Deferred<T> {
+  readonly promise: Promise<T>
+  resolve(value: T): void
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
+}
+
+async function harness(options: { systemDocuments?: boolean } = {}) {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
+  tempDirs.push(root)
+  const ctx = new Context()
+  roots.push(ctx)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(Storage)
+  ctx.storage.backend.register('memory', new MemoryStorageBackend())
+  const storageDomain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+  ctx.storage.mount('domain', storageDomain)
+  ctx.provide('storageDomain', storageDomain)
+  ctx.provide('sessionPersistence', { list: () => Promise.resolve([]) } as never)
+  await ctx.plugin(WorkspaceRegistry)
+  const dispose = (): void => {}
+  ctx.provide('typert', {
+    lookups: { configure: () => dispose },
+    contexts: { configureHost: () => dispose },
+    resources: { register: vi.fn(() => dispose) },
+  } as never)
+  new RemoteAccessService(ctx)
+  const controller = new WorkspaceController(ctx, options.systemDocuments === true ? {} : { documentsDirectory: root })
+  return { controller, ctx, root, storageDomain }
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface PrincipalMap {
+    /** Test-only non-owner caller shared by the access specs. */
+    'test-guest': { readonly kind: 'test-guest'; readonly guest: string }
+  }
+}
+
+/** Opens the Workspace follow stream; each Workspace and Session in it still needs its own role. */
+const FOLLOWER: RemoteAccessRole<'global'> = { name: 'test:workspace-follower', resource: 'global', actions: ['workspace/follow'] }
+/** Shows one Workspace in the follow stream. */
+const WORKSPACE_VIEWER: RemoteAccessRole<'workspace'> = { name: 'test:workspace-viewer', resource: 'workspace', actions: ['workspace/follow'] }
+/** Shows one Session id in the follow stream. */
+const SESSION_VIEWER: RemoteAccessRole<'session'> = { name: 'test:session-viewer', resource: 'session', actions: ['workspace/follow'] }
+
+/** The Context a Gateway dispatch of `workspace/follow` binds for `principal`. */
+function followerContext(ctx: Context, principal: Principal): Context {
+  const invocation: RemoteInvocation = {
+    request: { namespace: 'workspace', method: 'follow', args: {} },
+    service: 'workspaceController',
+    peer: { id: 'workspace-access-peer' as PeerId, ctx, principal, interactions: 'answer', signal: new AbortController().signal, dispose: async () => {} },
+    signal: new AbortController().signal,
+    uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
+  }
+  return ctx.extend({ invocation })
+}
+
+function stageDir(root: string, name: string): string {
+  const path = join(root, name)
+  mkdirSync(path, { recursive: true })
+  return path
+}
+
+async function nextFrame(
+  iterator: AsyncIterator<WorkspaceFollowFrame>,
+): Promise<WorkspaceFollowFrame> {
+  const next = await iterator.next()
+  if (next.done === true) throw new Error('Workspace stream ended before the expected frame')
+  return next.value
+}
+
+describe('WorkspaceController commands', () => {
+  it('serializes concurrent path adoption and preserves an existing title', async () => {
+    const { controller, root } = await harness()
+    const path = stageDir(root, 'alpha')
+    const results = await Promise.all([
+      controller.create({ path }),
+      controller.create({ path }),
+    ])
+    const created = results.find(result => result.created)
+    const resolved = results.find(result => !result.created)
+    expect(created).toMatchObject({ workspace: { path, title: 'alpha' } })
+    expect(resolved?.workspace.workspaceId).toBe(created?.workspace.workspaceId)
+
+    const workspaceId = created?.workspace.workspaceId
+    if (workspaceId === undefined) throw new Error('fixture did not create a Workspace')
+    await controller.rename({ workspaceId, title: 'renamed' })
+    await expect(controller.create({ path })).resolves.toMatchObject({
+      created: false,
+      workspace: { workspaceId, title: 'renamed' },
+    })
+  })
+
+  it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
+    const { controller, root } = await harness()
+    const first = await controller.create({ path: stageDir(root, 'first') })
+    const second = await controller.create({ path: stageDir(root, 'second') })
+
+    await expect(controller.create({ path: join(root, 'missing') })).rejects.toMatchObject({
+      code: 'workspace/invalid-path',
+      details: { path: join(root, 'missing') },
+    })
+    expect(existsSync(join(root, 'missing'))).toBe(false)
+    await expect(controller.rename({ workspaceId: first.workspace.workspaceId, title: '  ' }))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    await controller.rename({ workspaceId: first.workspace.workspaceId, title: 'occupied' })
+    await expect(controller.rename({ workspaceId: second.workspace.workspaceId, title: ' occupied ' }))
+      .rejects.toMatchObject({ code: 'workspace/name-conflict' })
+    await expect(controller.delete({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+  })
+
+  it('preserves Remote failures and propagates unexpected registry failures', async () => {
+    const { controller, ctx, root } = await harness()
+    const remoteFailure = new RemoteError('fixture/failure', 'already mapped', {})
+    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
+      .mockRejectedValueOnce(remoteFailure)
+      .mockRejectedValueOnce('plain failure')
+    await expect(controller.create({ path: stageDir(root, 'remote-failure') }))
+      .rejects.toBe(remoteFailure)
+    const plainFailure = controller.create({ path: stageDir(root, 'plain-failure') })
+    await expect(plainFailure).rejects.toMatchObject({ code: 'workspace/invalid-path' })
+    await expect(plainFailure).rejects.toThrow('plain failure')
+    resolveByPath.mockRestore()
+
+    const created = await controller.create({ path: stageDir(root, 'created') })
+    const workspace = ctx.workspaceRegistry.get(created.workspace.workspaceId)
+    if (workspace === undefined) throw new Error('fixture Workspace disappeared')
+
+    const orderFailure = new Error('order storage failed')
+    vi.spyOn(ctx.workspaceRegistry, 'insertBefore').mockRejectedValueOnce(orderFailure)
+    await expect(controller.insertBefore({ workspaceId: created.workspace.workspaceId }))
+      .rejects.toBe(orderFailure)
+
+    const moveFailure = new Error('membership storage failed')
+    vi.spyOn(workspace, 'insertSessionBefore').mockRejectedValueOnce(moveFailure)
+    await expect(controller.insertSessionBefore({
+      workspaceId: created.workspace.workspaceId,
+      sessionId: brandString<SessionId>('session'),
+    })).rejects.toBe(moveFailure)
+
+    const archiveFailure = new Error('archive storage failed')
+    vi.spyOn(ctx.workspaceRegistry, 'archiveSession').mockRejectedValueOnce(archiveFailure)
+    await expect(controller.archiveSession({ sessionId: brandString<SessionId>('session') }))
+      .rejects.toBe(archiveFailure)
+
+    const unarchiveFailure = new Error('unarchive storage failed')
+    vi.spyOn(ctx.workspaceRegistry, 'unarchiveSession').mockRejectedValueOnce(unarchiveFailure)
+    await expect(controller.unarchiveSession({ sessionId: brandString<SessionId>('session') }))
+      .rejects.toBe(unarchiveFailure)
+
+    const pinFailure = new Error('pin storage failed')
+    vi.spyOn(ctx.workspaceRegistry, 'pinSession').mockRejectedValueOnce(pinFailure)
+    await expect(controller.pinSession({ sessionId: brandString<SessionId>('session') }))
+      .rejects.toBe(pinFailure)
+
+    const unpinFailure = new Error('unpin storage failed')
+    vi.spyOn(ctx.workspaceRegistry, 'unpinSession').mockRejectedValueOnce(unpinFailure)
+    await expect(controller.unpinSession({ sessionId: brandString<SessionId>('session') }))
+      .rejects.toBe(unpinFailure)
+  })
+
+  it('resolves queued Workspace identities when their operation starts', async () => {
+    const { controller, ctx, root } = await harness()
+    const target = await controller.create({ path: stageDir(root, 'target') })
+    const blockerPath = stageDir(root, 'blocker')
+    const gate = deferred<undefined>()
+    const originalResolveByPath = ctx.workspaceRegistry.resolveByPath.bind(ctx.workspaceRegistry)
+    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
+    resolveByPath.mockImplementationOnce(async (path) => {
+      await gate.promise
+      return originalResolveByPath(path)
+    })
+
+    const blocker = controller.create({ path: blockerPath })
+    const deletion = controller.delete({ workspaceId: target.workspace.workspaceId })
+    const staleRename = controller.rename({
+      workspaceId: target.workspace.workspaceId,
+      title: 'must-not-land',
+    })
+    gate.resolve(undefined)
+    await blocker
+    await expect(deletion).resolves.toEqual({ deleted: true })
+    await expect(staleRename).rejects.toMatchObject({ code: 'workspace/not-found' })
+  })
+
+  it('reorders Workspaces and Sessions and archives only known Sessions', async () => {
+    const { controller, ctx, root } = await harness()
+    const first = await controller.create({ path: stageDir(root, 'first') })
+    const second = await controller.create({ path: stageDir(root, 'second') })
+    await expect(controller.insertBefore({
+      workspaceId: first.workspace.workspaceId,
+      beforeWorkspaceId: second.workspace.workspaceId,
+    })).resolves.toEqual({
+      workspaceIds: [first.workspace.workspaceId, second.workspace.workspaceId],
+    })
+    await expect(controller.insertBefore({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('session-one'),
+      meta: { cwd: first.workspace.path },
+    })
+    const workspace = ctx.workspaceRegistry.get(first.workspace.workspaceId)
+    if (workspace === undefined) throw new Error('fixture Workspace disappeared')
+    await workspace.attachSession(session.id)
+    await expect(controller.insertSessionBefore({
+      workspaceId: first.workspace.workspaceId,
+      sessionId: session.id,
+    })).resolves.toMatchObject({ workspace: { sessionIds: [session.id] } })
+    await expect(controller.insertSessionBefore({
+      workspaceId: first.workspace.workspaceId,
+      sessionId: brandString<SessionId>('missing-session'),
+    })).rejects.toMatchObject({ code: 'workspace/move-invalid' })
+    await expect(controller.insertSessionBefore({
+      workspaceId: first.workspace.workspaceId,
+      sessionId: session.id,
+      beforeSessionId: brandString<SessionId>('missing-anchor'),
+    })).rejects.toMatchObject({
+      code: 'workspace/move-invalid',
+      details: { beforeSessionId: 'missing-anchor' },
+    })
+    await expect(controller.insertSessionBefore({
+      workspaceId: 'missing' as WorkspaceId,
+      sessionId: session.id,
+    })).rejects.toMatchObject({ code: 'workspace/not-found' })
+
+    // A session reported active by the registry's activity waterfall is a
+    // stable business failure carrying what still runs, and nothing is written.
+    const activity = [{ kind: 'probe' as const }, { kind: 'probe-items' as const, items: [{ id: 'item-1', label: 'build' }] }]
+    const stopReporting = ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
+      sessionId === session.id ? [...activity, ...(await next())] : next())
+    await expect(controller.archiveSession({ sessionId: session.id })).rejects.toMatchObject({
+      code: 'workspace/session-active',
+      details: { sessionId: session.id, activity },
+    })
+    expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
+    // Asking to stop the work archives the still-active Session and reaches
+    // the stop providers first.
+    const stops: string[] = []
+    const stopListening = ctx.on('workspace/session-stop', ({ sessionId }) => { stops.push(String(sessionId)) })
+    await expect(controller.archiveSession({ sessionId: session.id, stopActivity: true }))
+      .resolves.toEqual({ archivedSessionIds: [session.id] })
+    expect(stops).toEqual([String(session.id)])
+    stopListening()
+    await expect(controller.unarchiveSession({ sessionId: session.id }))
+      .resolves.toEqual({ archivedSessionIds: [] })
+    stopReporting()
+
+    await expect(controller.archiveSession({ sessionId: session.id }))
+      .resolves.toEqual({ archivedSessionIds: [session.id] })
+    await expect(controller.archiveSession({ sessionId: brandString<SessionId>('unknown') }))
+      .rejects.toMatchObject({ code: 'session/not-found' })
+    await expect(controller.unarchiveSession({ sessionId: session.id }))
+      .resolves.toEqual({ archivedSessionIds: [] })
+    // Unarchive is idempotent: an id that is not archived is not an error.
+    await expect(controller.unarchiveSession({ sessionId: session.id }))
+      .resolves.toEqual({ archivedSessionIds: [] })
+  })
+
+  it('archives and restores a Workspace without touching its record, and refuses unknown ones', async () => {
+    const { controller, ctx, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'workspace-archive') })
+    const id = created.workspace.workspaceId
+
+    await expect(controller.archiveWorkspace({ workspaceId: id }))
+      .resolves.toEqual({ archivedWorkspaceIds: [id] })
+    // The record survives hidden; a repeat archive writes nothing new.
+    expect(ctx.workspaceRegistry.get(id)).toBeDefined()
+    await expect(controller.archiveWorkspace({ workspaceId: id }))
+      .resolves.toEqual({ archivedWorkspaceIds: [id] })
+    await expect(controller.archiveWorkspace({ workspaceId: WorkspaceId('no-such-workspace') }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+    await expect(controller.unarchiveWorkspace({ workspaceId: id }))
+      .resolves.toEqual({ archivedWorkspaceIds: [] })
+    // Restoring an id that is not archived — or does not exist — is a no-op.
+    await expect(controller.unarchiveWorkspace({ workspaceId: WorkspaceId('no-such-workspace') }))
+      .resolves.toEqual({ archivedWorkspaceIds: [] })
+  })
+
+  it('archives every unarchived Session of one Workspace and refuses while any of them runs', async () => {
+    const { controller, ctx, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'archive-all') })
+    const workspace = ctx.workspaceRegistry.get(created.workspace.workspaceId)!
+    for (const id of ['busy', 'idle']) {
+      await createLiveSession(ctx, { id: brandString<SessionId>(id), meta: { cwd: created.workspace.path } })
+      await workspace.attachSession(brandString<SessionId>(id))
+    }
+    const stopReporting = ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
+      sessionId === 'busy' ? [{ kind: 'probe' as const }, ...(await next())] : next())
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toMatchObject({
+      code: 'workspace/sessions-active',
+      details: { workspaceId: created.workspace.workspaceId, sessions: [{ sessionId: 'busy', activity: [{ kind: 'probe' }] }] },
+    })
+    expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
+    stopReporting()
+
+    const archived = await controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })
+    expect(new Set(archived.newlyArchivedSessionIds)).toEqual(new Set(['busy', 'idle']))
+    expect(archived.archivedSessionIds).toEqual(archived.newlyArchivedSessionIds)
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId }))
+      .resolves.toEqual({ archivedSessionIds: archived.archivedSessionIds, newlyArchivedSessionIds: [] })
+    await expect(controller.archiveAllSessions({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+    const failure = new Error('registry down')
+    vi.spyOn(ctx.workspaceRegistry, 'archiveAllSessions').mockRejectedValueOnce(failure)
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
+  })
+
+  it('pins only known unarchived Sessions and unpins idempotently', async () => {
+    const { controller, ctx, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'pins') })
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('pin-me'),
+      meta: { cwd: created.workspace.path },
+    })
+
+    await expect(controller.pinSession({ sessionId: session.id }))
+      .resolves.toEqual({ pinnedSessionIds: [session.id] })
+    await expect(controller.pinSession({ sessionId: brandString<SessionId>('unknown') }))
+      .rejects.toMatchObject({ code: 'session/not-found' })
+
+    // Pinning an archived Session is a caller error, not a missing session.
+    const archived = await createLiveSession(ctx, {
+      id: brandString<SessionId>('stored'),
+      meta: { cwd: created.workspace.path },
+    })
+    await controller.archiveSession({ sessionId: archived.id })
+    await expect(controller.pinSession({ sessionId: archived.id }))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+
+    await expect(controller.unpinSession({ sessionId: session.id }))
+      .resolves.toEqual({ pinnedSessionIds: [] })
+    // Unpin is idempotent: an id that is not pinned is not an error.
+    await expect(controller.unpinSession({ sessionId: session.id }))
+      .resolves.toEqual({ pinnedSessionIds: [] })
+  })
+})
+
+describe('WorkspaceController follow', () => {
+  it('seeds a new feed from existing rows and rejects an inconsistent registry commit', async () => {
+    const { ctx, root } = await harness()
+    const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
+    const feed = new WorkspaceFeed(ctx)
+    expect(feed.baseline()).toMatchObject({
+      items: [{ workspaceId: existing.id }],
+    })
+
+    expect(() => {
+      ctx.emit('domain/changed', {
+        domain: 'workspace',
+        table: '',
+        key: '',
+        operation: 'put',
+        value: {
+          initialized: true,
+          workspaceIds: ['missing'],
+          archivedSessionIds: [],
+          pinnedSessionIds: [],
+        },
+      })
+    }).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('references missing Workspace "missing"') })]),
+    }))
+  })
+
+  it('starts a fresh feed with existing pins and follows their removal', async () => {
+    const { controller, ctx, root } = await harness()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('already-pinned'), meta: { cwd: root } })
+    await controller.pinSession({ sessionId: session.id })
+    const feed = new WorkspaceFeed(ctx)
+    const abort = new AbortController()
+    const iterator = feed.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await expect(nextFrame(iterator)).resolves.toMatchObject({
+        type: 'baseline', value: { pinnedSessionIds: [session.id] },
+      })
+      await controller.unpinSession({ sessionId: session.id })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'pinned', pinnedSessionIds: [] })
+    } finally {
+      abort.abort()
+      await iterator.return?.()
+    }
+  })
+
+  it('starts with a complete baseline and emits committed increments in domain order', async () => {
+    const { controller, ctx, root } = await harness()
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'baseline',
+      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaceIds: [] },
+    })
+
+    const first = await controller.create({ path: stageDir(root, 'first') })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: first.workspace.workspaceId },
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'order', workspaceIds: [first.workspace.workspaceId],
+    })
+    await controller.rename({ workspaceId: first.workspace.workspaceId, title: 'renamed' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { title: 'renamed' },
+    })
+
+    const second = await controller.create({ path: stageDir(root, 'second') })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: second.workspace.workspaceId },
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'order', workspaceIds: [second.workspace.workspaceId, first.workspace.workspaceId],
+    })
+    await controller.insertBefore({
+      workspaceId: first.workspace.workspaceId,
+      beforeWorkspaceId: second.workspace.workspaceId,
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'order',
+      workspaceIds: [first.workspace.workspaceId, second.workspace.workspaceId],
+    })
+
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('archived'),
+      meta: { cwd: first.workspace.path },
+    })
+    await controller.archiveSession({ sessionId: session.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'archived', archivedSessionIds: [session.id],
+    })
+    // Unarchive rides the same complete-set increment: no new frame type.
+    await controller.unarchiveSession({ sessionId: session.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'archived', archivedSessionIds: [],
+    })
+    await controller.pinSession({ sessionId: session.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'pinned', pinnedSessionIds: [session.id],
+    })
+    // Unpin rides the same complete-set increment: no new frame type.
+    await controller.unpinSession({ sessionId: session.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'pinned', pinnedSessionIds: [],
+    })
+    await controller.archiveWorkspace({ workspaceId: second.workspace.workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'archived-workspaces', archivedWorkspaceIds: [second.workspace.workspaceId],
+    })
+    // Restore rides the same complete-set increment: no new frame type.
+    await controller.unarchiveWorkspace({ workspaceId: second.workspace.workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'archived-workspaces', archivedWorkspaceIds: [],
+    })
+    await controller.delete({ workspaceId: second.workspace.workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'order', workspaceIds: [first.workspace.workspaceId],
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'remove', workspaceId: second.workspace.workspaceId,
+    })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('follows only the Workspaces and Sessions a non-owner may follow', async () => {
+    const { controller, ctx, root } = await harness()
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion inspects the spy and never calls it.
+    expect(ctx.typert.resources.register).toHaveBeenCalledWith('workspace', { field: 'workspaceId' })
+    const shown = await controller.create({ path: stageDir(root, 'shown') })
+    const hiddenWorkspace = await controller.create({ path: stageDir(root, 'hidden') })
+    const shownId = shown.workspace.workspaceId
+    const hiddenId = hiddenWorkspace.workspace.workspaceId
+    const shared = await createLiveSession(ctx, { id: brandString<SessionId>('shared'), meta: { cwd: shown.workspace.path } })
+    const secret = await createLiveSession(ctx, { id: brandString<SessionId>('secret'), meta: { cwd: shown.workspace.path } })
+    const workspace = ctx.workspaceRegistry.get(shownId)
+    if (workspace === undefined) throw new Error('fixture Workspace disappeared')
+    await workspace.attachSession(shared.id)
+    await workspace.attachSession(secret.id)
+    await controller.pinSession({ sessionId: shared.id })
+    await controller.pinSession({ sessionId: secret.id })
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        { role: WORKSPACE_VIEWER, resource: { kind: 'workspace', id: shownId } },
+        { role: SESSION_VIEWER, resource: { kind: 'session', id: shared.id } },
+      ],
+    })
+    const guest: Principal = { kind: 'test-guest', guest: 'workspace-controller' }
+    const abort = new AbortController()
+    const iterator = followerContext(ctx, guest).workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'baseline',
+      value: {
+        items: [expect.objectContaining({ workspaceId: shownId, sessionIds: [shared.id] })],
+        archivedSessionIds: [],
+        pinnedSessionIds: [shared.id],
+        archivedWorkspaceIds: [],
+      },
+    })
+
+    await controller.rename({ workspaceId: hiddenId, title: 'still hidden' })
+    await controller.rename({ workspaceId: shownId, title: 'renamed' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: shownId, title: 'renamed', sessionIds: [shared.id] },
+    })
+    await controller.unpinSession({ sessionId: secret.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'pinned', pinnedSessionIds: [shared.id] })
+    await controller.unpinSession({ sessionId: shared.id })
+    await controller.archiveSession({ sessionId: secret.id })
+    await controller.archiveSession({ sessionId: shared.id })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'pinned', pinnedSessionIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [shared.id] })
+    await controller.delete({ workspaceId: hiddenId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [shownId] })
+    await controller.delete({ workspaceId: shownId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'remove', workspaceId: shownId })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('sends a non-owner a replace increment when a delivered Workspace loses visibility, so it can reappear', async () => {
+    const { controller, ctx, root } = await harness()
+    const first = (await controller.create({ path: stageDir(root, 'first') })).workspace.workspaceId
+    const second = (await controller.create({ path: stageDir(root, 'second') })).workspace.workspaceId
+    // One Remote call reads its bindings once, so visibility changes during the stream come from the condition.
+    const allowedWorkspaces = new Set<string>([first, second])
+    const stillShared: RemoteAccessCondition<'workspace'> = ({ resource }) =>
+      allowedWorkspaces.has(resource.id) ? { kind: 'allow' } : { kind: 'deny', reason: 'test:unshared' }
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        ...[first, second].map(id => ({ role: WORKSPACE_VIEWER, resource: { kind: 'workspace', id } as const, condition: stillShared })),
+      ],
+    })
+    const abort = new AbortController()
+    const iterator = followerContext(ctx, { kind: 'test-guest', guest: 'withdrawn' }).workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    const ids = (frame: WorkspaceFollowFrame): string[] =>
+      frame.type === 'baseline' || frame.type === 'replace' ? frame.value.items.map(item => item.workspaceId).sort() : []
+    const opening = await nextFrame(iterator)
+    expect(opening.type).toBe('baseline')
+    expect(ids(opening)).toEqual([first, second].sort())
+
+    // Revoked: the next change replaces the state instead of sending a `remove` the Client would never undo.
+    allowedWorkspaces.delete(first)
+    await controller.rename({ workspaceId: first, title: 'revoked' })
+    const withoutFirst = await nextFrame(iterator)
+    expect(withoutFirst.type).toBe('replace')
+    expect(ids(withoutFirst)).toEqual([second])
+    allowedWorkspaces.delete(second)
+    const third = (await controller.create({ path: stageDir(root, 'third') })).workspace.workspaceId
+    const empty = await nextFrame(iterator)
+    expect(empty.type).toBe('replace')
+    expect(ids(empty)).toEqual([])
+    // A deletion reaches only a Client that received the Workspace.
+    await controller.delete({ workspaceId: third })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
+
+    // Restored: the Workspace reappears through an ordinary upsert.
+    allowedWorkspaces.add(first)
+    await controller.rename({ workspaceId: first, title: 'restored' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId: first, title: 'restored' } })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('ignores unrelated domain writes and closes active followers on disposal', async () => {
+    const { controller, ctx, root } = await harness()
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await nextFrame(iterator)
+    ctx.emit('domain/changed', {
+      domain: 'other', table: 'records', key: 'x', operation: 'put', value: {},
+    })
+    ctx.emit('domain/changed', {
+      domain: 'workspace', table: '', key: '', operation: 'deleted',
+    })
+    ctx.emit('domain/changed', {
+      domain: 'workspace', table: 'other', key: 'x', operation: 'put', value: {},
+    })
+    ctx.emit('domain/changed', {
+      domain: 'workspace', table: 'workspaces', key: 'unknown', operation: 'deleted',
+    })
+    const pending = iterator.next()
+    const created = await controller.create({ path: stageDir(root, 'visible') })
+    await expect(pending).resolves.toMatchObject({ value: { type: 'upsert' } })
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { type: 'order', workspaceIds: [created.workspace.workspaceId] },
+    })
+
+    const closing = iterator.next()
+    await ctx.fiber.dispose()
+    roots.splice(roots.indexOf(ctx), 1)
+    await expect(closing).resolves.toEqual({ done: true, value: undefined })
+  })
+})
+
+describe('first-use Remote', () => {
+  it('reuses an initialized Workspace without looking up system Documents', async () => {
+    const { controller, ctx, root } = await harness({ systemDocuments: true })
+    const workspace = await ctx.workspaceRegistry.initializeDefault(async () => root)
+    const signal = AbortSignal.abort()
+    await expect(controller.initializeDefault(signal))
+      .resolves.toMatchObject({ workspace: { workspaceId: workspace!.id, path: root, title: basename(root) } })
+  })
+
+  it('returns a durable Workspace named after its fixed directory without allocating a Session', async () => {
+    const { controller, ctx, root } = await harness()
+    const signal = new AbortController().signal
+    const result = await controller.initializeDefault(signal)
+    expect(result!.workspace.path).toBe(join(root, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY))
+    expect(result!.workspace.title).toBe(DEFAULT_WORKSPACE_DIRECTORY)
+    expect(existsSync(result!.workspace.path)).toBe(true)
+    expect(ctx.sessions.list()).toEqual([])
+    expect(await controller.initializeDefault(signal)).toEqual(result)
+  })
+
+  it('skips ineligible first use and propagates preparation failures', async () => {
+    const { controller, ctx, root } = await harness()
+    await ctx.workspaceRegistry.create(root)
+    await expect(controller.initializeDefault(new AbortController().signal))
+      .resolves.toBeUndefined()
+    vi.spyOn(ctx.workspaceRegistry, 'initializeDefault').mockRejectedValueOnce(new Error('permission denied'))
+    await expect(controller.initializeDefault(new AbortController().signal))
+      .rejects.toThrow('permission denied')
+  })
+})

@@ -5,7 +5,8 @@
  * @module @prism/prism-transfer/client/ProjectExportMenuItem
  */
 
-import { IconDownloadOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback } from 'react'
+import { IconDownloadOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TRANSFER_EXPORT_PATH } from '../routes.ts'
 import type { ProjectExportMenuProps } from './slots.ts'
 
@@ -16,7 +17,7 @@ import type { ProjectExportMenuProps } from './slots.ts'
  */
 export function ProjectExportMenuItem({ workspaceId, useMenuOpenState, t }: ProjectExportMenuProps) {
   const [, setMenuOpen] = useMenuOpenState()
-  const exportProject = (): void => {
+  const exportProject = useCallback((): void => {
     setMenuOpen(false)
     const query = new URLSearchParams({ projects: workspaceId, settings: '0', secrets: '0' })
     // The streaming route hands the zip to the browser's download manager.
@@ -24,7 +25,7 @@ export function ProjectExportMenuItem({ workspaceId, useMenuOpenState, t }: Proj
     anchor.href = `${TRANSFER_EXPORT_PATH}?${String(query)}`
     anchor.download = ''
     anchor.click()
-  }
+  }, [setMenuOpen, workspaceId])
   return (
     <MenuItemButton separatorBefore icon={<IconDownloadOutlineRegular size={14} />} onSelect={exportProject}>
       {t('menuExportProject')}

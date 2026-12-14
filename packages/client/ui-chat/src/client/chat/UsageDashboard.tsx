@@ -6,7 +6,7 @@
  */
 
 import { useState, type ReactElement } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelUnitPrice, UnitPriceOverrides } from '../contract/usage.ts'
 import type { UsageCost } from './usage-pricing.ts'
 import { BUILTIN_UNIT_PRICES, formatUsd, resolveUnitPrice, tierMultiplier } from './usage-pricing.ts'

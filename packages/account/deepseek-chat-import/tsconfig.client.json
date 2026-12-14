@@ -27,6 +27,7 @@
     { "path": "../../client/ui-workspace/tsconfig.client.json" },
     { "path": "../../client/ui-slots" },
     { "path": "../deepseek-account" },
+    { "path": "../../session-query/session-import/tsconfig.client.json" },
     { "path": "../../typert/protocol" }
   ]
 }

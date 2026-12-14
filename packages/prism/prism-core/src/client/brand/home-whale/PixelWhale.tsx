@@ -10,7 +10,7 @@ import css from './PixelWhale.module.css'
 const CONTROLS = 'button, a, input, textarea, select, label, [contenteditable], [role="button"], [role="dialog"], [role="menu"], [role="listbox"], [data-composer-card]'
 
 /** Frame owner state and the wrapped content. */
-export type PixelWhaleProps = HeroFrameOwnerProps & { children: ReactNode }
+export type PixelWhaleProps = HeroFrameOwnerProps & { children?: ReactNode }
 
 /**
  * Classify a click that bubbled to the frame. React bubbles portaled overlays through their React parent, so a

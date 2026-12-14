@@ -4,7 +4,7 @@
  * @module prism-team/client/locales
  */
 
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Dictionary namespace this plugin registers. */
 export const NS = 'prism-team'
@@ -40,7 +40,7 @@ export const zh = {
 /** Every key the component asks for. */
 export type TeamKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The team header entry and panel copy. */
     'prism-team': TeamKey

@@ -1,555 +1,476 @@
-/** Client-side Workspace state model shared by Remote transport and UI projection. */
-
-import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
-import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
-import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
-import type {
-  WorkspaceArchiveSessionRequest,
-  WorkspaceArchiveValue,
-  WorkspaceArchiveWorkspaceRequest,
-  WorkspaceArchivedWorkspacesValue,
-  WorkspaceArchiveAllSessionsRequest,
-  WorkspaceArchiveAllSessionsValue,
-  WorkspaceBaseline,
-  WorkspaceCreateRequest,
-  WorkspaceCreateValue,
-  WorkspaceDeleteValue,
-  WorkspaceInsertSessionBeforeRequest,
-  WorkspaceOrderValue,
-  WorkspacePinSessionRequest,
-  WorkspacePinValue,
-  WorkspaceUnarchiveSessionRequest,
-  WorkspaceUnarchiveWorkspaceRequest,
-  WorkspaceUnpinSessionRequest,
-  WorkspaceValue,
-  WorkspaceId,
-  WorkspaceView,
-} from '../types.ts'
-
-/** Complete generated `ctx.remote.workspace` namespace. */
-export type WorkspaceRemote = TypertClientRemote['workspace']
-
-/** Monotone Workspace-list arrival lifecycle. */
-export type WorkspaceListPhase = 'pending' | 'ready'
-
-/** Immutable Client Workspace state. */
-export interface WorkspaceSnapshot {
-  readonly items: readonly WorkspaceView[]
-  /** Complete registry-global archive set in Host order. */
-  readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
-  /** Complete registry-global pin set, most recently pinned first. */
-  readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
-  /** Complete registry-global Workspace archive set in Host order. */
-  readonly archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']
-  readonly state: 'idle' | 'loading' | 'error'
-  readonly phase: WorkspaceListPhase
-  readonly error: RemoteFailure | null
-}
-
-/** State operations emitted by a decoded Workspace follow generation. */
-export interface WorkspaceFollowSink {
-  /** Replace all state from the generation baseline. */
-  replaceBaseline(value: WorkspaceBaseline): void
-  /** Merge one Workspace row. */
-  upsertView(workspace: WorkspaceView): void
-  /** Remove one Workspace row. */
-  removeView(workspaceId: WorkspaceId): void
-  /** Replace the Host-confirmed Workspace order. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void
-  /** Replace the complete archived Session set. */
-  replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
-  /** Replace the complete pinned Session set. */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
-  /** Replace the complete archived Workspace set. */
-  replaceArchivedWorkspaces(workspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void
-}
-
 /**
- * Owns the Client Workspace projection, mutation echoes, and stream/unary race resolution.
+ * Workspace Controller client plugin, state stream, and command facade driven
+ * through the assembled Gateway client: every `workspace/*` call crosses the
+ * roster's own Connection and is answered by endpoint name.
  */
-export class ClientWorkspaceModel implements WorkspaceFollowSink {
-  private items: readonly WorkspaceView[] = []
-  private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
-  private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
-  private archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'] = []
-  private state: WorkspaceSnapshot['state'] = 'loading'
-  private phase: WorkspaceListPhase = 'pending'
-  private error: RemoteFailure | null = null
-  /** Latest local reorder request; only its unary echo may install order. */
-  private orderRequestGeneration = 0
-  /** Increments on stream orders so a later remote commit outranks an older unary echo. */
-  private orderFrameGeneration = 0
-  /** Last complete order accepted from a baseline, increment, or current unary echo. */
-  private committedOrder: WorkspaceId[] = []
-  /** Latest archive-set request; a later request or a pushed set supersedes it. */
-  private archiveRequestSeq = 0
-  /** Latest pin-set request; a later request or a pushed set supersedes it. */
-  private pinRequestSeq = 0
-  /** Latest Workspace archive-set request; a later request or a pushed set supersedes it. */
-  private workspaceArchiveRequestSeq = 0
-  /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
-  private readonly removedIds = new Set<WorkspaceId>()
-  private readonly listeners = new Set<() => void>()
-  private snapshotCache: WorkspaceSnapshot
-  private snapshotDirty = false
-  private notificationPending = false
-  private notificationScheduled = false
-  private notificationGeneration = 0
 
-  /** @param remote - generated Workspace Remote namespace. */
-  constructor(private readonly remote: WorkspaceRemote) {
-    this.snapshotCache = this.buildSnapshot()
-  }
+import { describe, expect, onTestFinished, vi } from 'vitest'
+import { RemoteStreamCarrierError, type ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { frames, openStream, type RemoteMock, type StreamScript } from '@deepseek-ai/dsh-remote-mock'
+import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import {
+  ClientWorkspaceModel,
+  createWorkspaceStateStream,
+  WorkspaceArchiveError,
+  WorkspaceController,
+  WorkspaceCreateError,
+  type WorkspaceFollowSink,
+} from '../src/client/index.ts'
+import type { WorkspaceFollowFrame, WorkspaceId } from '../src/types.ts'
+import { FOLLOW, baseline, err, followGenerations, workspace, workspaceWorld } from './remote/workspace.client.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
-  /**
-   * Create or resolve a Workspace and merge the unary result immediately.
-   * @param input - existing absolute path to adopt.
-   * @returns generated Remote result.
-   */
-  async create(input: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
-    const result = await this.remote.create(input)
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
+const SELF = '@deepseek-ai/dsh-api-workspace-controller'
+/** The plugin as the web bundle composes it: itself plus the Gateway client, the Connection, and the Typert registry. */
+const PLUGIN_ROSTER = webApp.closure([SELF])
+/** A stream or model built by hand talks through the Gateway client alone. */
+const API_ROSTER = webApp.closure(['@deepseek-ai/dsh-api-gateway'])
+const pluginTest = createClientTest({ roster: PLUGIN_ROSTER })
+const it = createClientTest({ roster: API_ROSTER })
+/** The first client boot pays the cold module transform of the plugin cone. */
+const COLD_BOOT_TIMEOUT_MS = 60_000
 
-  /**
-   * Initialize the default Workspace and merge its authoritative row.
-   * @param signal - caller lifetime.
-   * @returns generated Remote result.
-   */
-  async initializeDefault(signal?: AbortSignal): Promise<RemoteResult<WorkspaceValue | undefined>> {
-    const result = await this.remote.initializeDefault(signal)
-    if (result.ok && result.value !== undefined) this.upsert(result.value.workspace)
-    return result
-  }
+const wid = (id: string): WorkspaceId => id as WorkspaceId
+const sid = (id: string): SessionId => brandString<SessionId>(id)
 
-  /**
-   * Rename a Workspace and merge the unary result immediately.
-   * @param workspaceId - target Workspace.
-   * @param title - new display title.
-   * @returns generated Remote result.
-   */
-  async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.rename({ workspaceId, title })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
+/** Boot the plugin with `follow` answering its state stream. */
+async function pluginClient(mock: RemoteMock, start: () => Promise<TestClient>, follow: StreamScript): Promise<TestClient> {
+  mock.stream(FOLLOW, follow)
+  return start()
+}
 
-  /**
-   * Delete a Workspace and remove it from the local projection immediately.
-   * @param workspaceId - target Workspace.
-   * @returns generated Remote result.
-   */
-  async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
-    const result = await this.remote.delete({ workspaceId })
-    if (result.ok) this.remove(workspaceId, true)
-    return result
-  }
+/** Boot the Gateway client with the Workspace command answers registered, so `remote.workspace` is provided. */
+async function gatewayClient(mock: RemoteMock, start: () => Promise<TestClient>): Promise<{ remote: ClientRemote; client: TestClient }> {
+  mock.load(workspaceWorld)
+  const client = await start()
+  return { remote: client.ctx.remote, client }
+}
 
-  /**
-   * Optimistically move a Workspace and reconcile the returned complete order.
-   * @param workspaceId - Workspace to move.
-   * @param beforeWorkspaceId - anchor Workspace; omitted appends.
-   * @returns generated Remote result.
-   */
-  async insertBefore(
-    workspaceId: WorkspaceId,
-    beforeWorkspaceId?: WorkspaceId,
-  ): Promise<RemoteResult<WorkspaceOrderValue>> {
-    const requestGeneration = ++this.orderRequestGeneration
-    const frameGeneration = this.orderFrameGeneration
-    const localOrder = this.items.map(workspace => workspace.workspaceId)
-    this.installOrder(insertIdBefore(localOrder, workspaceId, beforeWorkspaceId))
-    const result = await this.remote.insertBefore({
-      workspaceId,
-      ...beforeWorkspaceId === undefined ? {} : { beforeWorkspaceId },
-    })
-    if (requestGeneration === this.orderRequestGeneration
-      && frameGeneration === this.orderFrameGeneration) {
-      this.installOrder(result.ok ? result.value.workspaceIds : this.committedOrder, result.ok)
-    }
-    return result
-  }
+const carrierLoss = (message: string): StreamScript => (_args, stream) => {
+  stream.fail(new RemoteStreamCarrierError(message))
+}
 
-  /**
-   * Move a Session within its Workspace and merge the returned row.
-   * @param workspaceId - owning Workspace.
-   * @param sessionId - accounted Session to move.
-   * @param beforeSessionId - accounted anchor; omitted appends.
-   * @returns generated Remote result.
-   */
-  async insertSessionBefore(
-    workspaceId: WorkspaceInsertSessionBeforeRequest['workspaceId'],
-    sessionId: WorkspaceInsertSessionBeforeRequest['sessionId'],
-    beforeSessionId?: WorkspaceInsertSessionBeforeRequest['beforeSessionId'],
-  ): Promise<RemoteResult<WorkspaceValue>> {
-    const result = await this.remote.insertSessionBefore({
-      workspaceId,
-      sessionId,
-      ...beforeSessionId === undefined ? {} : { beforeSessionId },
-    })
-    if (result.ok) this.upsert(result.value.workspace)
-    return result
-  }
-
-  /**
-   * Archive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to archive.
-   * @param options - Whether the Host stops the Session's running work instead of refusing.
-   * @returns generated Remote result.
-   */
-  async archiveSession(
-    sessionId: WorkspaceArchiveSessionRequest['sessionId'],
-    options: Pick<WorkspaceArchiveSessionRequest, 'stopActivity'> = {},
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveSession({
-      sessionId,
-      ...(options.stopActivity === true ? { stopActivity: true } : {}),
-    })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops an archived session's pin in the same durable write;
-      // mirror that locally so no frame shows the row both archived and pinned.
-      this.installPinned(this.pinnedSessionIds.filter(id => id !== sessionId))
-    }
-    return result
-  }
-
-  /**
-   * Unarchive one Session and install the returned complete archive set.
-   * A reply superseded by a later archive request or a pushed set installs nothing.
-   * @param sessionId - Session to unarchive.
-   * @returns generated Remote result.
-   */
-  async unarchiveSession(
-    sessionId: WorkspaceUnarchiveSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspaceArchiveValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.unarchiveSession({ sessionId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Archive one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to archive.
-   * @returns generated Remote result.
-   */
-  async archiveWorkspace(
-    workspaceId: WorkspaceArchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.archiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
-    }
-    return result
-  }
-
-  /**
-   * Restore one Workspace and install the returned complete archive set.
-   * A reply superseded by a later request or a pushed set installs nothing.
-   * @param workspaceId - Workspace to unarchive.
-   * @returns generated Remote result.
-   */
-  async unarchiveWorkspace(
-    workspaceId: WorkspaceUnarchiveWorkspaceRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchivedWorkspacesValue>> {
-    const requestSeq = ++this.workspaceArchiveRequestSeq
-    const result = await this.remote.unarchiveWorkspace({ workspaceId })
-    if (result.ok && requestSeq === this.workspaceArchiveRequestSeq) {
-      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
-    }
-    return result
-  }
-
-  /**
-   * Archive every unarchived Session of one Workspace and install the returned
-   * complete archive set. A reply superseded by a later archive request or a
-   * pushed set installs nothing.
-   * @param workspaceId - Workspace whose Sessions are archived.
-   * @returns generated Remote result.
-   */
-  async archiveAllSessions(
-    workspaceId: WorkspaceArchiveAllSessionsRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
-    const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveAllSessions({ workspaceId })
-    if (result.ok && requestSeq === this.archiveRequestSeq) {
-      this.installArchived(result.value.archivedSessionIds)
-      // The Host drops the archived Sessions' pins in the same durable write.
-      const archived = new Set(result.value.newlyArchivedSessionIds)
-      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
-    }
-    return result
-  }
-
-  /**
-   * Pin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to pin.
-   * @returns generated Remote result.
-   */
-  async pinSession(
-    sessionId: WorkspacePinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.pinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Unpin one Session and install the returned complete pin set.
-   * A reply superseded by a later pin request or a pushed set installs nothing.
-   * @param sessionId - Session to unpin.
-   * @returns generated Remote result.
-   */
-  async unpinSession(
-    sessionId: WorkspaceUnpinSessionRequest['sessionId'],
-  ): Promise<RemoteResult<WorkspacePinValue>> {
-    const requestSeq = ++this.pinRequestSeq
-    const result = await this.remote.unpinSession({ sessionId })
-    if (result.ok && requestSeq === this.pinRequestSeq) {
-      this.installPinned(result.value.pinnedSessionIds)
-    }
-    return result
-  }
-
-  /**
-   * Replace the projection from one complete stream-generation baseline.
-   * @param baseline - complete Workspace and archive projection.
-   */
-  replaceBaseline(baseline: WorkspaceBaseline): void {
-    this.orderFrameGeneration++
-    this.archiveRequestSeq++
-    this.pinRequestSeq++
-    this.workspaceArchiveRequestSeq++
-    this.installViews(baseline.items)
-    this.installArchived(baseline.archivedSessionIds)
-    this.installPinned(baseline.pinnedSessionIds)
-    this.installArchivedWorkspaces(baseline.archivedWorkspaceIds)
-    this.state = 'idle'
-    this.phase = 'ready'
-    this.error = null
-    this.invalidate()
-  }
-
-  /** Merge one decoded Workspace upsert from the current follow generation. */
-  upsertView(workspace: WorkspaceView): void {
-    this.upsert(workspace)
-  }
-
-  /** Apply one decoded Workspace removal from the current follow generation. */
-  removeView(workspaceId: WorkspaceId): void {
-    this.remove(workspaceId)
-  }
-
-  /** Replace Host-confirmed order from the current follow generation. */
-  replaceOrder(workspaceIds: readonly WorkspaceId[]): void {
-    this.orderFrameGeneration++
-    this.installOrder(workspaceIds, true)
-  }
-
-  /**
-   * Replace the archived Session set from the current follow generation.
-   * @param archivedSessionIds - complete Host-confirmed archive set.
-   */
-  replaceArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    this.archiveRequestSeq++
-    this.installArchived(archivedSessionIds)
-  }
-
-  /**
-   * Replace the pinned Session set from the current follow generation.
-   * @param pinnedSessionIds - complete Host-confirmed pin set, most recently pinned first.
-   */
-  replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    this.pinRequestSeq++
-    this.installPinned(pinnedSessionIds)
-  }
-
-  /**
-   * Replace the archived Workspace set from the current follow generation.
-   * @param archivedWorkspaceIds - complete Host-confirmed archive set.
-   */
-  replaceArchivedWorkspaces(archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds']): void {
-    this.workspaceArchiveRequestSeq++
-    this.installArchivedWorkspaces(archivedWorkspaceIds)
-  }
-
-  /** Keep the last complete projection visible while a lost carrier reconnects. */
-  handleCarrierFailure(): void {
-    this.state = 'loading'
-    this.error = null
-    this.invalidate()
-  }
-
-  /**
-   * Publish a non-retryable stream or protocol failure.
-   * @param error - terminal stream failure.
-   */
-  handleStreamFailure(error: unknown): void {
-    if (!isRemoteFailure(error)) throw error
-    this.state = 'error'
-    this.error = error
-    this.invalidate()
-  }
-
-  /**
-   * Subscribe to Workspace state invalidation.
-   * @param listener - invalidation callback.
-   * @returns unsubscribe function.
-   */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-
-  /**
-   * Read the cached state, rebuilding it first when necessary.
-   * @returns the current stable Workspace list snapshot.
-   */
-  getSnapshot(): WorkspaceSnapshot {
-    this.refreshSnapshot()
-    return this.snapshotCache
-  }
-
-  private buildSnapshot(): WorkspaceSnapshot {
-    return {
-      items: this.items,
-      archivedSessionIds: this.archivedSessionIds,
-      pinnedSessionIds: this.pinnedSessionIds,
-      archivedWorkspaceIds: this.archivedWorkspaceIds,
-      state: this.state,
-      phase: this.phase,
-      error: this.error,
-    }
-  }
-
-  private installArchivedWorkspaces(
-    archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'],
-  ): void {
-    if (archivedWorkspaceIds.length === this.archivedWorkspaceIds.length
-      && archivedWorkspaceIds.every((id, index) => id === this.archivedWorkspaceIds[index])) return
-    this.archivedWorkspaceIds = [...archivedWorkspaceIds]
-    this.invalidate()
-  }
-
-  private installArchived(archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']): void {
-    if (archivedSessionIds.length === this.archivedSessionIds.length
-      && archivedSessionIds.every((id, index) => id === this.archivedSessionIds[index])) return
-    this.archivedSessionIds = [...archivedSessionIds]
-    this.invalidate()
-  }
-
-  private installPinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
-    if (pinnedSessionIds.length === this.pinnedSessionIds.length
-      && pinnedSessionIds.every((id, index) => id === this.pinnedSessionIds[index])) return
-    this.pinnedSessionIds = [...pinnedSessionIds]
-    this.invalidate()
-  }
-
-  private installOrder(workspaceIds: readonly WorkspaceId[], committed = false): void {
-    if (committed) this.committedOrder = [...workspaceIds]
-    const rank = new Map(workspaceIds.map((id, index) => [id, index]))
-    const items = [...this.items].sort((left, right) =>
-      (rank.get(left.workspaceId) ?? Number.MAX_SAFE_INTEGER)
-      - (rank.get(right.workspaceId) ?? Number.MAX_SAFE_INTEGER))
-    if (items.every((item, index) => item === this.items[index])) return
-    this.items = items
-    this.invalidate()
-  }
-
-  private upsert(view: WorkspaceView): void {
-    if (this.removedIds.has(view.workspaceId)) return
-    const index = this.items.findIndex(item => item.workspaceId === view.workspaceId)
-    const installed = this.items[index]
-    // Unary responses and stream increments race on separate requests. Keep
-    // the newest Host projection regardless of their arrival order.
-    if (installed !== undefined && Date.parse(view.updatedAt) < Date.parse(installed.updatedAt)) return
-    if (!this.committedOrder.includes(view.workspaceId)) {
-      this.committedOrder = [view.workspaceId, ...this.committedOrder]
-    }
-    this.items = index === -1
-      ? [view, ...this.items]
-      : this.items.map((item, position) => position === index ? view : item)
-    this.invalidate()
-  }
-
-  private remove(workspaceId: WorkspaceId, immediate = false): void {
-    this.removedIds.add(workspaceId)
-    this.committedOrder = this.committedOrder.filter(id => id !== workspaceId)
-    const items = this.items.filter(item => item.workspaceId !== workspaceId)
-    if (items.length === this.items.length) {
-      // A successful unary echo still publishes an earlier increment's
-      // pending removal before the user operation resolves.
-      if (immediate) this.invalidate(true)
-      return
-    }
-    this.items = items
-    this.invalidate(immediate)
-  }
-
-  private installViews(views: readonly WorkspaceView[]): void {
-    const installed = new Map<WorkspaceId, WorkspaceView>()
-    for (const view of views) {
-      if (!this.removedIds.has(view.workspaceId)) installed.set(view.workspaceId, view)
-    }
-    this.items = [...installed.values()]
-    this.committedOrder = views.map(view => view.workspaceId)
-  }
-
-  private invalidate(immediate = false): void {
-    this.snapshotDirty = true
-    this.notificationPending = true
-    if (immediate) {
-      this.notificationGeneration++
-      this.notificationScheduled = false
-      this.flush()
-      return
-    }
-    if (this.notificationScheduled) return
-    this.notificationScheduled = true
-    const generation = ++this.notificationGeneration
-    queueMicrotask(() => {
-      if (generation !== this.notificationGeneration) return
-      this.notificationScheduled = false
-      this.flush()
-    })
-  }
-
-  private flush(): void {
-    if (!this.notificationPending || this.listeners.size === 0) return
-    this.notificationPending = false
-    this.refreshSnapshot()
-    notifySubscribers(this.listeners, '[workspace-controller]')
-  }
-
-  private refreshSnapshot(): void {
-    if (!this.snapshotDirty) return
-    this.snapshotDirty = false
-    this.snapshotCache = this.buildSnapshot()
+function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowSink {
+  const ignore = (): void => {}
+  return {
+    replaceBaseline: ignore,
+    upsertView: ignore,
+    removeView: ignore,
+    replaceOrder: ignore,
+    replaceArchived: ignore,
+    replaceArchivedWorkspaces: ignore,
+    replacePinned: ignore,
+    ...overrides,
   }
 }
 
-function insertIdBefore(
-  ids: readonly WorkspaceId[],
-  id: WorkspaceId,
-  beforeId?: WorkspaceId,
-): WorkspaceId[] {
-  if (!ids.includes(id) || (beforeId !== undefined && !ids.includes(beforeId)) || beforeId === id) {
-    return [...ids]
+function streamStates(mock: RemoteMock): string[] {
+  return mock.log.streams(FOLLOW).map(row => row.state)
+}
+
+describe('Workspace Controller Client apply', () => {
+  pluginTest('provides the Workspace service and stops its follow generation with the plugin fiber', async ({ mock, start }) => {
+    const client = await pluginClient(mock, start, openStream([baseline('mounted')]))
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({
+        phase: 'ready',
+        state: 'idle',
+        items: [{ workspaceId: 'mounted' }],
+      })
+    })
+
+    await client.unload(SELF)
+
+    expect(streamStates(client.mock)).toEqual(['cancelled'])
+    expect(client.ctx.get('workspaces')).toBeUndefined()
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  pluginTest('reopens the follow and re-provides the service across a Loader rebuild', async ({ mock, start }) => {
+    const client = await pluginClient(mock, start, openStream([baseline('mounted')]))
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({ phase: 'ready', items: [{ workspaceId: 'mounted' }] })
+    })
+    const before = client.ctx.workspaces
+
+    await client.reload(SELF)
+
+    expect(streamStates(client.mock)).toEqual(['cancelled', 'open'])
+    expect(client.ctx.workspaces).not.toBe(before)
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({ phase: 'ready', items: [{ workspaceId: 'mounted' }] })
+    })
+  })
+
+  pluginTest('publishes exhausted carrier retries as a gateway/internal error state', async ({ mock, start }) => {
+    // Neither generation reaches an accepted baseline, so the retry budget runs
+    // out and the escaping carrier failure crosses the stream boundary marked.
+    const client = await pluginClient(mock, start, followGenerations([
+      carrierLoss('generation lost'),
+      carrierLoss('generation lost again'),
+    ]))
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({
+        state: 'error',
+        error: { code: 'gateway/internal', message: 'generation lost again' },
+      })
+    })
+    expect(streamStates(client.mock)).toEqual(['failed', 'failed'])
+  })
+
+  pluginTest('marks carrier loss while retrying and publishes a later protocol failure', async ({ mock, start }) => {
+    const carrierFailure = vi.spyOn(ClientWorkspaceModel.prototype, 'handleCarrierFailure')
+    const streamFailure = vi.spyOn(ClientWorkspaceModel.prototype, 'handleStreamFailure')
+    onTestFinished(() => {
+      carrierFailure.mockRestore()
+      streamFailure.mockRestore()
+    })
+    const client = await pluginClient(mock, start, followGenerations([
+      (_args, stream) => {
+        stream.push(baseline('old'))
+        stream.fail(new RemoteStreamCarrierError('generation lost'))
+      },
+      openStream([baseline('fresh'), baseline('duplicate')]),
+    ]))
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({
+        phase: 'ready',
+        state: 'error',
+        items: [{ workspaceId: 'fresh' }],
+        error: { code: 'gateway/internal', message: 'Workspace state stream emitted more than one opening snapshot' },
+      })
+    })
+
+    expect(carrierFailure).toHaveBeenCalledOnce()
+    expect(streamFailure).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Workspace state stream', () => {
+  it('delivers one baseline followed by increments', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    const opening = baseline('one')
+    const view = opening.value.items[0]!
+    const increments: WorkspaceFollowFrame[] = [
+      { type: 'upsert', workspace: view },
+      { type: 'remove', workspaceId: view.workspaceId },
+      { type: 'order', workspaceIds: [view.workspaceId] },
+      { type: 'archived', archivedSessionIds: [sid('session-one')] },
+      { type: 'pinned', pinnedSessionIds: [sid('session-two')] },
+    ]
+    mock.stream(FOLLOW, openStream([opening, ...increments]))
+    const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
+    const upsertView = vi.fn<WorkspaceFollowSink['upsertView']>()
+    const removeView = vi.fn<WorkspaceFollowSink['removeView']>()
+    const replaceOrder = vi.fn<WorkspaceFollowSink['replaceOrder']>()
+    const replaceArchived = vi.fn<WorkspaceFollowSink['replaceArchived']>()
+    const replacePinned = vi.fn<WorkspaceFollowSink['replacePinned']>()
+    const stream = createWorkspaceStateStream(remote, {
+      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned }),
+      failed: vi.fn(),
+    })
+
+    stream.start()
+    stream.start()
+    await vi.waitFor(() => { expect(replacePinned).toHaveBeenCalledOnce() })
+
+    expect(replaceBaseline).toHaveBeenCalledWith(opening.value)
+    expect(upsertView).toHaveBeenCalledWith(view)
+    expect(removeView).toHaveBeenCalledWith(view.workspaceId)
+    expect(replaceOrder).toHaveBeenCalledWith([view.workspaceId])
+    expect(replaceArchived).toHaveBeenCalledWith(['session-one'])
+    expect(replacePinned).toHaveBeenCalledWith(['session-two'])
+    await stream.dispose()
+    expect(streamStates(mock)).toEqual(['cancelled'])
+  })
+
+  it('applies a replace increment in place, so a Workspace hidden and shown again never errors or reconnects', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    mock.stream(FOLLOW, openStream([baseline('one', 'two')]))
+    const model = new ClientWorkspaceModel(remote.workspace)
+    const carrierFailed = vi.fn(() => { model.handleCarrierFailure() })
+    const failed = vi.fn((error: unknown) => { model.handleStreamFailure(error) })
+    const stream = createWorkspaceStateStream(remote, { accept: model, carrierFailed, failed })
+    const states = new Set<string>()
+    model.subscribe(() => { states.add(model.getSnapshot().state) })
+    const ids = (): string[] => model.getSnapshot().items.map(item => item.workspaceId).sort()
+    const replace = (...workspaceIds: string[]): WorkspaceFollowFrame => ({ type: 'replace', value: baseline(...workspaceIds).value })
+
+    stream.start()
+    await vi.waitFor(() => { expect(ids()).toEqual(['one', 'two']) })
+    // Access to `two` is revoked, restored through a replace, revoked again, and restored through an upsert.
+    mock.streams.push(FOLLOW, replace('one'))
+    await vi.waitFor(() => { expect(ids()).toEqual(['one']) })
+    mock.streams.push(FOLLOW, replace('one', 'two'))
+    await vi.waitFor(() => { expect(ids()).toEqual(['one', 'two']) })
+    mock.streams.push(FOLLOW, replace('one'))
+    await vi.waitFor(() => { expect(ids()).toEqual(['one']) })
+    mock.streams.push(FOLLOW, { type: 'upsert', workspace: workspace('two') })
+    await vi.waitFor(() => { expect(ids()).toEqual(['one', 'two']) })
+
+    expect(states).not.toContain('error')
+    expect(model.getSnapshot()).toMatchObject({ phase: 'ready', state: 'idle', error: null })
+    expect(carrierFailed).not.toHaveBeenCalled()
+    expect(failed).not.toHaveBeenCalled()
+    expect(streamStates(mock)).toEqual(['open'])
+    await stream.dispose()
+  })
+
+  it('retains the old state across carrier loss and applies the replacement baseline', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    const carrier = new RemoteStreamCarrierError('socket lost')
+    mock.stream(FOLLOW, followGenerations([
+      (_args, stream) => {
+        stream.push(baseline('old'))
+        stream.fail(carrier)
+      },
+      openStream([baseline('fresh')]),
+    ]))
+    const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
+    const carrierFailed = vi.fn()
+    const failed = vi.fn()
+    const stream = createWorkspaceStateStream(remote, {
+      accept: accepts({ replaceBaseline }),
+      carrierFailed,
+      failed,
+    })
+
+    stream.start()
+    await vi.waitFor(() => { expect(replaceBaseline).toHaveBeenCalledTimes(2) })
+
+    expect(replaceBaseline.mock.calls.map(([value]) => value.items[0]?.title)).toEqual(['old', 'fresh'])
+    expect(carrierFailed).toHaveBeenCalledWith(carrier)
+    expect(failed).not.toHaveBeenCalled()
+    await stream.dispose()
+  })
+
+  it('classifies a normal end after the opening baseline as carrier loss', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    mock.stream(FOLLOW, followGenerations([
+      frames([baseline('old')]),
+      openStream([baseline('fresh')]),
+    ]))
+    const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
+    const carrierFailed = vi.fn()
+    const stream = createWorkspaceStateStream(remote, {
+      accept: accepts({ replaceBaseline }),
+      carrierFailed,
+      failed: vi.fn(),
+    })
+
+    stream.start()
+    await vi.waitFor(() => { expect(replaceBaseline).toHaveBeenCalledTimes(2) })
+    expect(carrierFailed.mock.calls[0]?.[0]).toMatchObject({
+      message: 'Workspace state stream ended without a terminal result',
+    })
+    await stream.dispose()
+  })
+
+  it('suppresses callback failure after disposal begins', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    mock.stream(FOLLOW, frames([baseline()]))
+    const failed = vi.fn()
+    let closing: Promise<void> | undefined
+    const stream = createWorkspaceStateStream(remote, {
+      accept: accepts({
+        replaceBaseline: () => {
+          closing = stream.dispose()
+          throw new Error('disposed callback')
+        },
+      }),
+      failed,
+    })
+
+    stream.start()
+    await vi.waitFor(() => { expect(closing).toBeDefined() })
+    await closing
+    expect(failed).not.toHaveBeenCalled()
+  })
+
+  it.for([
+    {
+      name: 'an increment before the baseline',
+      items: [{ type: 'remove', workspaceId: wid('one') }] as WorkspaceFollowFrame[],
+      message: 'update before its opening snapshot',
+    },
+    {
+      name: 'a duplicate baseline',
+      items: [baseline(), baseline()] as WorkspaceFollowFrame[],
+      message: 'more than one opening snapshot',
+    },
+    {
+      name: 'a normal end before the baseline',
+      items: [] as WorkspaceFollowFrame[],
+      message: 'ended before its opening snapshot',
+    },
+  ])('reports $name as a terminal failure', async ({ items, message }, { mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    mock.stream(FOLLOW, frames(items))
+    const failed = vi.fn()
+    const stream = createWorkspaceStateStream(remote, { accept: accepts(), failed })
+
+    stream.start()
+    await vi.waitFor(() => { expect(failed).toHaveBeenCalledOnce() })
+    const failure: unknown = failed.mock.calls[0]?.[0]
+    expect(failure).toBeInstanceOf(Error)
+    if (!(failure instanceof Error)) throw new Error('expected Workspace stream failure')
+    expect(failure.message).toContain(message)
+    // A protocol failure is terminal: no retry opens a second generation.
+    expect(mock.log.requests(FOLLOW)).toHaveLength(1)
+    await stream.dispose()
+  })
+
+  it('restarts a live generation without reporting cancellation as failure', async ({ mock, start }) => {
+    const { remote } = await gatewayClient(mock, start)
+    mock.stream(FOLLOW, followGenerations([
+      openStream([baseline('first')]),
+      openStream([baseline('second')]),
+    ]))
+    const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
+    const failed = vi.fn()
+    const stream = createWorkspaceStateStream(remote, {
+      accept: accepts({ replaceBaseline }),
+      failed,
+    })
+
+    stream.start()
+    await vi.waitFor(() => { expect(replaceBaseline).toHaveBeenCalledOnce() })
+    stream.restart()
+    await vi.waitFor(() => { expect(replaceBaseline).toHaveBeenCalledTimes(2) })
+    expect(failed).not.toHaveBeenCalled()
+    expect(streamStates(mock)).toEqual(['cancelled', 'open'])
+    await stream.dispose()
+  })
+})
+
+describe('WorkspaceController', () => {
+  it('returns no Workspace when startup is ineligible without changing the list', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const model = new ClientWorkspaceModel(remote.workspace)
+    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaceIds: [] })
+    const controller = new WorkspaceController(client.ctx, model)
+    const before = model.getSnapshot()
+    mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect(controller.initializeDefault()).resolves.toBeUndefined()
+    expect(model.getSnapshot()).toBe(before)
+  })
+
+  it('publishes the model source and exposes successful Workspace commands', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const model = new ClientWorkspaceModel(remote.workspace)
+    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaceIds: [] })
+    const controller = new WorkspaceController(client.ctx, model)
+
+    expect(controller.list).toBe(model)
+    expect(client.ctx.workspaces.list).toBe(model)
+    await expect(controller.initializeDefault(new AbortController().signal)).resolves.toMatchObject({ workspaceId: 'default' })
+    await expect(controller.create({ path: '/work/created' })).resolves.toMatchObject({ workspaceId: 'created' })
+    await expect(controller.rename(wid('one'), 'renamed')).resolves.toMatchObject({ title: 'renamed' })
+    await expect(controller.insertBefore(wid('one'))).resolves.toBeUndefined()
+    await expect(controller.insertSessionBefore(wid('one'), sid('session'))).resolves.toMatchObject({
+      sessionIds: ['session'],
+    })
+    await expect(controller.archiveSession(sid('session'))).resolves.toBeUndefined()
+    await expect(controller.unarchiveSession(sid('session'))).resolves.toBeUndefined()
+    await expect(controller.archiveWorkspace(wid('one'))).resolves.toBeUndefined()
+    await expect(controller.unarchiveWorkspace(wid('one'))).resolves.toBeUndefined()
+    await expect(controller.archiveAllSessions(wid('one'))).resolves.toEqual([])
+    expect(mock.log.requests('workspace/archiveAllSessions')).toEqual([{ workspaceId: 'one' }])
+    await expect(controller.pinSession(sid('session'))).resolves.toBeUndefined()
+    await expect(controller.unpinSession(sid('session'))).resolves.toBeUndefined()
+    await expect(controller.delete(wid('one'))).resolves.toBeUndefined()
+    // Each command crosses the wire as one positional request object.
+    expect(mock.log.requests('workspace/create')).toEqual([{ path: '/work/created' }])
+    expect(mock.log.requests('workspace/rename')).toEqual([{ workspaceId: 'one', title: 'renamed' }])
+    expect(mock.log.requests('workspace/insertBefore')).toEqual([{ workspaceId: 'one' }])
+    expect(mock.log.requests('workspace/insertSessionBefore')).toEqual([{ workspaceId: 'one', sessionId: 'session' }])
+    await expect(controller.archiveSession(sid('session'), { stopActivity: true })).resolves.toBeUndefined()
+    expect(mock.log.requests('workspace/archiveSession')).toEqual([{ sessionId: 'session' }, { sessionId: 'session', stopActivity: true }])
+    expect(mock.log.requests('workspace/unarchiveSession')).toEqual([{ sessionId: 'session' }])
+    expect(mock.log.requests('workspace/archiveWorkspace')).toEqual([{ workspaceId: 'one' }])
+    expect(mock.log.requests('workspace/unarchiveWorkspace')).toEqual([{ workspaceId: 'one' }])
+    expect(mock.log.requests('workspace/pinSession')).toEqual([{ sessionId: 'session' }])
+    expect(mock.log.requests('workspace/unpinSession')).toEqual([{ sessionId: 'session' }])
+    expect(mock.log.requests('workspace/delete')).toEqual([{ workspaceId: 'one' }])
+  })
+
+  it('maps generated business failures to the command facade errors', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const missingWorkspace = new RemoteError('workspace/not-found', 'gone', { workspaceId: wid('missing') })
+    const missingSession = new RemoteError('session/not-found', 'missing session', { sessionId: sid('session') })
+
+    mock.remote.workspace.initializeDefault.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'directory denied', {})))
+    await expect(controller.initializeDefault()).rejects.toBeInstanceOf(WorkspaceCreateError)
+
+    mock.remote.workspace.create.mockResolvedValueOnce(err(new RemoteError('workspace/invalid-path', 'missing path', { path: '/missing' })))
+    const create = controller.create({ path: '/missing' })
+    await expect(create).rejects.toBeInstanceOf(WorkspaceCreateError)
+    await expect(create).rejects.toThrow('workspace create failed: workspace/invalid-path: missing path')
+
+    mock.remote.workspace.rename.mockResolvedValueOnce(err(missingWorkspace))
+    await expect(controller.rename(wid('missing'), 'name')).rejects.toThrow('workspace rename failed: workspace/not-found: gone')
+    mock.remote.workspace.delete.mockResolvedValueOnce(err(missingWorkspace))
+    await expect(controller.delete(wid('missing'))).rejects.toThrow('workspace delete failed: workspace/not-found: gone')
+    mock.remote.workspace.insertBefore.mockResolvedValueOnce(err(missingWorkspace))
+    await expect(controller.insertBefore(wid('missing'))).rejects.toThrow('workspace reorder failed: workspace/not-found: gone')
+    mock.remote.workspace.archiveSession.mockResolvedValueOnce(err(missingSession))
+    const archiveMissing = controller.archiveSession(sid('session'))
+    await expect(archiveMissing).rejects.toBeInstanceOf(WorkspaceArchiveError)
+    await expect(archiveMissing).rejects.toThrow('workspace session archive failed: session/not-found: missing session')
+    // The active-session refusal keeps its structured details so a surface
+    // can name what still runs.
+    const active = new RemoteError('workspace/session-active', 'session is active', {
+      sessionId: sid('session'), activity: [{ kind: 'probe' }, { kind: 'probe-items', items: [{ id: 'item-1' }] }],
+    })
+    mock.remote.workspace.archiveSession.mockResolvedValueOnce(err(active))
+    await expect(controller.archiveSession(sid('session'))).rejects.toMatchObject({
+      name: 'WorkspaceArchiveError',
+      rpcError: { code: 'workspace/session-active', details: { activity: [{ kind: 'probe' }, { kind: 'probe-items', items: [{ id: 'item-1' }] }] } },
+    })
+    const sessionsActive = new RemoteError('workspace/sessions-active', 'sessions are active', {
+      workspaceId: wid('one'), sessions: [{ sessionId: sid('session'), activity: [{ kind: 'probe' }] }],
+    })
+    mock.remote.workspace.archiveAllSessions.mockResolvedValueOnce(err(sessionsActive))
+    await expect(controller.archiveAllSessions(wid('one'))).rejects.toMatchObject({
+      name: 'WorkspaceArchiveError',
+      rpcError: { code: 'workspace/sessions-active', details: { sessions: [{ sessionId: 'session' }] } },
+    })
+    mock.remote.workspace.unarchiveSession.mockResolvedValueOnce(err(missingSession))
+    await expect(controller.unarchiveSession(sid('session')))
+      .rejects.toThrow('workspace session unarchive failed: session/not-found: missing session')
+    mock.remote.workspace.pinSession.mockResolvedValueOnce(err(missingSession))
+    await expect(controller.pinSession(sid('session')))
+      .rejects.toThrow('workspace session pin failed: session/not-found: missing session')
+    mock.remote.workspace.unpinSession.mockResolvedValueOnce(err(missingSession))
+    await expect(controller.unpinSession(sid('session')))
+      .rejects.toThrow('workspace session unpin failed: session/not-found: missing session')
+    mock.remote.workspace.insertSessionBefore.mockResolvedValueOnce(err(new RemoteError(
+      'workspace/move-invalid', 'invalid move', { workspaceId: wid('missing'), sessionId: sid('session') },
+    )))
+    await expect(controller.insertSessionBefore(wid('missing'), sid('session')))
+      .rejects.toThrow('workspace move failed: workspace/move-invalid: invalid move')
+  })
+
+  it('receives a carrier throw as the client\'s gateway/internal fold, never as a rejection', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+
+    mock.remote.workspace.create.mockImplementation(() => Promise.reject(new Error('create wire down')))
+    const create = controller.create({ path: '/work/created' })
+    await expect(create).rejects.toBeInstanceOf(WorkspaceCreateError)
+    await expect(create).rejects.toThrow(
+      'workspace create failed: gateway/internal: client api: workspace/create failed: create wire down',
+    )
+    expect(mock.log.calls('workspace/create').map(call => call.state)).toEqual(['failed'])
+  })
+})
+
+// The wire relays whatever families the Host's providers report; this suite merges its own.
+declare module '@deepseek-ai/dsh-workspace/types' {
+  interface SessionActivityKindMap {
+    probe: true
+    'probe-items': true
   }
-  const without = ids.filter(candidate => candidate !== id)
-  const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
-  return [...without.slice(0, at), id, ...without.slice(at)]
 }

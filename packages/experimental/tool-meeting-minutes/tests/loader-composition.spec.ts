@@ -5,21 +5,21 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as SpeechToTextDefinition from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type { SpeechProviderId } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import * as FileSystemLocal from '@deepseek-ai/dsh-fs-local'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as MeetingMinutes from '../src/index.ts'
@@ -33,7 +33,8 @@ const StubSpeechProvider = {
   inject: ['speechToText'],
   apply(ctx: Context) {
     ctx.effect(() => ctx.speechToText.register({
-      info: { id: 'stub' as SpeechProviderId, name: 'Stub recognizer', location: 'cloud', languages: ['zh'] },
+      // The registry admits only providers that also accept the automatic hint.
+      info: { id: 'stub' as SpeechProviderId, name: 'Stub recognizer', location: 'cloud', languages: ['auto', 'zh'] },
       transcribe: async () => ({ text: STUB_TRANSCRIPT, audioSeconds: 90, inferenceSeconds: 0.25 }),
     }))
   },
@@ -79,7 +80,10 @@ async function recording(name: string, bytes: Buffer = waveRecording(1)): Promis
 async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = SessionId('meeting-minutes-agent')
-  const session = Session.create(id)
+  const fixtureCtx = new Context()
+  onTestFinished(async () => { await fixtureCtx.fiber.dispose() })
+  await fixtureCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(fixtureCtx, { id })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: scope.ctx,
@@ -121,7 +125,7 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-fs-local'",
     "- name: '@deepseek-ai/dsh-experimental-speech-to-text'",
     '  config:',
@@ -136,6 +140,9 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
+  // The composed session-projection row registers its units' state on
+  // `sessionData`, so a provider must be live before the Loader mounts rows.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
@@ -143,7 +150,7 @@ async function boot(configLines: readonly string[] = []): Promise<Context> {
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeRoot],
     ['@deepseek-ai/dsh-fs-local', FileSystemLocal],
     ['@deepseek-ai/dsh-experimental-speech-to-text', SpeechToTextDefinition],
     ['stub-speech-provider', StubSpeechProvider],

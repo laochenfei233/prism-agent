@@ -12,13 +12,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { Context } from '@deepseek-ai/cordis'
 import { brandSourcePath } from '../src/service.ts'
 import {
   callTool,
   commandText,
   createAgent,
+  fixtureSession,
   mountVault,
   mountWiki,
   runCommand,
@@ -293,7 +294,7 @@ describe('the /wiki open report', () => {
 
     const stubRegistry: Partial<AgentRegistry> = {
       async create(options) {
-        const session = Session.create(options.sessionId ?? SessionId('wiki-review-cmd'))
+        const session = fixtureSession(options.sessionId ?? SessionId('wiki-review-cmd'))
         const reviewAgent: Agent = { ...createAgent(session.id), session, followup: () => {} }
         return { agent: reviewAgent, dispose: async () => {} }
       },
@@ -322,13 +323,7 @@ describe('the /wiki open report', () => {
 
     // Truncated route output + session cwd forwarding
     const { ctx: tightCtx } = await boot({ autoRouteMaxChars: 500 })
-    const cwdSession = Session.create(SessionId('commands-cwd'), undefined, {
-      version: SESSION_FORMAT_VERSION,
-      id: SessionId('commands-cwd'),
-      createdAt: 0,
-      cwd: '/work/prism-agent',
-      isSeeded: false,
-    })
+    const cwdSession = fixtureSession(SessionId('commands-cwd'), { createdAt: 0, cwd: '/work/prism-agent' })
     const cwdAgent: Agent = { ...createAgent('commands-cwd'), session: cwdSession }
     await writePage(tightCtx, cwdAgent, {
       path: 'concepts/big.md', title: 'Big Topic', type: 'concept', body: 'X'.repeat(7000),

@@ -8,12 +8,12 @@
  * @module @prism/prism-wiki/src/client/WikiPage
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Button, DisclosureRow, FileTypeIcon, Input, MarkdownDelegateProvider, MarkdownText, PathLabel, Pill,
   SegmentedTabs, StateDot, Tag, type MarkdownLabels, type TagTone,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   WikiFrontmatter, WikiLintKind, WikiLintReport, WikiPageStatus, WikiPageType, WikiSearchHit,
 } from '../types.ts'
@@ -533,6 +533,57 @@ function groupPages(pages: readonly WikiPageSummary[]): WikiGroup[] {
   return groups
 }
 
+/** Props of one filter pill over one filter value. */
+interface FilterPillProps<V extends string> {
+  readonly value: V
+  readonly label: string
+  readonly active: boolean
+  readonly onToggle: (value: V) => void
+}
+
+/**
+ * Render one filter pill; its click toggles the filter for the pill's value.
+ * @param props - the filter value, its label, its active state, and the toggle.
+ * @returns the pill element tree.
+ */
+function FilterPill<V extends string>(props: FilterPillProps<V>): ReactNode {
+  const { value, label, active, onToggle } = props
+  const onClick = useCallback((): void => { onToggle(value) }, [onToggle, value])
+  return <Pill active={active} onClick={onClick}>{label}</Pill>
+}
+
+/** Props of one type-group disclosure row of the vault tree. */
+interface VaultGroupRowProps {
+  readonly type: WikiPageType
+  readonly title: string
+  readonly open: boolean
+  readonly count: string
+  readonly onToggle: (type: WikiPageType) => void
+  readonly children: ReactNode
+}
+
+/**
+ * Render one collapsible type group of the vault tree; its toggle names the group's kind.
+ * @param props - the group kind, its header text, open state, collapsed count text, toggle, and page rows.
+ * @returns the disclosure row element tree.
+ */
+function VaultGroupRow(props: VaultGroupRowProps): ReactNode {
+  const { type, title, open, count, onToggle, children } = props
+  const toggle = useCallback((): void => { onToggle(type) }, [onToggle, type])
+  return (
+    <DisclosureRow
+      icon={<FileTypeIcon kind="folder" size={14} />}
+      title={title}
+      open={open}
+      expandable
+      onToggle={toggle}
+      collapsedContent={<span className={css.groupCount}>{count}</span>}
+    >
+      {children}
+    </DisclosureRow>
+  )
+}
+
 /**
  * Render the Knowledge page.
  * @param props - the keyed main panel's standard seats, this namespace's translator, and the wiki face.
@@ -622,7 +673,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     if (tab === 'health' && schemaDoc === null) void loadSchema()
   }, [tab, schemaDoc, loadSchema])
 
-  const onConfirmRename = async (): Promise<void> => {
+  const onConfirmRename = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- rename form renders only while a page is open and renameTarget is active. */
     if (page === null || renameTarget === null) return
     const nextPath = renameTarget.trim()
@@ -647,9 +698,9 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     } finally {
       setPageActionBusy(false)
     }
-  }
+  }, [notify, openPage, page, refresh, renamePage, renameTarget, t])
 
-  const onConfirmDelete = async (): Promise<void> => {
+  const onConfirmDelete = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- delete confirmation renders only while a page is open. */
     if (page === null) return
     setPageActionBusy(true)
@@ -666,9 +717,9 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     } finally {
       setPageActionBusy(false)
     }
-  }
+  }, [deletePage, notify, page, refresh, t])
 
-  const onSubmitAsk = async (): Promise<void> => {
+  const onSubmitAsk = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- ask bar renders only while a page is open and askPrompt is active. */
     if (page === null || askPrompt === null) return
     const prompt = askPrompt.trim()
@@ -684,9 +735,9 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     } finally {
       setPageActionBusy(false)
     }
-  }
+  }, [askPrompt, notify, page, reviewDispatch, t])
 
-  const onDispatchLint = async (): Promise<void> => {
+  const onDispatchLint = useCallback(async (): Promise<void> => {
     setFailure(null)
     try {
       const receipt = await reviewDispatch({ kind: 'lint' })
@@ -694,9 +745,9 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     } catch (error) {
       setFailure(t('reviewFailed', { reason: reasonOf(error) }))
     }
-  }
+  }, [notify, reviewDispatch, t])
 
-  const onSaveSchema = async (): Promise<void> => {
+  const onSaveSchema = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- schema save button renders only while schemaDoc is loaded. */
     if (schemaDoc === null) return
     setSchemaSaving(true)
@@ -714,7 +765,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     } finally {
       setSchemaSaving(false)
     }
-  }
+  }, [notify, schemaDoc, schemaSave, t])
 
   const routesFace = useMemo(() => ({ route, routesGet, routesSave, notify }), [route, routesGet, routesSave, notify])
   const sourcesFace = useMemo(() => ({
@@ -885,6 +936,180 @@ export function WikiPage(props: WikiPageProps): ReactNode {
     })
   }, [patchDraft])
 
+  /** Fold or unfold the vault tree on the narrow breakpoint. */
+  const onTreeToggle = useCallback((): void => { setTreeOpen(open => !open) }, [])
+
+  /** Store the toolbar search text. */
+  const onQueryChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setQuery(event.target.value)
+  }, [])
+
+  /** Run the search when the toolbar input receives Enter. */
+  const onQueryKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    void runSearch()
+  }, [runSearch])
+
+  /** Rank the pages from the toolbar's search button. */
+  const onSearchClick = useCallback((): void => { void runSearch() }, [runSearch])
+
+  /** Re-read the vault tree from the toolbar's refresh button. */
+  const onRefreshClick = useCallback((): void => { void refresh() }, [refresh])
+
+  /** Open the editor on one new concept draft. */
+  const onNewPageClick = useCallback((): void => {
+    setTab('page')
+    setDraft(emptyDraft('concept', todayText()))
+  }, [])
+
+  /** Store the tree filter text. */
+  const onFilterChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setFilter(event.target.value)
+  }, [])
+
+  /** Toggle one kind filter pill. */
+  const onToggleTypeFilter = useCallback((type: WikiPageType): void => {
+    setTypeFilter(current => (current === type ? null : type))
+  }, [])
+
+  /** Toggle one state filter pill. */
+  const onToggleStatusFilter = useCallback((status: WikiPageStatus): void => {
+    setStatusFilter(current => (current === status ? null : status))
+  }, [])
+
+  /** Clear both tree filters. */
+  const onClearFiltersClick = useCallback((): void => {
+    setTypeFilter(null)
+    setStatusFilter(null)
+  }, [])
+
+  /** Store the open draft's title. */
+  const onDraftTitleChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    onTitleChange(event.target.value)
+  }, [onTitleChange])
+
+  /** Store the open draft's path as typed. */
+  const onDraftPathChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const path = event.target.value
+    patchDraft(current => ({ ...current, path }))
+  }, [patchDraft])
+
+  /** Store the open draft's last-updated date. */
+  const onDraftUpdatedChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const updated = event.target.value
+    patchDraft(current => ({ ...current, updated }))
+  }, [patchDraft])
+
+  /** Store the open draft's stated certainty. */
+  const onDraftConfidenceChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const confidence = event.target.value
+    patchDraft(current => ({ ...current, confidence }))
+  }, [patchDraft])
+
+  /** Store the open draft's tags as typed. */
+  const onDraftTagsChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const tags = event.target.value
+    patchDraft(current => ({ ...current, tags }))
+  }, [patchDraft])
+
+  /** Store the open draft's raw sources as typed. */
+  const onDraftSourcesChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const sources = event.target.value
+    patchDraft(current => ({ ...current, sources }))
+  }, [patchDraft])
+
+  /** Store the open draft's alternative names as typed. */
+  const onDraftAliasesChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const aliases = event.target.value
+    patchDraft(current => ({ ...current, aliases }))
+  }, [patchDraft])
+
+  /** Store the open draft's disagreements as typed. */
+  const onDraftContradictsChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    const contradicts = event.target.value
+    patchDraft(current => ({ ...current, contradicts }))
+  }, [patchDraft])
+
+  /** Store the open draft. */
+  const onSaveClick = useCallback((): void => { void onSave() }, [onSave])
+
+  /** Discard the open draft without saving. */
+  const onCancelDraftClick = useCallback((): void => { setDraft(null) }, [])
+
+  /** Open the editor on the read page. */
+  const onEditClick = useCallback((): void => {
+    /* v8 ignore next -- the edit button renders only while a page is open. */
+    if (page === null) return
+    setDraft(draftOf(page))
+  }, [page])
+
+  /** Fold or unfold the rename bar. */
+  const onRenameToggleClick = useCallback((): void => {
+    /* v8 ignore next -- the rename button renders only while a page is open. */
+    if (page === null) return
+    setConfirmDelete(false)
+    setAskPrompt(null)
+    setRenameTarget(current => (current === null ? page.page.path : null))
+  }, [page])
+
+  /** Fold or unfold the ask bar. */
+  const onAskToggleClick = useCallback((): void => {
+    setRenameTarget(null)
+    setConfirmDelete(false)
+    setAskPrompt(current => (current === null ? '' : null))
+  }, [])
+
+  /** Fold or unfold the delete confirmation. */
+  const onDeleteToggleClick = useCallback((): void => {
+    setRenameTarget(null)
+    setAskPrompt(null)
+    setConfirmDelete(open => !open)
+  }, [])
+
+  /** Store the rename target as typed. */
+  const onRenameTargetChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setRenameTarget(event.target.value)
+  }, [])
+
+  /** Rename or move the open page. */
+  const onRenameConfirmClick = useCallback((): void => { void onConfirmRename() }, [onConfirmRename])
+
+  /** Close the rename bar. */
+  const onRenameCancelClick = useCallback((): void => { setRenameTarget(null) }, [])
+
+  /** Delete the open page. */
+  const onDeleteConfirmClick = useCallback((): void => { void onConfirmDelete() }, [onConfirmDelete])
+
+  /** Close the delete confirmation. */
+  const onDeleteCancelClick = useCallback((): void => { setConfirmDelete(false) }, [])
+
+  /** Store the ask prompt as typed. */
+  const onAskPromptChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setAskPrompt(event.target.value)
+  }, [])
+
+  /** Queue the ask prompt as one review candidate. */
+  const onAskSubmitClick = useCallback((): void => { void onSubmitAsk() }, [onSubmitAsk])
+
+  /** Close the ask bar. */
+  const onAskCancelClick = useCallback((): void => { setAskPrompt(null) }, [])
+
+  /** Open one page from a panel row. */
+  const onPanelOpenPage = useCallback((path: string): void => { void openPage(path) }, [openPage])
+
+  /** Run the vault health pass from its button. */
+  const onLintClick = useCallback((): void => { void runLint() }, [runLint])
+
+  /** Launch one Review-Compiler lint dispatch from its button. */
+  const onLintDispatchClick = useCallback((): void => { void onDispatchLint() }, [onDispatchLint])
+
+  /** Re-read the schema document. */
+  const onSchemaLoadClick = useCallback((): void => { void loadSchema() }, [loadSchema])
+
+  /** Store the schema document. */
+  const onSaveSchemaClick = useCallback((): void => { void onSaveSchema() }, [onSaveSchema])
+
   const markdownLabels = useMemo<MarkdownLabels>(() => ({
     code: {
       copyLabel: t('codeCopy'),
@@ -922,7 +1147,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
             className={css.treeToggle}
             aria-expanded={treeOpen}
             aria-controls="wiki-vault-tree"
-            onClick={() => { setTreeOpen(open => !open) }}
+            onClick={onTreeToggle}
           >
             {t('tree')}
           </Button>
@@ -932,23 +1157,16 @@ export function WikiPage(props: WikiPageProps): ReactNode {
             placeholder={t('searchPlaceholder')}
             aria-label={t('searchPlaceholder')}
             value={query}
-            onChange={(event) => { setQuery(event.target.value) }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              void runSearch()
-            }}
+            onChange={onQueryChange}
+            onKeyDown={onQueryKeyDown}
           />
-          <Button variant="outline" disabled={searching} onClick={() => { void runSearch() }}>
+          <Button variant="outline" disabled={searching} onClick={onSearchClick}>
             {searching ? t('searching') : t('search')}
           </Button>
-          <Button variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
+          <Button variant="outline" onClick={onRefreshClick}>{t('refresh')}</Button>
           <Button
             variant="primary"
-            onClick={() => {
-              setTab('page')
-              setDraft(emptyDraft('concept', todayText()))
-            }}
+            onClick={onNewPageClick}
           >
             {t('newPage')}
           </Button>
@@ -970,20 +1188,20 @@ export function WikiPage(props: WikiPageProps): ReactNode {
             placeholder={t('filter')}
             aria-label={t('filter')}
             value={filter}
-            onChange={(event) => { setFilter(event.target.value) }}
+            onChange={onFilterChange}
           />
           <div className={css.filters}>
             <div className={css.filterGroup}>
               <span className={css.filterLabel}>{t('filterType')}</span>
               <div className={css.pills}>
                 {PAGE_TYPES.map(type => (
-                  <Pill
+                  <FilterPill
                     key={type}
+                    value={type}
+                    label={t(TYPE_KEYS[type])}
                     active={typeFilter === type}
-                    onClick={() => { setTypeFilter(current => (current === type ? null : type)) }}
-                  >
-                    {t(TYPE_KEYS[type])}
-                  </Pill>
+                    onToggle={onToggleTypeFilter}
+                  />
                 ))}
               </div>
             </div>
@@ -991,13 +1209,13 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               <span className={css.filterLabel}>{t('filterStatus')}</span>
               <div className={css.pills}>
                 {PAGE_STATUSES.map(status => (
-                  <Pill
+                  <FilterPill
                     key={status}
+                    value={status}
+                    label={t(STATUS_KEYS[status])}
                     active={statusFilter === status}
-                    onClick={() => { setStatusFilter(current => (current === status ? null : status)) }}
-                  >
-                    {t(STATUS_KEYS[status])}
-                  </Pill>
+                    onToggle={onToggleStatusFilter}
+                  />
                 ))}
               </div>
             </div>
@@ -1005,10 +1223,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  setTypeFilter(null)
-                  setStatusFilter(null)
-                }}
+                onClick={onClearFiltersClick}
               >
                 {t('clearFilters')}
               </Button>
@@ -1028,16 +1243,13 @@ export function WikiPage(props: WikiPageProps): ReactNode {
             <p className={css.placeholder}>{t('treeEmpty')}</p>
           )}
           {groups.map(group => (
-            <DisclosureRow
+            <VaultGroupRow
               key={group.type}
-              icon={<FileTypeIcon kind="folder" size={14} />}
+              type={group.type}
               title={t(TYPE_KEYS[group.type])}
               open={!collapsed.includes(group.type)}
-              expandable
-              onToggle={() => { toggleGroup(group.type) }}
-              collapsedContent={(
-                <span className={css.groupCount}>{t('pagesInGroup', { count: String(group.pages.length) })}</span>
-              )}
+              count={t('pagesInGroup', { count: String(group.pages.length) })}
+              onToggle={toggleGroup}
             >
               <ul className={css.rows}>
                 {group.pages.map(entry => (
@@ -1059,7 +1271,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   </li>
                 ))}
               </ul>
-            </DisclosureRow>
+            </VaultGroupRow>
           ))}
         </nav>
 
@@ -1107,7 +1319,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     <Input
                       value={draft.title}
                       placeholder={t('fieldTitlePlaceholder')}
-                      onChange={(event) => { onTitleChange(event.target.value) }}
+                      onChange={onDraftTitleChange}
                     />
                   </label>
                   <label className={css.field}>
@@ -1116,10 +1328,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                       value={draft.path}
                       placeholder={t('fieldPathPlaceholder')}
                       disabled={draft.revision !== null}
-                      onChange={(event) => {
-                        const path = event.target.value
-                        patchDraft(current => ({ ...current, path }))
-                      }}
+                      onChange={onDraftPathChange}
                     />
                   </label>
                 </div>
@@ -1157,10 +1366,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     <span className={css.fieldLabel}>{t('fieldUpdated')}</span>
                     <Input
                       value={draft.updated}
-                      onChange={(event) => {
-                        const updated = event.target.value
-                        patchDraft(current => ({ ...current, updated }))
-                      }}
+                      onChange={onDraftUpdatedChange}
                     />
                   </label>
                   <label className={css.field}>
@@ -1168,10 +1374,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     <Input
                       value={draft.confidence}
                       placeholder={t('fieldConfidencePlaceholder')}
-                      onChange={(event) => {
-                        const confidence = event.target.value
-                        patchDraft(current => ({ ...current, confidence }))
-                      }}
+                      onChange={onDraftConfidenceChange}
                     />
                   </label>
                 </div>
@@ -1180,10 +1383,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   <Input
                     value={draft.tags}
                     placeholder={t('fieldTagsPlaceholder')}
-                    onChange={(event) => {
-                      const tags = event.target.value
-                      patchDraft(current => ({ ...current, tags }))
-                    }}
+                    onChange={onDraftTagsChange}
                   />
                 </label>
                 <label className={css.field}>
@@ -1191,10 +1391,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   <Input
                     value={draft.sources}
                     placeholder={t('fieldSourcesPlaceholder')}
-                    onChange={(event) => {
-                      const sources = event.target.value
-                      patchDraft(current => ({ ...current, sources }))
-                    }}
+                    onChange={onDraftSourcesChange}
                   />
                 </label>
                 <div className={css.fieldRow}>
@@ -1203,10 +1400,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     <Input
                       value={draft.aliases}
                       placeholder={t('fieldAliasesPlaceholder')}
-                      onChange={(event) => {
-                        const aliases = event.target.value
-                        patchDraft(current => ({ ...current, aliases }))
-                      }}
+                      onChange={onDraftAliasesChange}
                     />
                   </label>
                   <label className={css.field}>
@@ -1214,10 +1408,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                     <Input
                       value={draft.contradicts}
                       placeholder={t('fieldContradictsPlaceholder')}
-                      onChange={(event) => {
-                        const contradicts = event.target.value
-                        patchDraft(current => ({ ...current, contradicts }))
-                      }}
+                      onChange={onDraftContradictsChange}
                     />
                   </label>
                 </div>
@@ -1256,10 +1447,10 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   )}
                 </div>
                 <div className={css.actions}>
-                  <Button variant="primary" disabled={saving} onClick={() => { void onSave() }}>
+                  <Button variant="primary" disabled={saving} onClick={onSaveClick}>
                     {saving ? t('saving') : t('save')}
                   </Button>
-                  <Button variant="ghost" onClick={() => { setDraft(null) }}>{t('cancel')}</Button>
+                  <Button variant="ghost" onClick={onCancelDraftClick}>{t('cancel')}</Button>
                 </div>
               </div>
             )}
@@ -1276,34 +1467,22 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   <h2 className={css.articleTitle}>{frontmatter.title}</h2>
                   <Tag tone="quiet">{t(TYPE_KEYS[frontmatter.type])}</Tag>
                   <Tag tone={statusTone(frontmatter.status)}>{t(STATUS_KEYS[frontmatter.status])}</Tag>
-                  <Button variant="ghost" onClick={() => { setDraft(draftOf(page)) }}>{t('edit')}</Button>
+                  <Button variant="ghost" onClick={onEditClick}>{t('edit')}</Button>
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setConfirmDelete(false)
-                      setAskPrompt(null)
-                      setRenameTarget(current => (current === null ? page.page.path : null))
-                    }}
+                    onClick={onRenameToggleClick}
                   >
                     {t('rename')}
                   </Button>
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setRenameTarget(null)
-                      setConfirmDelete(false)
-                      setAskPrompt(current => (current === null ? '' : null))
-                    }}
+                    onClick={onAskToggleClick}
                   >
                     {t('askAgent')}
                   </Button>
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setRenameTarget(null)
-                      setAskPrompt(null)
-                      setConfirmDelete(open => !open)
-                    }}
+                    onClick={onDeleteToggleClick}
                   >
                     {t('deletePage')}
                   </Button>
@@ -1315,14 +1494,14 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                       <Input
                         value={renameTarget}
                         placeholder={t('renameTargetPlaceholder')}
-                        onChange={(event) => { setRenameTarget(event.target.value) }}
+                        onChange={onRenameTargetChange}
                       />
                     </label>
                     <div className={css.actions}>
-                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onConfirmRename() }}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={onRenameConfirmClick}>
                         {t('renameConfirm')}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => { setRenameTarget(null) }}>{t('cancel')}</Button>
+                      <Button variant="ghost" size="sm" onClick={onRenameCancelClick}>{t('cancel')}</Button>
                     </div>
                   </div>
                 )}
@@ -1330,10 +1509,10 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                   <div className={css.inlineActionBar}>
                     <p className={css.hint}>{t('deleteConfirmText', { path: page.page.path })}</p>
                     <div className={css.actions}>
-                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onConfirmDelete() }}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={onDeleteConfirmClick}>
                         {t('deleteConfirmButton')}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => { setConfirmDelete(false) }}>{t('cancel')}</Button>
+                      <Button variant="ghost" size="sm" onClick={onDeleteCancelClick}>{t('cancel')}</Button>
                     </div>
                   </div>
                 )}
@@ -1343,13 +1522,13 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                       value={askPrompt}
                       placeholder={t('askAgentPlaceholder')}
                       aria-label={t('askAgentPlaceholder')}
-                      onChange={(event) => { setAskPrompt(event.target.value) }}
+                      onChange={onAskPromptChange}
                     />
                     <div className={css.actions}>
-                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={() => { void onSubmitAsk() }}>
+                      <Button variant="primary" size="sm" disabled={pageActionBusy} onClick={onAskSubmitClick}>
                         {t('askAgentSubmit')}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => { setAskPrompt(null) }}>{t('cancel')}</Button>
+                      <Button variant="ghost" size="sm" onClick={onAskCancelClick}>{t('cancel')}</Button>
                     </div>
                   </div>
                 )}
@@ -1429,7 +1608,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               <WikiRoutesPanel
                 t={t}
                 face={routesFace}
-                onOpenPage={(path) => { void openPage(path) }}
+                onOpenPage={onPanelOpenPage}
                 onFailure={setFailure}
               />
             )}
@@ -1438,7 +1617,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
               <WikiSourcesPanel
                 t={t}
                 face={sourcesFace}
-                onOpenPage={(path) => { void openPage(path) }}
+                onOpenPage={onPanelOpenPage}
                 onFailure={setFailure}
               />
             )}
@@ -1491,10 +1670,10 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                 <div className={css.healthHead}>
                   <h2 className={css.sectionTitle}>{t('healthTitle')}</h2>
                   <div className={css.actions}>
-                    <Button variant="outline" disabled={lintState === 'loading'} onClick={() => { void runLint() }}>
+                    <Button variant="outline" disabled={lintState === 'loading'} onClick={onLintClick}>
                       {lintState === 'loading' ? t('linting') : t('lint')}
                     </Button>
-                    <Button variant="outline" onClick={() => { void onDispatchLint() }}>
+                    <Button variant="outline" onClick={onLintDispatchClick}>
                       {t('lintDispatch')}
                     </Button>
                   </div>
@@ -1535,7 +1714,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                 <section className={css.section}>
                   <div className={css.healthHead}>
                     <h3 className={css.sectionTitle}>{t('schemaTitle')}</h3>
-                    <Button variant="ghost" size="sm" onClick={() => { void loadSchema() }}>
+                    <Button variant="ghost" size="sm" onClick={onSchemaLoadClick}>
                       {t('schemaLoad')}
                     </Button>
                   </div>
@@ -1553,7 +1732,7 @@ export function WikiPage(props: WikiPageProps): ReactNode {
                         }}
                       />
                       <div className={css.actions}>
-                        <Button variant="primary" disabled={schemaSaving} onClick={() => { void onSaveSchema() }}>
+                        <Button variant="primary" disabled={schemaSaving} onClick={onSaveSchemaClick}>
                           {schemaSaving ? t('saving') : t('schemaSave')}
                         </Button>
                       </div>

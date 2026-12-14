@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hunkRows } from '../src/diff-rows.ts'
+import { hunkRows } from '../src/client/diff-rows.ts'
 
 describe('hunkRows', () => {
   it('numbers context on both sides, deletions on the old side, and additions on the new side', () => {

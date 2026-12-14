@@ -7,12 +7,12 @@
  * everything asynchronous; a click on a row opens that row's comparison, and a
  * click on the row's action stages or unstages exactly that path.
  */
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import { Button, IconBranchOutlineRegular, IconRefreshOutlineRegular, Tooltip, hunkRows } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
-import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconBranchOutlineRegular, IconRefreshOutlineRegular, Tooltip, hunkRows } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GitDiff, GitFileEntry, GitHunk, GitSide, GitStatus } from '../contract.ts'
 import type { GitFace } from './face.ts'
 import type {} from './locales.ts'
@@ -121,6 +121,9 @@ interface EntryRowProps {
 function EntryRow({ entry, side, selection, state, tabId, signal, open, close, stage, unstage, t }: EntryRowProps): ReactNode {
   const opened = selection?.path === entry.path
   const letter = side === 'index' ? entry.index : entry.worktree
+  const toggleStage = useCallback((): void => {
+    if (side === 'index') unstage(tabId, entry.path, signal); else stage(tabId, entry.path, signal)
+  }, [entry.path, side, signal, stage, tabId, unstage])
   return (
     <li className={css.row} data-git-row={entry.path}>
       <div className={css.rowHead}>
@@ -137,7 +140,7 @@ function EntryRow({ entry, side, selection, state, tabId, signal, open, close, s
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => { if (side === 'index') unstage(tabId, entry.path, signal); else stage(tabId, entry.path, signal) }}
+          onClick={toggleStage}
         >
           {side === 'index' ? t('row.unstage') : t('row.stage')}
         </Button>
@@ -162,6 +165,11 @@ export function GitBody({ useTabInfo, useStore, actions, load, open, close, stag
   const { tab } = useTabInfo()
   const state = useStore(store => store.byTab[tab.id])
   const { signal } = tab
+  const commitDraft = useCallback((): void => {
+    /* v8 ignore next -- the commit button renders only with a bucket present. */
+    if (state === undefined) return
+    commit(tab.id, state.message, signal)
+  }, [commit, signal, state, tab.id])
   useEffect(() => {
     if (state !== undefined) return
     actions.start(tab.id)
@@ -247,7 +255,7 @@ export function GitBody({ useTabInfo, useStore, actions, load, open, close, stag
         variant="primary"
         size="sm"
         disabled={state.committing || stagedCount === 0 || state.message.trim() === ''}
-        onClick={() => { commit(tab.id, state.message, signal) }}
+        onClick={commitDraft}
       >
         {state.committing ? t('commit.committing') : t('commit.action')}
       </Button>

@@ -22,7 +22,11 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
+import type {
+  ModelCatalog,
+  SessionPromptRequest,
+  SessionRequestId,
+} from '../src/types.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { createSessionTestRemote } from './test-remote.ts'
@@ -784,4 +788,48 @@ it.each([new Error('catalog disconnected'), 'catalog disconnected'])('reports ca
     await expect(modelAvailable(ctx, { provider: 'deepseek-official', model: 'deepseek-chat' }))
       .rejects.toMatchObject({ code: 'session/model-unavailable', message: 'catalog disconnected' })
   } finally { read.mockRestore(); await ctx.fiber.dispose() }
+})
+
+describe('Web session catalog spellings over the models owner', () => {
+  it('serves the models-owner catalog and default-model initialization without a Session', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    const catalog: ModelCatalog = {
+      default: { provider: 'p', model: 'm' },
+      routableProviders: ['p'],
+      groups: [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
+      failures: [],
+    }
+    const initializeDefaultModel = vi.fn(() => Promise.resolve())
+    ctx.provide('modelController', {
+      catalog: () => Promise.resolve(catalog),
+      initializeDefaultModel,
+    } as never)
+    const remote = await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/default',
+    })
+
+    expect(expectValue(await remote.modelCatalog())).toBe(catalog)
+    expect(await remote.initializeDefaultModel()).toEqual({ ok: true, value: undefined })
+    expect(initializeDefaultModel).toHaveBeenCalledExactlyOnceWith()
+    await ctx.fiber.dispose()
+  })
+
+  it('fails loud when the settings-controller plugin is not composed', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    const remote = await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/default',
+    })
+
+    expect(await remote.modelCatalog()).toMatchObject({
+      ok: false,
+      error: { code: 'gateway/internal', message: expect.stringContaining('settings-controller') },
+    })
+    expect(await remote.initializeDefaultModel()).toMatchObject({
+      ok: false,
+      error: { code: 'gateway/internal' },
+    })
+    await ctx.fiber.dispose()
+  })
 })

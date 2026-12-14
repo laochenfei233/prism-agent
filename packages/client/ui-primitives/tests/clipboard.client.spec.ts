@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Clipboard read: the async API only, with a refused or missing host surfaced as a rejection. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readClipboard } from '../src/clipboard.ts'
+import { readClipboard } from '../src/client/clipboard.ts'
 
 const prior = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 

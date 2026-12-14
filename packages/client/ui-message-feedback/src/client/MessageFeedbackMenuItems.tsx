@@ -7,7 +7,8 @@
  * @module @deepseek-ai/dsh-client-ui-message-feedback/client/MessageFeedbackMenuItems
  */
 
-import { IconDislikeOutlineRegular, IconLikeOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback } from 'react'
+import { IconDislikeOutlineRegular, IconLikeOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageFeedbackRating } from '@deepseek-ai/dsh-message-feedback/types'
 import type { MessageFeedbackMenuProps } from './slots.ts'
 
@@ -18,16 +19,18 @@ import type { MessageFeedbackMenuProps } from './slots.ts'
  */
 export function MessageFeedbackMenuItems({ messageId, openDialog, useMenuOpenState, t }: MessageFeedbackMenuProps) {
   const [, setMenuOpen] = useMenuOpenState()
-  const choose = (rating: MessageFeedbackRating): void => {
+  const choose = useCallback((rating: MessageFeedbackRating): void => {
     setMenuOpen(false)
     openDialog(messageId, rating)
-  }
+  }, [messageId, openDialog, setMenuOpen])
+  const choosePositive = useCallback((): void => { choose('positive') }, [choose])
+  const chooseNegative = useCallback((): void => { choose('negative') }, [choose])
   return (
     <>
-      <MenuItemButton separatorBefore icon={<IconLikeOutlineRegular size={14} />} onSelect={() => { choose('positive') }}>
+      <MenuItemButton separatorBefore icon={<IconLikeOutlineRegular size={14} />} onSelect={choosePositive}>
         {t('menu.like')}
       </MenuItemButton>
-      <MenuItemButton icon={<IconDislikeOutlineRegular size={14} />} onSelect={() => { choose('negative') }}>
+      <MenuItemButton icon={<IconDislikeOutlineRegular size={14} />} onSelect={chooseNegative}>
         {t('menu.dislike')}
       </MenuItemButton>
     </>

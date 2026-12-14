@@ -118,6 +118,17 @@ export type ImportSessionsRowProps =
 type Translate = ImportSessionsRowProps['t']
 
 /**
+ * Props the import dialog reads, supplied alike by the General settings row and the import-page source card: the
+ * global standard hooks the slot runtime delivers to every component (`useRemoteAccess`, `useSessions`,
+ * `useWorkspaces`), the render factories, the injected import callbacks, and the namespace copy.
+ */
+export type ImportSessionsActionProps =
+  & Pick<ImportSessionsRowProps, 'useRemoteAccess' | 'useSessions' | 'useWorkspaces'>
+  & PropsRenderFactories
+  & InjectFace<DeepseekChatImportInjected>
+  & PropsLocale<'deepseekChatImport'>
+
+/**
  * Render the Data management row and, while open, its import dialog.
  * @param props - global hooks, the import callback, and the locale seat.
  * @returns the row, or nothing when the Peer may not import.
@@ -169,10 +180,17 @@ function isZip(file: File): boolean {
   return ZIP_TYPES.has(file.type) || file.name.toLowerCase().endsWith('.zip')
 }
 
-function ImportDialog({
+/**
+ * Render the import dialog: the source choice (account or archive), the Workspace picker, and the progress and result
+ * states. The General settings row and the import-page source card open it alike.
+ * @param props - the shared import seats (`ImportSessionsActionProps`), the session limit the Host named for the
+ * dialog, and the close callback.
+ * @returns the dialog.
+ */
+export function ImportDialog({
   importArchive, importAccount, loadAccount, signIn, formatTime, useAccountSource, renderFactorySlot, useSessions, useWorkspaces,
   maxSessions, onClose, reportError, t,
-}: ImportSessionsRowProps & { maxSessions: number | null; onClose: () => void }) {
+}: ImportSessionsActionProps & { maxSessions: number | null; onClose: () => void }) {
   const account = useAccountSource(state => state)
   const workspaces = useWorkspaces(state => state.items)
   const currentSessionId = useSessions(state => Object.values(state.byId)

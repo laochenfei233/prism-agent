@@ -43,6 +43,13 @@ The markdown knowledge vault. Each write is atomic, each read observes a whole f
 noteSchemaDue(agent: Agent | undefined): void
 
 /**
+ * Record that an agent wrote to the wiki during the active turn so turn-end
+ * candidate capture does not re-propose work already compiled.
+ * @param agent - The calling session's agent, when the call has one.
+ */
+noteTurnWrite(agent: Agent | undefined): void
+
+/**
  * Resolve the vault root, or fail loudly when the deployment set none.
  * @returns The absolute vault directory.
  */
@@ -50,18 +57,40 @@ vaultRoot(): string
 
 /**
  * Open the vault on first use: create the layout when absent, then open the
- * search cache. Idempotent, and concurrent callers share one attempt.
+ * search cache and candidate store. Idempotent, and concurrent callers share one attempt.
  * @returns The opened vault files.
  */
 async ready(): Promise<VaultFiles>
 
 /**
- * Search the vault, reconciling the cache against the files first.
+ * Search the vault, reconciling the cache against the files first and applying
+ * metadata/short-token fallback when the query includes terms shorter than 3 chars.
  * @param query - Literal query text.
  * @param filter - Narrowing applied on top of the query.
  * @returns Ranked hits, never more than the configured cap.
  */
 async search(query: string, filter: WikiSearchFilter): Promise<readonly WikiSearchHit[]>
+
+/**
+ * Run the deterministic multi-signal Knowledge Router over the vault.
+ * @param request - Incoming query, optional workspace, exclusions, and budgets.
+ * @returns Ranked hits and packed progressive-disclosure preview text.
+ */
+async route(request: WikiRouteRequest): Promise<WikiRouteResult>
+
+/**
+ * Read the declarative route table `<vaultRoot>/routes.yml`.
+ * @returns Parsed rules and optimistic revision (null when absent).
+ */
+async routes(): Promise<WikiRoutesDocument>
+
+/**
+ * Validate and store `<vaultRoot>/routes.yml` with optimistic concurrency.
+ * @param rules - Complete rule list to store.
+ * @param expectedRevision - Optional expected revision (`null` asserts file absence).
+ * @returns Stored rules and new revision.
+ */
+async saveRoutes(rules: readonly WikiRouteRule[], expectedRevision?: string | null): Promise<WikiRoutesDocument>
 
 /**
  * Read one page together with its links, backlinks, and cited sources.
@@ -76,6 +105,23 @@ async read(path: WikiPagePath): Promise<WikiPageView>
  * @returns The stored page.
  */
 async write(draft: WikiPageDraft): Promise<WikiPage>
+
+/**
+ * Delete one wiki page, refreshing `index.md` and `log.md`.
+ * @param path - Vault-relative page identity.
+ * @param expectedRevision - Optional revision the caller loaded.
+ * @returns nothing.
+ */
+async deletePage(path: WikiPagePath, expectedRevision?: string): Promise<void>
+
+/**
+ * Rename or move one wiki page, updating incoming wikilinks and `contradicts` references.
+ * @param fromPath - Existing vault-relative page path.
+ * @param toPath - Destination vault-relative page path.
+ * @param expectedRevision - Optional revision of `fromPath`.
+ * @returns The stored renamed page and updated referrer paths.
+ */
+async renamePage(fromPath: WikiPagePath, toPath: WikiPagePath, expectedRevision?: string): Promise<WikiRenameResult>
 
 /**
  * List every raw source with the pages that cite it.
@@ -136,6 +182,58 @@ async logTail(limit: number): Promise<readonly string[]>
  * @returns The `AGENTS.md` text.
  */
 async schema(): Promise<string>
+
+/**
+ * The vault schema paired with its optimistic concurrency revision.
+ * @returns `AGENTS.md` text and SHA-256 revision.
+ */
+async schemaDocument(): Promise<WikiSchemaDocument>
+
+/**
+ * Replace `<vaultRoot>/AGENTS.md` atomically, enforcing `maxPageChars` and `expectedRevision`.
+ * @param text - Replacement schema markdown.
+ * @param expectedRevision - Optional revision the caller loaded.
+ * @returns Updated schema document with its new revision.
+ */
+async saveSchema(text: string, expectedRevision?: string): Promise<WikiSchemaDocument>
+
+/**
+ * List every review candidate awaiting or past operator approval, newest first.
+ * @returns Stored candidate records.
+ */
+async candidates(): Promise<readonly WikiReviewCandidate[]>
+
+/**
+ * Whether `wiki_write` refuses a page carrying transient-progress wording,
+ * per the `progressWriteGate` config.
+ * @returns the gate state.
+ */
+progressWriteGate(): boolean
+
+/**
+ * Queue one pending review candidate. Callers that file from the Knowledge
+ * page omit the origin fields and the entry lands as a standalone manual
+ * note; `wiki_flag` and the memory curator pass through prism-core pass
+ * their own origin and referent.
+ * @param input - Title, summary text, optional workspace, and the caller's origin.
+ * @returns The stored pending candidate.
+ */
+async addCandidate(input: { readonly title: string readonly summary: string readonly workspace?: string | null readonly sourceKind?: WikiCandidateSourceKind readonly sourceRef?: string | null }): Promise<WikiReviewCandidate>
+
+/**
+ * Dismiss a pending review candidate without launching any agent.
+ * @param id - Candidate identifier.
+ * @param note - Optional dismissal reason.
+ * @returns The updated `rejected` candidate.
+ */
+async dismissCandidate(id: string, note?: string | null): Promise<WikiReviewCandidate>
+
+/**
+ * Launch an independent Review-Compiler Agent session after explicit user approval.
+ * @param request - Target candidate, raw source, lint pass, or wiki query.
+ * @returns Created session id (and approved candidate id when applicable).
+ */
+async dispatchReview(request: WikiReviewDispatchRequest): Promise<WikiReviewDispatchResult>
 ```
 
 Types: [Agent](core.zh.md)

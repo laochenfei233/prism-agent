@@ -13,7 +13,7 @@ import { BrowserSection } from './BrowserSection.tsx'
 import { BROWSER_SETTINGS_CSS } from './css.ts'
 import { en, NS, zh, type BrowserLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Browser extension settings copy. */
     'prismBrowser.settings': BrowserLocaleKey
