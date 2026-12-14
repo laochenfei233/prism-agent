@@ -100,13 +100,13 @@ The fork packages' `@types/react` and `@types/react-dom` take the ranges upstrea
 - [x] T6: run the generators, move the version fields and plugin pins, regenerate the plugin lockfiles, re-record the pairing records (covers: S2.9) (depends: T4)
 - [x] T7: review the silently merged marker, A3, A8, and bundle-row paths and the desktop bundler anchors (covers: S2.2, S2.3) (depends: T4)
 - [x] T8: run the checks, fix the drift they expose, and record each result (covers: S2.11) (depends: T5, T6, T7)
-- [ ] T11: move the desktop runtime to the Node 24 LTS line and pin the release workflow's Node version (covers: S2.12) (depends: T8)
-- [ ] T12: bump the primary runtime lock (Node 24.24.0, Python 3.15.3, the Python packages) and regenerate the third-party notices (covers: S2.12) (depends: T8)
-- [ ] T13: run `cargo update` under `apps/desktop/src-tauri` (covers: S2.12) (depends: T8)
-- [ ] T14: re-capture the dependency catalog on Node 24.24.0 and regenerate its document (covers: S2.12) (depends: T8)
+- [x] T11: move the desktop runtime to the Node 24 LTS line and pin the release workflow's Node version (covers: S2.12) (depends: T8)
+- [x] T12: bump the primary runtime lock (Node 24.24.0, Python 3.15.3, the Python packages) and regenerate the third-party notices (covers: S2.12) (depends: T8)
+- [x] T13: run `cargo update` under `apps/desktop/src-tauri` (covers: S2.12) (depends: T8)
+- [x] T14: re-capture the dependency catalog on Node 24.24.0 and regenerate its document (covers: S2.12) (depends: T8)
 - [x] T15: move the sensevoice recognizer to sherpa-onnx-node 2.x (covers: S2.12) (depends: T8)
 - [x] T16: re-run the checks the upgrades touch and record each result (covers: S2.11) (depends: T11, T12, T13, T14, T15)
-- [ ] T9: update the divergence index pair and add the changelog entry (covers: S2.10) (depends: T16)
+- [x] T9: update the divergence index pair and add the changelog entry (covers: S2.10) (depends: T16)
 - [ ] T10: independent review of the complete change, then finalize this document (depends: T9)
 
 ## [S4] Acceptance
