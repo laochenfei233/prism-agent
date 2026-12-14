@@ -43,7 +43,7 @@ function settleWithin(pending: Promise<void>, ms: number, signal: AbortSignal): 
 }
 
 /** The parsed target's host with its non-default port, or undefined for an unparsable target. */
-export function urlHeading(url: string): string | undefined {
+function urlHeading(url: string): string | undefined {
   try {
     const host = new URL(url).host
     return host === '' ? undefined : host
@@ -52,10 +52,12 @@ export function urlHeading(url: string): string | undefined {
   }
 }
 
-/** One CommonMark link re-parsing to the same text and target: the label escapes brackets, a bracketed destination survives separators. */
-export function markdownLink(text: string, url: string): string {
+/** One CommonMark link re-parsing to the same text and target: the label escapes brackets; a destination with separators wraps in `<>`. */
+function markdownLink(text: string, url: string): string {
   const label = text.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
-  const destination = /[()\s<>]/u.test(url) ? `<${url.replaceAll('<', '\\<').replaceAll('>', '\\>')}>` : url
+  const destination = /[()\s<>\\]/u.test(url)
+    ? `<${url.replaceAll('\\', '\\\\').replaceAll('<', '\\<').replaceAll('>', '\\>')}>`
+    : url
   return `[${label}](${destination})`
 }
 
@@ -208,7 +210,7 @@ export function registerContextMenus(
     id: 'open-in-app.url', target: 'url', order: 100,
     resolve: ({ sessionId, url, text }) => {
       const heading = urlHeading(url)
-      const markdown = text === undefined || text === '' ? undefined : markdownLink(text, url)
+      const markdown = markdownLink(text === undefined || text === '' ? url : text, url)
       return [
         ...(heading === undefined ? [] : [{ id: 'target', label: heading, heading: true }]),
         { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: ctx.sidebarRightTabs.get('browser') === undefined,
@@ -219,7 +221,7 @@ export function registerContextMenus(
           await navigator.clipboard.writeText(text)
           ctx.contextMenus.notify(t('menu.copied'), true)
         } }]),
-        ...(markdown === undefined ? [] : [{ id: 'copyMarkdown', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyMarkdownLink'), run: async () => {
+        ...([{ id: 'copyMarkdown', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyMarkdownLink'), run: async () => {
           await navigator.clipboard.writeText(markdown)
           ctx.contextMenus.notify(t('menu.copied'), true)
         } }]),

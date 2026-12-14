@@ -466,8 +466,12 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     try {
       watching = true
       const link = page.getByRole('link', { name: 'Website', exact: true })
-      await link.click({ button: 'right' })
+      await link.focus()
+      await page.keyboard.press('Shift+F10')
       const menu = page.getByRole('menu')
+      await menu.getByRole('menuitem', { name: 'Copy link address', exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await link.click({ button: 'right' })
       await menu.getByRole('menuitem', { name: 'Copy link address', exact: true }).waitFor()
       // The target row names the parsed host outside the keyboard walk.
       expect(await menu.getByText('example.com', { exact: true }).count()).toBe(1)

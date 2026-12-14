@@ -24,6 +24,7 @@ export interface MenuPlacement {
  * @param naturalHeight - card height at first visibility, uncapped.
  * @param rowHeight - one menu row's height, the smallest scrollable card.
  * @param viewportHeight - layout-viewport height.
+ * @param windowTop - the window's top inset for the card, mirroring `--dsh-menu-window-top`.
  * @returns the pinned side and its height cap.
  */
 export function decideMenuPlacement(
@@ -31,9 +32,10 @@ export function decideMenuPlacement(
   naturalHeight: number,
   rowHeight: number,
   viewportHeight: number,
+  windowTop: number = MENU_VIEWPORT_MARGIN,
 ): MenuPlacement {
-  const below = viewportHeight - MENU_VIEWPORT_MARGIN - Math.max(MENU_VIEWPORT_MARGIN, point.y + MENU_POINT_GAP)
-  const above = Math.min(viewportHeight - MENU_VIEWPORT_MARGIN, point.y - MENU_POINT_GAP) - MENU_VIEWPORT_MARGIN
+  const below = viewportHeight - windowTop - Math.max(windowTop, point.y + MENU_POINT_GAP)
+  const above = Math.min(viewportHeight - windowTop, point.y - MENU_POINT_GAP) - windowTop
   if (below < rowHeight && above < rowHeight) return { side: 'window', maxHeight: undefined }
   if (naturalHeight <= below) return { side: 'below', maxHeight: below }
   if (naturalHeight <= above) return { side: 'above', maxHeight: above }

@@ -302,19 +302,33 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   // already-visible menu. The side is decided once against the first visible
   // height and pinned with a scroll cap, so growth extends in place instead.
   const [placement, setPlacement] = useState<MenuPlacement | null>(null)
+  // The first visibility's uncapped card height: later re-fits must not read
+  // the height the previous opening's cap clamped.
+  const naturalHeightRef = useRef<number | null>(null)
+  // A point move is a new opening for consumers that reuse the component
+  // instance: drop the previous opening's sticky decision.
+  useLayoutEffect(() => {
+    setPlacement(null)
+    naturalHeightRef.current = null
+  }, [pointX, pointY])
   const measurePlacement = (): MenuPlacement | null => {
     if (point === undefined || !portal || !open || exiting !== undefined) return null
     const list = listRef.current
     if (list === null || list.querySelector('[role="menuitem"]') === null) return null
     const rowHeight = Number.parseFloat(getComputedStyle(list).getPropertyValue('--dsh-menu-row-height'))
-    return decideMenuPlacement(point, list.offsetHeight, Number.isFinite(rowHeight) ? rowHeight : 34, window.innerHeight)
+    const windowTop = Number.parseFloat(getComputedStyle(list).getPropertyValue('--dsh-menu-window-top'))
+    return decideMenuPlacement(point, naturalHeightRef.current ?? list.offsetHeight,
+      Number.isFinite(rowHeight) ? rowHeight : 34, window.innerHeight, Number.isFinite(windowTop) ? windowTop : 12)
   }
   // Runs after every render until rows first become visible; the pinned side
   // then stays until the viewport resizes.
   useLayoutEffect(() => {
     if (placement !== null) return
     const measured = measurePlacement()
-    if (measured !== null) setPlacement(measured)
+    if (measured !== null) {
+      naturalHeightRef.current = listRef.current?.offsetHeight ?? null
+      setPlacement(measured)
+    }
   })
   useLayoutEffect(() => {
     if (!open || exiting !== undefined || point === undefined || !portal) return

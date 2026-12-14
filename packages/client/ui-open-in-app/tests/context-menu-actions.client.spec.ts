@@ -356,9 +356,31 @@ it('names the target host and copies the link text and Markdown form of a link',
   const bare = { kind: 'url', value: { sessionId, url: 'https://example.com/plain', text: 'https://example.com/plain' } } as const
   expect((await h.resolve(bare)).source.getSnapshot().map(item => item.id))
     .toEqual(['open-in-app.url/target', 'open-in-app.url/sidebar', 'open-in-app.url/external', 'open-in-app.url/copyMarkdown', 'open-in-app.url/copy'])
-  // Targets without captured text keep the original rows around the heading.
+  // An empty label copies the Markdown form with the address as its label.
+  const empty = { kind: 'url', value: { sessionId, url: 'https://example.com/empty', text: '' } } as const
+  await h.choose(empty, 'open-in-app.url/copyMarkdown')
+  expect(h.writeText).toHaveBeenLastCalledWith('[https://example.com/empty](https://example.com/empty)')
+  // Targets without captured text keep the rows around the heading, with the address label.
   expect((await h.resolve({ kind: 'url', value: { sessionId, url: 'https://example.com/x' } })).source.getSnapshot().map(item => item.id))
-    .toEqual(['open-in-app.url/target', 'open-in-app.url/sidebar', 'open-in-app.url/external', 'open-in-app.url/copy'])
+    .toEqual(['open-in-app.url/target', 'open-in-app.url/sidebar', 'open-in-app.url/external', 'open-in-app.url/copyMarkdown', 'open-in-app.url/copy'])
+})
+
+it('reports copy failures and escapes backslash destinations', async () => {
+  const h = await boot()
+  const target = { kind: 'url', value: { sessionId, url: 'https://example.com/a_b\\c(d)', text: 'Broken path' } } as const
+  const menu = await h.resolve(target)
+  await h.choose(target, 'open-in-app.url/copyText')
+  h.writeText.mockRejectedValueOnce(new Error('denied'))
+  menu.select('open-in-app.url/copyText')
+  await vi.waitFor(() => { expect(h.failure).toHaveBeenCalledWith('menu.copyFailed') })
+  await h.choose(target, 'open-in-app.url/copyMarkdown')
+  const markdown = h.writeText.mock.lastCall![0]
+  expect(markdown).toBe('[Broken path](<https://example.com/a_b\\\\c(d)>)')
+  // The copy re-parses to the copied text and the copied target.
+  const paragraph = (parseGfm(`a ${markdown} b`).children[0]) as Paragraph
+  const anchor = paragraph.children.find(child => child.type === 'link') as Extract<Paragraph['children'][number], { type: 'link' }>
+  expect(anchor.url).toBe(target.value.url)
+  expect(anchor.children.filter(child => 'value' in child).map(child => child.value).join('')).toBe('Broken path')
 })
 
 it('distinguishes completed, requested and cancelled saves and surfaces rejected saves', async () => {
