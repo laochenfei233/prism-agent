@@ -105,8 +105,8 @@ export function collectDependencies(input: unknown): { version: string; rows: De
   const packages = record(lock['packages'], 'packages')
   const consumer = record(packages[''], 'consumer')
   const requested = record(consumer['dependencies'], 'consumer dependencies')
-  if (Object.keys(requested).length !== 1 || requested[PACKAGE] !== 'latest') {
-    throw new Error(`dependency-catalog: consumer must request only ${PACKAGE}@latest`)
+  if (Object.keys(requested).length !== 1 || requested[PACKAGE] !== 'next') {
+    throw new Error(`dependency-catalog: consumer must request only ${PACKAGE}@next`)
   }
   const entries = new Map(Object.entries(packages).filter(([location]) => location !== '')
     .map(([location, entry]) => [location, parseEntry(entry, location)]))
@@ -197,7 +197,7 @@ function renderCatalog(lock: unknown, metadata: ResolutionMetadata): string {
   return `${JSON.stringify({
     package: PACKAGE,
     version,
-    requested: `${PACKAGE}@latest`,
+    requested: `${PACKAGE}@next`,
     resolution: metadata,
     dependencies: deduplicateDependencies(rows),
   }, null, 2)}\n`
@@ -260,7 +260,7 @@ async function refreshResolution(): Promise<void> {
   const temporary = await mkdtemp(join(tmpdir(), 'dsh-dependency-catalog-'))
   try {
     writeFileSync(join(temporary, 'package.json'), `${JSON.stringify({
-      name: 'dsh-dependency-catalog', version: '0.0.0', private: true, dependencies: { [PACKAGE]: 'latest' },
+      name: 'dsh-dependency-catalog', version: '0.0.0', private: true, dependencies: { [PACKAGE]: 'next' },
     }, null, 2)}\n`)
     const environment = createNpmResolutionEnvironment(temporary)
     const npm = await runNpm(['--version'], temporary, environment)
