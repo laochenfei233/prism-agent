@@ -92,13 +92,13 @@ The fork packages' `@types/react` and `@types/react-dom` take the ranges upstrea
 
 ## Tasks
 
-- [ ] T1: materialize the merge-tree result on the resync branch with the content-collided paths unstaged (covers: S2.1) (depends: none)
-- [ ] T2: apply the deletion set: A1, A10, and the modify/delete and rename/delete paths (covers: S2.3) (depends: T1)
-- [ ] T3: resolve the mechanical files: root and CLI manifests, `pnpm-workspace.yaml` (A4), lockfile, tsconfig aggregates and aliases, bundle manifests; re-verify A8 (covers: S2.2) (depends: T2)
-- [ ] T4: resolve the 226 content collisions by directory batch: `packages/client`, then documentation and notes, then scripts and the remaining packages (covers: S2.2) (depends: T3)
-- [ ] T5: move fork-owned code off the removed APIs: projection cache, tool registry, client specifiers, React pins, session harnesses, guardrails overlays and tool lists (covers: S2.4, S2.5, S2.6, S2.7, S2.8) (depends: T3)
-- [ ] T6: run the generators, move the version fields and plugin pins, regenerate the plugin lockfiles, re-record the pairing records (covers: S2.9) (depends: T4)
-- [ ] T7: review the silently merged marker, A3, A8, and bundle-row paths and the desktop bundler anchors (covers: S2.2, S2.3) (depends: T4)
+- [x] T1: materialize the merge-tree result on the resync branch with the content-collided paths unstaged (covers: S2.1) (depends: none)
+- [x] T2: apply the deletion set: A1, A10, and the modify/delete and rename/delete paths (covers: S2.3) (depends: T1)
+- [x] T3: resolve the mechanical files: root and CLI manifests, `pnpm-workspace.yaml` (A4), lockfile, tsconfig aggregates and aliases, bundle manifests; re-verify A8 (covers: S2.2) (depends: T2)
+- [x] T4: resolve the 226 content collisions by directory batch: `packages/client`, then documentation and notes, then scripts and the remaining packages (covers: S2.2) (depends: T3)
+- [x] T5: move fork-owned code off the removed APIs: projection cache, tool registry, client specifiers, React pins, session harnesses, guardrails overlays and tool lists (covers: S2.4, S2.5, S2.6, S2.7, S2.8) (depends: T3)
+- [x] T6: run the generators, move the version fields and plugin pins, regenerate the plugin lockfiles, re-record the pairing records (covers: S2.9) (depends: T4)
+- [x] T7: review the silently merged marker, A3, A8, and bundle-row paths and the desktop bundler anchors (covers: S2.2, S2.3) (depends: T4)
 - [ ] T8: run the checks, fix the drift they expose, and record each result (covers: S2.11) (depends: T5, T6, T7)
 - [ ] T11: move the desktop runtime to the Node 24 LTS line and pin the release workflow's Node version (covers: S2.12) (depends: T8)
 - [ ] T12: bump the primary runtime lock (Node 24.24.0, Python 3.15.3, the Python packages) and regenerate the third-party notices (covers: S2.12) (depends: T8)

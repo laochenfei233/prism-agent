@@ -92,13 +92,13 @@ A1、A4、A8、A10 按[差异索引](../spec/fork-upstream-divergence.zh.md)的�
 
 ## Tasks
 
-- [ ] T1: 在同步分支上物化 merge-tree 的结果，内容冲突路径保持未暂存（covers: S2.1）（depends: none）
-- [ ] T2: 应用删除集：A1、A10，以及改/删和重命名/删除路径（covers: S2.3）（depends: T1）
-- [ ] T3: 解决机械性文件：根清单和 CLI 清单、`pnpm-workspace.yaml`（A4）、锁文件、tsconfig 聚合与别名、bundle 清单；重新核对 A8（covers: S2.2）（depends: T2）
-- [ ] T4: 按目录分批解决 226 个内容冲突：先 `packages/client`，再文档和笔记，最后 scripts 和其余包（covers: S2.2）（depends: T3）
-- [ ] T5: 把本分支自有代码从被移除的 API 上迁走：投影缓存、工具注册表、客户端引用方式、React 固定版本、会话夹具、guardrails overlay 与工具名单（covers: S2.4, S2.5, S2.6, S2.7, S2.8）（depends: T3）
-- [ ] T6: 运行生成器，更新版本字段和插件固定版本，重新生成插件锁文件，重新记录配对（covers: S2.9）（depends: T4）
-- [ ] T7: 复核静默合并的带标记路径、A3、A8 和 bundle 行路径，以及桌面打包脚本的锚点（covers: S2.2, S2.3）（depends: T4）
+- [x] T1: 在同步分支上物化 merge-tree 的结果，内容冲突路径保持未暂存（covers: S2.1）（depends: none）
+- [x] T2: 应用删除集：A1、A10，以及改/删和重命名/删除路径（covers: S2.3）（depends: T1）
+- [x] T3: 解决机械性文件：根清单和 CLI 清单、`pnpm-workspace.yaml`（A4）、锁文件、tsconfig 聚合与别名、bundle 清单；重新核对 A8（covers: S2.2）（depends: T2）
+- [x] T4: 按目录分批解决 226 个内容冲突：先 `packages/client`，再文档和笔记，最后 scripts 和其余包（covers: S2.2）（depends: T3）
+- [x] T5: 把本分支自有代码从被移除的 API 上迁走：投影缓存、工具注册表、客户端引用方式、React 固定版本、会话夹具、guardrails overlay 与工具名单（covers: S2.4, S2.5, S2.6, S2.7, S2.8）（depends: T3）
+- [x] T6: 运行生成器，更新版本字段和插件固定版本，重新生成插件锁文件，重新记录配对（covers: S2.9）（depends: T4）
+- [x] T7: 复核静默合并的带标记路径、A3、A8 和 bundle 行路径，以及桌面打包脚本的锚点（covers: S2.2, S2.3）（depends: T4）
 - [ ] T8: 运行检查，修复检查暴露的漂移，逐项记录结果（covers: S2.11）（depends: T5, T6, T7）
 - [ ] T11: 把桌面运行时迁到 Node 24 LTS 系列，并固定发布流水线的 Node 版本（covers: S2.12）（depends: T8）
 - [ ] T12: 升级主运行时清单（Node 24.24.0、Python 3.15.3、Python 包）并重新生成第三方声明（covers: S2.12）（depends: T8）
