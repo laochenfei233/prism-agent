@@ -12,8 +12,8 @@
   en: fa4f498cad277b75
   zh: 340124c143f3b066
 /deepseek-ai-dsh-frame-forwarding/table-of-contents:
-  en: c3b8fef41f1df8fa
-  zh: 76b30825de64228a
+  en: 5163cf3b0e765765
+  zh: 81a0600301a417d5
 /deepseek-ai-dsh-frame-forwarding/use-this-package:
   en: f159f188c1d4403b
   zh: 0f62265daef65e18
@@ -30,5 +30,8 @@
   en: 4f0eadf94828e66e
   zh: 97d3eb3e79199354
 /deepseek-ai-dsh-frame-forwarding/known-limitations-and-deferred-work:
-  en: a3536bd3fde4d66f
-  zh: 71988997f9e601f1
+  en: f6201635bd3dff43
+  zh: 0c0c59f8d836da07
+/deepseek-ai-dsh-frame-forwarding/known-limitations-and-deferred-work/dev-note:
+  en: 47a67d915af48f86
+  zh: a283b69f8e472455

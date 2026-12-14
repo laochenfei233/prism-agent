@@ -18,6 +18,7 @@ A Host plugin that renders in its own native process can show those frames in th
 - [Understand the implementation](#understand-the-implementation)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
 
 -----
 
@@ -106,3 +107,13 @@ None.
 - On Windows the receiver opens each producer process to duplicate its frame handles, so a producer must run as the Host's user at or below the Host's integrity level. The receiver cannot open a producer elevated above the Host and closes that connection during the handshake without a Host diagnostic.
 - On Windows the receiver keeps one listening pipe instance and opens the next only after it hands a candidate the current one, so a process of the Host's user that connects with a wrong credential every few milliseconds can keep the pipe busy. A producer retries a busy pipe until its connection deadline, 10 seconds by default or the timeout passed to `dsh_frame_forwarding_connect_with_options`, and gives up early only after the pipe name has been absent for 500 ms without interruption; every busy reply restarts that count. Such a storm therefore fails a producer only if it lasts until the deadline, with `receiver unavailable`, or `connection cancelled or timed out` when the producer passed a timeout. A second listening instance would close the gap.
 - On Windows, when the producer's GPU differs from Chromium's, a producer trimming an invisible view returns its source allocations but not its relay targets and staging surfaces: they keep their GPU memory and their share of `maxBytes` at the largest allocation size until the connection ends.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers</summary>
+
+The [native suite](tests/native.host.spec.ts) drives the receiver against an in-process producer over the local transport: handshake capabilities, credit, and settlements run without a shell. Upstream runs its Desktop bridge and Kit frames e2e suites against its Electron Desktop; this tree does not carry that shell, so those suites are not here.
+
+</details>

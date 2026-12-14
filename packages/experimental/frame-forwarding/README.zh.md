@@ -18,6 +18,7 @@ kind: "package-reference"
 - [实现说明](#understand-the-implementation)
 - [模型体验](#model-experience)
 - [已知限制和后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -106,3 +107,13 @@ Client 半边从启动到销毁都消费 Client 的 `sharedTexture` 服务（由
 - 在 Windows 上，接收器打开每个 producer 进程以复制其帧句柄，因此 producer 必须以 Host 的用户身份、在不高于 Host 的完整性级别下运行。接收器无法打开权限高于 Host 的 producer，会在握手时关闭该连接，且 Host 不记录诊断。
 - Windows 上接收端只保留一个监听管道实例，把当前实例交给候选连接之后才打开下一个；因此 Host 用户的某个进程若每隔几毫秒就用错误凭据连接一次，可以让管道一直处于忙碌状态。producer 遇到忙碌的管道会一直重试到连接期限（默认 10 秒，或传给 `dsh_frame_forwarding_connect_with_options` 的超时）；只有管道名称连续 500 ms 不存在时才会提前放弃，而每次收到忙碌回复都会重新计时。因此这种风暴只有持续到期限才会让 producer 失败：报 `receiver unavailable`，传了超时则报 `connection cancelled or timed out`。再保留一个监听实例即可消除这段空档。
 - 在 Windows 上，当 producer 的 GPU 与 Chromium 的不同时，producer 为不可见视图收缩时只归还源分配，不归还中继目标与暂存 surface：它们按最大分配尺寸继续占用显存和 `maxBytes` 份额，直到连接结束。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文</summary>
+
+[原生套件](tests/native.host.spec.ts)以进程内 producer 驱动接收器走本地传输：握手能力、信用与结算无需外壳即可运行。上游针对其 Electron Desktop 运行 Desktop 桥与 Kit 帧 e2e 套件；本树不携带该外壳，因此这里没有这些套件。
+
+</details>

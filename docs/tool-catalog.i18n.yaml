@@ -371,6 +371,24 @@
 /tool-schema-catalog/deepseek-ai-dsh-experimental-tool-worktree/exit-worktree:
   en: d0e4d70d5b5f607e
   zh: 17000fe015d8d76a
+/tool-schema-catalog/prism-prism-meeting:
+  en: f85e7f8a6e20dd47
+  zh: f85e7f8a6e20dd47
+/tool-schema-catalog/prism-prism-meeting/meeting-minutes-ask:
+  en: f3c1a597c03c6f74
+  zh: 91bd676f72eb03b0
+/tool-schema-catalog/prism-prism-meeting/meeting-minutes-create:
+  en: 8917d81c2f3e2d36
+  zh: 8d93043f797c2b23
+/tool-schema-catalog/prism-prism-meeting/meeting-minutes-get:
+  en: 47993e57bf6962b4
+  zh: 608fcd73d2947e39
+/tool-schema-catalog/prism-prism-meeting/meeting-minutes-list:
+  en: 2eeca8e00e6213e0
+  zh: 3af55a9906e0769c
+/tool-schema-catalog/prism-prism-meeting/meeting-minutes-summarize:
+  en: 6b4e608dbaa9fae6
+  zh: a82f3b8c56705364
 /tool-schema-catalog/deepseek-ai-dsh-tool-workflow:
   en: bb38a9d29f46563c
   zh: bb38a9d29f46563c
@@ -392,3 +410,9 @@
 /tool-schema-catalog/deepseek-ai-dsh-tool-web/web-search:
   en: cc1ad38bf0006710
   zh: 324eacb827a09e93
+/tool-schema-catalog/deepseek-ai-dsh-experimental-tool-meeting-minutes:
+  en: 6fbb82eca883302e
+  zh: 6fbb82eca883302e
+/tool-schema-catalog/deepseek-ai-dsh-experimental-tool-meeting-minutes/meeting-minutes:
+  en: 65cdc3997b95590f
+  zh: 28a7d949caf562f4
