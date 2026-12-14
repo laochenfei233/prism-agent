@@ -1,16 +1,26 @@
 ---
 feature: context-menu-placement
-status: in-progress
-updated: 2026-12-14
-branch: fix/context-menu-placement
-commits: null
+status: delivered
+updated: 2026-12-15
+branch: fix/context-menu-placement (worktree .worktrees/context-menu-placement)
+commits: 0baab89c68..7bc1407641
 ---
 
 # 右键菜单定位、打开方式与网页链接操作
 
 ## Report
 
-设计已确认，实施中。工作树位于 `.worktrees/context-menu-placement`，基于 `master`（0baab89c68）。本稿将「更多内容」理解为在聊天中查看链接目标并复制不同格式的链接。跳位尚未在浏览器复现。
+**What was built** — 指针锚定的右键弹窗在首次绘制前测量一次，按 [menu-placement.ts](../../../packages/client/ui-primitives/src/menu-placement.ts) 决定「下方 / 上方 / 整窗」并钉住（`data-menu-fixed-side` + 滚动上限）：打开后内容增长只在已选方向延伸、超高内部滚动，不再重新执行 CSS 翻转；水平越界仍只做最小漂移，视口尺寸变化按原触发点重算。组件实例复用时点位变化即重置决策。子菜单在触发行完全滚出父卡时关闭（退化矩形不误关）。聊天 HTTP(S) 链接的 url 菜单新增非交互主机名信息行（`URL.host` 含非默认端口，超长保留末尾）、「复制链接文字」（文字为空或与地址相同时省略）与「复制为 Markdown 链接」（空标签用地址作标签，括号转义、含分隔符的目标加角括号），聊天侧经 ChatView 的 target 转发可见文字，工具链接等无文字来源的目标保持三行原样。
+
+**Verification** — `pnpm run typecheck`、`pnpm run build:artifacts`、`pnpm run build:check` 均 exit 0；触碰文件的 oxlint 0 错误（仓库级 lint 与 doc-sync 在 prism-* 等文件上存在 0baab89c68 即有的失败，见 Journey）。单测：menu-placement 7、menu-submenu（含滚出关闭）、菜单其余 spec 28、ui-context-menu 24、ui-open-in-app 18（含剪贴板拒绝与 parseGfm 回解析）、ui-chat 1108、markdown DOM 奇偶 86，全部通过。浏览器 e2e `apps/web/tests/context-menus.e2e.ts`（3 平台各一遍）24 通过、9 失败，9 个失败恰为 3 个预存用例 × 3 平台，在 0baab89c68 基线工作树上签名完全一致；三个新用例（增长钉边、双侧不足钉较宽侧、链接目标与文字/Markdown 复制）全过。修复前的红跑记录到：菜单先贴触发点（top=392），注入行高增长后翻至窗口（top=12），即本稿要消除的跳位。
+
+**Journey log**
+
+- 第一次 `build:artifacts` 在源码编辑中途运行，产出了新旧混合的前端包，此后的红跑绿跑都不可信；且 `pnpm ... | tail` 这类管道把两次真实失败（typecheck、client-bundle）的退出码盖成了 0。门禁命令一律不接管道、以后缀 `echo "gate:$?"` 收尾。
+- Playwright 的 Chromium 下载在本机必须走本地代理（127.0.0.1:32808）才可达；其自带下载器两次中断，最终把已下好的完整版 Chromium 复制改名为 headless shell 完成本地安装（仅本机缓存，不影响仓库）。
+- 「双侧都不足」的菜单打开时已被钉在上限处，注入行高后卡片高度不再变化——此时要用视口 `scrollHeight` 的增量识别增长，卡片高度轮询只对未封顶的打开有效。
+- 给 `ContextMenuTargetMap` 或 `MarkdownMenuTarget` 增加字段时必须同步 ChatView 的 Markdown target 转发：聊天把 `text` 丢在了 switch 里，url 菜单无声回退到旧行为。
+- 三个上下文菜单 e2e 在本 Windows 主机上于 master 基线即以相同签名失败（分隔线计数、快捷键轮询、工作区菜单行）；用一次性基线工作树核对后按预存处理，未当作回归追查。
 
 ## [S1] Problem
 
@@ -30,7 +40,7 @@ commits: null
 
 ### S2.2 两处「打开方式」
 
-文件右键菜单中，应用列表与父菜单相距 4 CSS 像素，顶部对齐「打开方式」行。右侧放不下时向左展开，底部不足时仅上移必要距离。鼠标斜穿间隙进入列表时保持子菜单可用。父列表滚动时跟随触发行，触发行完全滚出可见区域时关闭子菜单。两侧都放不下时，点击或键盘确认后在原面板进入应用列表，返回时恢复父行焦点和滚动位置。仅悬停不切页。
+会话菜单的「在应用中打开」子菜单中，应用列表与父菜单相距 4 CSS 像素，顶部对齐「打开方式」行。右侧放不下时向左展开，底部不足时仅上移必要距离。鼠标斜穿间隙进入列表时保持子菜单可用。父列表滚动时跟随触发行，触发行完全滚出可见区域时关闭子菜单。两侧都放不下时，点击或键盘确认后在原面板进入应用列表，返回时恢复父行焦点和滚动位置。仅悬停不切页。
 
 文档预览工具栏的同名按钮用于选择预览器。菜单默认在按钮下方右对齐，空间不足时向上或就近收边。仅在复现偏移时修改该入口。两处均保留当前候选来源和选择行为，Escape 取消时不执行操作。
 
@@ -47,10 +57,10 @@ commits: null
 
 ## Tasks
 
-- [ ] T1 通过真实浏览器记录跳位，补充能在修复前失败的定位回归用例。（depends: none，covers: S2.1、S2.2）
-- [ ] T2 根据复现证据修正根菜单与「打开方式」定位，验证键盘、滚动和窄窗口行为。（depends: T1，covers: S2.1、S2.2）
-- [ ] T3 补充链接目标、文字和 Markdown 复制用例，接入现有 URL 菜单与本地化提示。（depends: none，covers: S2.3）
-- [ ] T4 更新受影响的文档和快照，运行相关测试、构建与浏览器验收，完成独立审查。（depends: T2、T3）
+- [x] T1 通过真实浏览器记录跳位，补充能在修复前失败的定位回归用例。（depends: none，covers: S2.1、S2.2）
+- [x] T2 根据复现证据修正根菜单与「打开方式」定位，验证键盘、滚动和窄窗口行为。（depends: T1，covers: S2.1、S2.2）
+- [x] T3 补充链接目标、文字和 Markdown 复制用例，接入现有 URL 菜单与本地化提示。（depends: none，covers: S2.3）
+- [x] T4 更新受影响的文档和快照，运行相关测试、构建与浏览器验收，完成独立审查。（depends: T2、T3）
 
 ## [S4] Acceptance
 
