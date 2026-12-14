@@ -346,6 +346,10 @@ class SingleExeBuild {
       // Production deployment omits workspace tooling such as Electron's patched signer.
       '--config.allow-unused-patches=true',
       '--config.node-linker=hoisted',
+      // Real files, not store hardlinks: the staged tree's node-pty prebuilds
+      // must differ from the source package on disk, or fs.cp rejects the
+      // prepareNativePty copy as a self-copy (same inode) on Windows.
+      '--config.package-import-method=copy',
       `--config.pnpmfile=${join(root, 'scripts/python-runtime-deploy.pnpmfile.mjs')}`,
       '--config.link-workspace-packages=true',
       '--config.hoist-workspace-packages=false',
