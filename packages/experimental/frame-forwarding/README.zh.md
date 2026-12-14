@@ -18,7 +18,6 @@ kind: "package-reference"
 - [实现说明](#understand-the-implementation)
 - [模型体验](#model-experience)
 - [已知限制和后续工作](#known-limitations-and-deferred-work)
-- [开发备注](#dev-note)
 
 -----
 
@@ -48,7 +47,7 @@ Desktop 在 macOS 和 Windows 的安装包中预装帧接收器。预览 bundle 
 
 插件从 Desktop Host 取得预装模块的绝对路径，首次使用时校验构建清单中的平台、协议版本和握手能力，再加载接收器。源码开发时运行 `pnpm --dir apps/desktop run build:native`。
 
-原生 producer 接口目前仅供内部集成使用。[设计决策](../../../.agents/notes/implemented/architecture/2026-10-15-desktop-shared-texture-api.zh.md#native-producer-sdk)说明了暂缓发布 SDK 的原因。
+原生 producer 接口目前仅供内部集成使用。
 
 **稳定性。** 本包是 experimental：Host 与 Client 服务的破坏性变更随其 semver 发布。包名不带 `experimental` 前缀，因此它移出实验分组时，引用它的 bundle patch 和 profile 保持有效；依赖隔离和晋升仍由实验性分类约束。线上协议为版本 2，接收器拒绝其他版本的 producer；同一版本内只通过增加双方都检查的握手能力来演进：接收器拒绝缺少它所要求能力的 producer，producer 拒绝不确认 producer 所依赖能力的接收器。
 
@@ -72,7 +71,7 @@ Desktop 在 macOS 和 Windows 的安装包中预装帧接收器。预览 bundle 
 <a id="understand-the-implementation"></a>
 ## 实现说明
 
-工作区将[原生接收器](native/receiver.cc)和传输源码放在插件目录，由 Desktop 按目标架构编译。插件 npm 包不含原生源码和二进制文件。每个通道是一个稳定的监听端；每个 producer 连接拥有自己的 Mach 端口或管道实例、帧与分配、信用和中继状态，[通道记录](../../../.agents/notes/implemented/architecture/2026-10-18-frame-forwarding-channels.zh.md)持有交接的理由。producer 的 GPU 与 Chromium 的不同时，Windows 接收器把每一帧读回并上传到 Chromium 的 adapter，读回后即归还 producer 的信用；producer 标记为可替换的帧（`frame_replaceable`，由 `dsh_frame_forwarding_submit_latest` 设置）随后会替换尚未开始上传的已暂存可替换帧，而请求帧按顺序保持排队。
+工作区将[原生接收器](native/receiver.cc)和传输源码放在插件目录，由 Desktop 按目标架构编译。插件 npm 包不含原生源码和二进制文件。每个通道是一个稳定的监听端；每个 producer 连接拥有自己的 Mach 端口或管道实例、帧与分配、信用和中继状态。producer 的 GPU 与 Chromium 的不同时，Windows 接收器把每一帧读回并上传到 Chromium 的 adapter，读回后即归还 producer 的信用；producer 标记为可替换的帧（`frame_replaceable`，由 `dsh_frame_forwarding_submit_latest` 设置）随后会替换尚未开始上传的已暂存可替换帧，而请求帧按顺序保持排队。
 
 Windows 中继按分配保留跨 staging 槽使用的导入纹理，仅为同一 NT 对象且尺寸一致的帧复用。分配退役时先清除缓存导入再返还额度；未完成的 GPU 复制继续持有其源纹理直至完成。
 
@@ -80,7 +79,6 @@ Host 的 [forwarder](src/host/forwarder.ts) 在一个共享预算下创建接收
 
 Client 半边从启动到销毁都消费 Client 的 `sharedTexture` 服务（由共享纹理 Client 插件从 Desktop preload 桥接提供，没有打开的通道时也是如此），按元数据中的 `rx` 把每个纹理路由到其接收通道并释放不带元数据的纹理，通过 `viewport` Remote 发送 viewport，并按序号应用通道状态，每份快照替换它已知的状态；新快照中缺失的通道报告为 `lost`，因为 renderer 无法得知它为何关闭。已关闭通道的状态保留到其消费者解除挂载；没有消费者的已关闭通道只保留最新的 64 个，以便迟到的消费者仍能得知其关闭。关闭接收通道时，Client 先移除它的帧与事件回调，再通知关闭监听器，因此监听器可以重新连接同一 `rx`。[接收通道](src/client/rx.ts)只持有正在绘制的帧和其后至多一帧最新的流帧，因此 Host 的每通道上限即可约束 renderer，无需自己的队列。
 
-Desktop 内部的共享纹理服务、Mach ingress 以及把句柄带进 Electron Main 的跳转归 [Desktop 应用](../../../apps/desktop/README.zh.md)所有；本包持有它们唯一的认领，[设计记录](../../../.agents/notes/implemented/architecture/2026-10-15-desktop-shared-texture-api.zh.md)持有归属的理由。
 
 -----
 
@@ -108,13 +106,3 @@ Desktop 内部的共享纹理服务、Mach ingress 以及把句柄带进 Electro
 - 在 Windows 上，接收器打开每个 producer 进程以复制其帧句柄，因此 producer 必须以 Host 的用户身份、在不高于 Host 的完整性级别下运行。接收器无法打开权限高于 Host 的 producer，会在握手时关闭该连接，且 Host 不记录诊断。
 - Windows 上接收端只保留一个监听管道实例，把当前实例交给候选连接之后才打开下一个；因此 Host 用户的某个进程若每隔几毫秒就用错误凭据连接一次，可以让管道一直处于忙碌状态。producer 遇到忙碌的管道会一直重试到连接期限（默认 10 秒，或传给 `dsh_frame_forwarding_connect_with_options` 的超时）；只有管道名称连续 500 ms 不存在时才会提前放弃，而每次收到忙碌回复都会重新计时。因此这种风暴只有持续到期限才会让 producer 失败：报 `receiver unavailable`，传了超时则报 `connection cancelled or timed out`。再保留一个监听实例即可消除这段空档。
 - 在 Windows 上，当 producer 的 GPU 与 Chromium 的不同时，producer 为不可见视图收缩时只归还源分配，不归还中继目标与暂存 surface：它们按最大分配尺寸继续占用显存和 `maxBytes` 份额，直到连接结束。
-
-<a id="dev-note"></a>
-### 开发备注
-
-<details>
-<summary>维护者工作上下文</summary>
-
-[原生 e2e](tests/receiver-native.e2e.ts) 编译测试用 producer，并用复制的凭据连接独立的 producer 进程，在崩溃后待扣住的帧释放即接管，拒绝测试用的其他协议版本、不具备可转交通道或不具备 producer-local handles 的 producer，并把被收缩的 producer 的空闲分配交给共享其预算的另一个通道。[Desktop 桥 e2e](tests/desktop-bridge-native.e2e.ts) 挂载实现 Desktop sink ABI 的 fixture sink：可交付状态之外的帧和 metadata 非法的帧不提交、直接归还信用；提交的帧以其标识作为 metadata，sink 释放后归还信用；invalidated 结算先停止通道再释放；Desktop 拒绝单帧时 sink 保持挂载，sink 失去连接时被解除，之后的帧交给 JavaScript；receiver 关闭后到达的结算也是安全的；Desktop 的 addon 已构建时，帧经 Desktop 的 hop sink 送进 Desktop 的 ingress 并遵循 Main 的结算。[Kit 帧 e2e](tests/kit-frames-native.e2e.ts) 在已安装 Kit 的 LibreOffice 进程中打开一份两页演示文稿，把其帧转给进程内的 Desktop 并读取 IOSurface 像素：按请求渲染的帧以其标识符到达、释放后归还信用；Desktop 扣住全部放映帧时放映状态仍继续推进，随后释放一帧即送达最新的幻灯片；正常替换和崩溃后的替代引擎都只在前一个引擎的帧释放后连接，并以重放的 viewport 渲染；已安装 Kit 的协议版本与本接收器不同时跳过该 e2e。原生测试均在 macOS 上构建 Desktop 原生模块 后用 `pnpm exec vitest run --config vitest.e2e.config.ts packages/experimental/frame-forwarding` 运行；Desktop 桥 e2e 也在 Windows 上运行。
-
-</details>

@@ -8,7 +8,6 @@
         # languages it declares. A language the selected provider rejects fails
         # the preference write, so the shared default has to fit both.
         language: zh
-        defaultProvider: auto
         autoOrder: [deepseek-asr, sensevoice-local]
     - id: speech-to-text-sensevoice
       name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'

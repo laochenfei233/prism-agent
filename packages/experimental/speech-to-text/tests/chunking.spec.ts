@@ -91,7 +91,7 @@ describe('transcribeCapped', () => {
     const spec: SpeechSpec = {
       provider: {
         info: { id: 'free' as SpeechProviderId, name: 'free', location: 'cloud', languages: ['auto'] },
-        transcribe: async input => { calls.push(input.audio); return result },
+        transcribe: async (input) => { calls.push(input.audio); return result },
       },
       audio, language: 'auto',
     }
@@ -110,7 +110,7 @@ describe('transcribeCapped', () => {
     const spec: SpeechSpec = {
       provider: {
         info: { id: 'capped' as SpeechProviderId, name: 'capped', location: 'cloud', languages: ['auto'], maxAudioSeconds: 2 },
-        transcribe: async input => { sizes.push(input.audio.byteLength); return results[call++]! },
+        transcribe: async (input) => { sizes.push(input.audio.byteLength); return results[call++]! },
       },
       audio, language: 'zh', model: 'm',
     }
@@ -148,7 +148,7 @@ describe('registry chunking', () => {
       let calls = 0
       const remove = service.register({
         info: { id: 'capped' as SpeechProviderId, name: 'capped', location: 'cloud', languages: ['auto'], maxAudioSeconds: 2 },
-        transcribe: async input => {
+        transcribe: async (input) => {
           calls++
           return { text: `piece ${calls}`, audioSeconds: parseWave(input.audio), inferenceSeconds: 0 }
         },

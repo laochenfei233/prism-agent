@@ -3006,6 +3006,131 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 
 <a id="deepseek-aidsh-tool-workflow"></a>
 
+## `@prism/prism-meeting`
+
+### `meeting_minutes_ask`
+
+就一场会议提出一个问题，并持久化这一问答交流。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    },
+    "question": {
+      "type": "string",
+      "description": "The question to answer from the meeting transcript."
+    }
+  },
+  "required": [
+    "id",
+    "question"
+  ]
+}
+```
+
+来源：[`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_create`
+
+从完整的会议转写创建一条持久化的会议记录。在转写文本可用之后再使用本工具。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Short meeting title."
+    },
+    "participants": {
+      "type": "array",
+      "description": "Participant display names in meeting order.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "transcript": {
+      "type": "string",
+      "description": "Complete meeting transcript."
+    },
+    "audioSeconds": {
+      "type": "number",
+      "description": "Nonnegative recognized-audio duration in seconds; omit for a text import."
+    }
+  },
+  "required": [
+    "title",
+    "transcript"
+  ]
+}
+```
+
+来源：[`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_get`
+
+读取一场持久化的会议，包括其转写与当前摘要。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+来源：[`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_list`
+
+列出持久化的会议，但不带转写。需要某场会议的转写时，再读取那一场。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源：[`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_summarize`
+
+使用部署配置的会议模型为一场会议生成并持久化摘要。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+来源：[`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+五个显式的持久化会议操作。目录只登记服务身份，因为 schema 采集从不执行；真正执行需要会议服务及其配置的存储、语音与 LLM 依赖。
+
+
+<a id="deepseek-aidsh-tool-workflow"></a>
+
 ## `@deepseek-ai/dsh-tool-workflow`
 
 ### `workflow`
@@ -3167,3 +3292,51 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 来源：[`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。
+
+## `@deepseek-ai/dsh-experimental-tool-meeting-minutes`
+
+### `meeting_minutes`
+
+转录一份会议录音，并为其准备会议纪要结构。录音必须是 16 kHz 单声道 16 位 PCM WAV 文件；其他格式请先转换。本工具会把转录文本写在录音旁边，并返回其预览。它不会写入纪要：请读取返回的转录文本（预览被截断时读取文件），然后自行把纪要写入建议路径，并填充返回的结构。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "audio_path": {
+      "type": "string",
+      "description": "Path to the recording, relative to the workspace or absolute. Must be 16 kHz mono PCM16 WAV."
+    },
+    "title": {
+      "type": "string",
+      "description": "Meeting title. Defaults to the recording file name."
+    },
+    "participants": {
+      "type": "array",
+      "description": "Names of the people in the meeting. The recognizer does not identify speakers, so only what you are told.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "template": {
+      "type": "string",
+      "description": "Minutes structure to fill. Defaults to default.",
+      "enum": [
+        "default",
+        "detailed",
+        "action-focused",
+        "decision"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "description": "Language hint for the recognizer; omit to use this composition's configured default."
+    }
+  },
+  "required": [
+    "audio_path"
+  ]
+}
+```
+
+来源：[`packages/experimental/tool-meeting-minutes/src/index.ts`](../packages/experimental/tool-meeting-minutes/src/index.ts)

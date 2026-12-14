@@ -9,7 +9,7 @@ import { HttpSpeechProvider } from '../src/provider.ts'
 import { readGoogleResult } from '../src/google.ts'
 import { readAzureResult } from '../src/azure.ts'
 
-vi.mock('node:crypto', async importOriginal => {
+vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>()
   return { ...actual, randomUUID: () => 'fixed-uuid' }
 })
@@ -195,8 +195,8 @@ describe('aws-transcribe', () => {
       + `Signature=${GOLDEN_AWS}`)
     const startRaw = start?.init.body
     const startBody = JSON.parse(typeof startRaw === 'string' ? startRaw : Buffer.from(startRaw as Uint8Array).toString('utf8')) as {
-      TranscriptionJobName: string; LanguageCode: string
-      Media: { MediaFileUri: string }; OutputBucketName: string
+      TranscriptionJobName: string, LanguageCode: string
+      Media: { MediaFileUri: string }, OutputBucketName: string
     }
     expect(startBody.TranscriptionJobName).toBe('prism-asr-fixed-uuid')
     expect(startBody.LanguageCode).toBe('zh-CN')

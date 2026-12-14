@@ -18,11 +18,11 @@ function fakeForm(initial: SpeechServiceConfig[]): {
       status: 'ready', value: { services }, base: undefined, user: undefined,
       revision, writable: true,
     }),
-    subscribe: listener => {
+    subscribe: (listener) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    mutate: async mutations => {
+    mutate: async (mutations) => {
       for (const mutation of mutations) ops.push({ path: mutation.path, ...(mutation.op === 'set' ? { value: mutation.value } : {}) })
       const mutation = mutations[0]
       if (mutation !== undefined && mutation.op === 'set' && mutation.path[0] === 'services') {
@@ -47,12 +47,12 @@ function fakeOperations(configured: Record<string, boolean> = {}): {
   return {
     calls,
     operations: {
-      describeKeys: async refs => {
+      describeKeys: async (refs) => {
         calls.keys++
         return Object.fromEntries(refs.map(ref => [ref, configured[ref] ?? false]))
       },
       storeKey: async (ref, value) => { calls.stored.push([ref, value]); configured[ref] = true; return undefined },
-      removeKey: async ref => { calls.removed.push(ref); configured[ref] = false; return undefined },
+      removeKey: async (ref) => { calls.removed.push(ref); configured[ref] = false; return undefined },
       roster: async () => ({
         providers: [
           { id: 'sensevoice-local', name: 'SenseVoiceSmall (INT8)', phase: 'ready', languages: ['auto', 'zh'] },
@@ -61,7 +61,7 @@ function fakeOperations(configured: Record<string, boolean> = {}): {
         selected: 'sensevoice-local',
         language: 'zh',
       }),
-      configure: async providerId => { calls.selected.push(providerId); return undefined },
+      configure: async (providerId) => { calls.selected.push(providerId); return undefined },
     },
   }
 }
@@ -74,7 +74,7 @@ const SERVICES: SpeechServiceConfig[] = [
 ]
 
 function mounted(initial: SpeechServiceConfig[] = SERVICES, configured: Record<string, boolean> = { DEEPSEEK_API_KEY: true }):
-  { store: SpeechSettingsStore; ops: { path: readonly string[]; value?: unknown }[]; calls: ReturnType<typeof fakeOperations>['calls'] } {
+{ store: SpeechSettingsStore; ops: { path: readonly string[]; value?: unknown }[]; calls: ReturnType<typeof fakeOperations>['calls'] } {
   const { form, ops } = fakeForm(initial)
   const { operations, calls } = fakeOperations(configured)
   return { store: new SpeechSettingsStore(form, operations), ops, calls }

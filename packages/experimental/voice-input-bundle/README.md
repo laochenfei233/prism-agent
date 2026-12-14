@@ -10,7 +10,6 @@ English | [中文](README.zh.md)
 ## Summary
 
 This optional bundle composes a speech Service Definition, a local SenseVoice recognizer, an online DashScope recognizer, built-in DeepSeek and DashScope HTTP services, authenticated Remote and browser microphone control. Shipped profiles leave it disabled. Recognition runs on this machine by default; selecting the online recognizer streams audio to that service instead and needs no model download.
-This optional bundle composes a speech Service Definition, DeepSeek cloud and local SenseVoice providers, authenticated Remote and browser microphone control. Shipped profiles leave it disabled.
 
 ## Table of Contents
 
@@ -48,8 +47,7 @@ The local and duplex recognizers accept `zh`, the composed default language. Sen
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` adds the five voice rows, selects `sensevoice-local` as the default recognizer and supplies the provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
-The static `cordis.patch.yml` adds the five voice rows, sets `defaultProvider: auto` with `autoOrder: [deepseek-asr, sensevoice-local]`, and supplies the local provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
+The static `cordis.patch.yml` adds the five voice rows, selects `sensevoice-local` as the default recognizer (automatic selection follows `autoOrder: [deepseek-asr, sensevoice-local]`), and supplies the provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
 
 </details>
 

@@ -18,7 +18,6 @@ A Host plugin that renders in its own native process can show those frames in th
 - [Understand the implementation](#understand-the-implementation)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
 
 -----
 
@@ -48,7 +47,7 @@ Config, read by the Host plugin only: `maxFrames` (frames per channel that the p
 
 The plugin reads the absolute addon path from Desktop Host, checks the build record for the platform, protocol version and handshake capabilities it requires, then loads the receiver on first use. For development builds run `pnpm --dir apps/desktop run build:native`.
 
-The native producer interface is internal. The [design decision](../../../.agents/notes/implemented/architecture/2026-10-15-desktop-shared-texture-api.md#native-producer-sdk) explains why SDK publication is deferred.
+The native producer interface is internal.
 
 **Stability.** The package is experimental: breaking changes to its Host and Client services follow its semver. Its package name carries no `experimental` prefix, so bundle patches and profiles that name it keep their reference when it leaves the experimental group; the experimental classification still governs its dependency isolation and promotion. The wire protocol is at version 2, and a receiver refuses a producer of another version; within a version it changes only by adding handshake capabilities that both sides check, so a receiver refuses a producer without a capability it requires, and a producer refuses a receiver that does not acknowledge one the producer relies on.
 
@@ -72,7 +71,7 @@ Frame forwarding is the only native-rendering API plugins use; these are its gua
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-The workspace keeps the [native receiver](native/receiver.cc) and transport alongside the plugin. Desktop compiles them for its target architecture. The plugin’s npm package excludes the native sources and binary. Each channel is a stable listener; each producer connection owns its Mach ports or pipe instance, its frames and allocations, its credit, and its relay state, and the [channel note](../../../.agents/notes/implemented/architecture/2026-10-18-frame-forwarding-channels.md) owns the handoff rationale. When the producer's GPU differs from Chromium's, the Windows receiver reads each frame back and uploads it to Chromium's adapter, returning the producer's credit after the readback; a frame the producer marks replaceable (`frame_replaceable`, set by `dsh_frame_forwarding_submit_latest`) then replaces staged replaceable frames whose upload has not begun, while request frames stay queued in order.
+The workspace keeps the [native receiver](native/receiver.cc) and transport alongside the plugin. Desktop compiles them for its target architecture. The plugin’s npm package excludes the native sources and binary. Each channel is a stable listener; each producer connection owns its Mach ports or pipe instance, its frames and allocations, its credit, and its relay state. When the producer's GPU differs from Chromium's, the Windows receiver reads each frame back and uploads it to Chromium's adapter, returning the producer's credit after the readback; a frame the producer marks replaceable (`frame_replaceable`, set by `dsh_frame_forwarding_submit_latest`) then replaces staged replaceable frames whose upload has not begun, while request frames stay queued in order.
 
 Windows relay keeps one import per allocation across staging slots, reusing it only for the same NT object and dimensions. Allocation retirement clears cached imports before returning credit; active GPU copies retain their source until completion.
 
@@ -80,7 +79,6 @@ The Host [forwarder](src/host/forwarder.ts) creates receivers under one shared b
 
 The Client half consumes the Client `sharedTexture` service (which the shared-texture Client plugin provides from Desktop's preload bridge) from its start to its disposal, also while no channel is open, routes each texture to its receive channel by the `rx` in its metadata and releases textures that carry none, sends viewports through the `viewport` Remote, and applies channel states in sequence order, with each snapshot replacing the states it knew; a channel absent from a new snapshot is reported `lost`, since the renderer cannot know why it closed. A closed channel's state stays until its consumer detaches, and only the 64 newest closed channels without a consumer keep theirs, so a late consumer still learns of the closure. Closing a receive channel detaches its frame and event callbacks before notifying close listeners, so a listener can reconnect the same `rx`. A [receive channel](src/client/rx.ts) holds only the frame being drawn and at most one newest stream frame behind it, so the Host's per-channel limit bounds the renderer without a queue of its own.
 
-Desktop's internal shared-texture service, the Mach ingress, and the hop that carries handles into Electron Main belong to the [Desktop application](../../../apps/desktop/README.md); this package holds their only claim, and the [design record](../../../.agents/notes/implemented/architecture/2026-10-15-desktop-shared-texture-api.md) owns the ownership rationale.
 
 -----
 
@@ -108,13 +106,3 @@ None.
 - On Windows the receiver opens each producer process to duplicate its frame handles, so a producer must run as the Host's user at or below the Host's integrity level. The receiver cannot open a producer elevated above the Host and closes that connection during the handshake without a Host diagnostic.
 - On Windows the receiver keeps one listening pipe instance and opens the next only after it hands a candidate the current one, so a process of the Host's user that connects with a wrong credential every few milliseconds can keep the pipe busy. A producer retries a busy pipe until its connection deadline, 10 seconds by default or the timeout passed to `dsh_frame_forwarding_connect_with_options`, and gives up early only after the pipe name has been absent for 500 ms without interruption; every busy reply restarts that count. Such a storm therefore fails a producer only if it lasts until the deadline, with `receiver unavailable`, or `connection cancelled or timed out` when the producer passed a timeout. A second listening instance would close the gap.
 - On Windows, when the producer's GPU differs from Chromium's, a producer trimming an invisible view returns its source allocations but not its relay targets and staging surfaces: they keep their GPU memory and their share of `maxBytes` at the largest allocation size until the connection ends.
-
-<a id="dev-note"></a>
-### Dev Note
-
-<details>
-<summary>Working context for maintainers</summary>
-
-The [native e2e](tests/receiver-native.e2e.ts) compiles a test producer, connects separate producer processes with a copied credential, takes over after a crash once the held frame is released, refuses test producers built with another protocol version, without transferable channels, or without producer-local handles, and returns a trimmed producer's idle allocation to another channel sharing its budget. The [Desktop bridge e2e](tests/desktop-bridge-native.e2e.ts) attaches a fixture sink that implements Desktop's sink ABI: frames outside the deliverable state and frames with invalid metadata return their credit without a presentation, a presented frame carries its identity as metadata and returns its credit when the sink releases it, an invalidated settlement stops the channel before the release, a frame Desktop refuses leaves the sink attached while a sink that lost its connection is detached so later frames reach JavaScript, and settlements after the receiver closed are safe; when Desktop's addons are built, frames cross Desktop's hop sink into Desktop's ingress and follow Main's settlements. The [Kit frames e2e](tests/kit-frames-native.e2e.ts) opens a two-slide deck in the installed Kit's LibreOffice process, forwards its frames to an in-process Desktop, and reads IOSurface pixels: requested frames arrive under their identifiers and return credit on release; while Desktop holds every slideshow frame the slideshow state still advances, then one release delivers the newest slide; and a replacement engine, normally and after a crash, connects only after the previous engine's frame is released and renders at the replayed viewport; it is skipped while the installed Kit speaks another protocol version than this receiver. The native suites run with `pnpm exec vitest run --config vitest.e2e.config.ts packages/experimental/frame-forwarding` on macOS after the Desktop native build; the Desktop bridge e2e also runs on Windows.
-
-</details>

@@ -11,7 +11,7 @@ Desktop product events use the optional [product analytics service](../product-a
 
 ## Summary
 
-Browse grouped or flat Session lists, choose a Workspace for a new Session, and manage both (add, rename, reorder, search, fork, archive, delete); the row menu and hover buttons are plugin-extensible slot lists. Sessions carry a browser-local annotation (favorite, review-later, priority, tags, note) applied by rows, filters, search, and batch mode. Pending interactions appear as warning dots growing the row's second line for the waiting package's render; subagent- and side-origin Sessions stay hidden. An idle, unarchived row with active scheduled tasks shows a clock mark, and its hover card lists those tasks. Canonically distinct folder paths remain separate Workspaces. Adding a Workspace requires a composed directory picker; without one, adding is unavailable.
+Browse grouped or flat Session lists, choose a Workspace for a new Session, and manage both; the row menu and hover buttons are plugin-extensible slot lists. Sessions carry a browser-local annotation (favorite, review-later, priority, tags, note) applied by rows, filters, search, and batch mode. Pending interactions appear as warning dots growing the row's second line for the waiting package's render; subagent- and side-origin Sessions stay hidden. An idle, unarchived row with active scheduled tasks shows a clock mark whose hover card lists them. Canonically distinct folder paths remain separate Workspaces. A composed directory picker is required to add a Workspace.
 
 ## Table of Contents
 

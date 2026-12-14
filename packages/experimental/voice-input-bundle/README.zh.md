@@ -10,7 +10,6 @@ kind: "package-bundle"
 ## 概述
 
 此可选 Bundle 组合语音服务定义、本地 SenseVoice 识别器、DashScope 在线识别器、内置的 DeepSeek 与 DashScope HTTP 服务、带认证的 Remote 与浏览器麦克风控件。随包配置默认禁用。识别默认在本机运行；选择在线识别器会把音频流式传输到该服务，且无需下载模型。
-此可选 Bundle 组合语音服务定义、DeepSeek 云端与本地 SenseVoice Provider、带认证的 Remote 与浏览器麦克风控件。随包配置默认禁用。
 
 ## 目录
 
@@ -48,8 +47,7 @@ Bundle 详情列出组合的每个识别器及其处理位置。
 <details>
 <summary>维护者信息 — 点击展开</summary>
 
-静态 `cordis.patch.yml` 添加五个语音条目，选择 `sensevoice-local` 作为默认识别器，并通过 `dshHomePath` 提供 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
-静态 `cordis.patch.yml` 添加五个语音条目，设置 `defaultProvider: auto` 与 `autoOrder: [deepseek-asr, sensevoice-local]`，并通过 `dshHomePath` 提供本地 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
+静态 `cordis.patch.yml` 添加五个语音条目，选择 `sensevoice-local` 作为默认识别器（自动选择遵循 `autoOrder: [deepseek-asr, sensevoice-local]`），并通过 `dshHomePath` 提供 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
 
 </details>
 

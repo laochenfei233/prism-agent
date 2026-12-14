@@ -3000,6 +3000,130 @@ Enabled through the Change requests & worktrees bundle on Web and Desktop; other
 
 <a id="deepseek-aidsh-tool-workflow"></a>
 
+## `@prism/prism-meeting`
+
+### `meeting_minutes_ask`
+
+Ask one question about a meeting and persist the question/answer exchange.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    },
+    "question": {
+      "type": "string",
+      "description": "The question to answer from the meeting transcript."
+    }
+  },
+  "required": [
+    "id",
+    "question"
+  ]
+}
+```
+
+Source: [`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_create`
+
+Create a durable meeting record from a complete transcript. Use this after transcript text is available.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Short meeting title."
+    },
+    "participants": {
+      "type": "array",
+      "description": "Participant display names in meeting order.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "transcript": {
+      "type": "string",
+      "description": "Complete meeting transcript."
+    },
+    "audioSeconds": {
+      "type": "number",
+      "description": "Nonnegative recognized-audio duration in seconds; omit for a text import."
+    }
+  },
+  "required": [
+    "title",
+    "transcript"
+  ]
+}
+```
+
+Source: [`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_get`
+
+Read one durable meeting, including its transcript and current summary.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+Source: [`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_list`
+
+List durable meetings without their transcripts. Read one meeting when its transcript is needed.
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+Source: [`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+### `meeting_minutes_summarize`
+
+Generate and persist a summary for one meeting using the deployment-configured meeting model.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Meeting id."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+Source: [`packages/prism/prism-meeting/src/tools.ts`](../packages/prism/prism-meeting/src/tools.ts)
+
+Five explicit durable-meeting operations. The catalog stubs only the service identity because schema harvest never executes; live execution requires the meeting service and its configured storage, speech, and LLM dependencies.
+
+<a id="deepseek-aidsh-tool-workflow"></a>
+
 ## `@deepseek-ai/dsh-tool-workflow`
 
 ### `workflow`
@@ -3160,3 +3284,51 @@ Search the web for current information. Returns an optional summary answer and a
 Source: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
+
+## `@deepseek-ai/dsh-experimental-tool-meeting-minutes`
+
+### `meeting_minutes`
+
+Transcribe one meeting recording and prepare a meeting-minutes structure for it. The recording must be a 16 kHz mono 16-bit PCM WAV file; convert anything else first. This tool writes the transcript next to the recording and returns a preview of it. It does NOT write the minutes: read the returned transcript (the file, when the preview is truncated), then write the minutes yourself to the suggested path, filling in the returned structure.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "audio_path": {
+      "type": "string",
+      "description": "Path to the recording, relative to the workspace or absolute. Must be 16 kHz mono PCM16 WAV."
+    },
+    "title": {
+      "type": "string",
+      "description": "Meeting title. Defaults to the recording file name."
+    },
+    "participants": {
+      "type": "array",
+      "description": "Names of the people in the meeting. The recognizer does not identify speakers, so only what you are told.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "template": {
+      "type": "string",
+      "description": "Minutes structure to fill. Defaults to default.",
+      "enum": [
+        "default",
+        "detailed",
+        "action-focused",
+        "decision"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "description": "Language hint for the recognizer; omit to use this composition's configured default."
+    }
+  },
+  "required": [
+    "audio_path"
+  ]
+}
+```
+
+Source: [`packages/experimental/tool-meeting-minutes/src/index.ts`](../packages/experimental/tool-meeting-minutes/src/index.ts)

@@ -47,12 +47,12 @@ async function boot(baseUrl: string): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-openai-composition-'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
-    "- id: speech-to-text",
+    '- id: speech-to-text',
     "  name: '@deepseek-ai/dsh-experimental-speech-to-text'",
     '  config:',
     '    defaultProvider: openai-transcription',
     '    language: auto',
-    "- id: speech-to-text-openai",
+    '- id: speech-to-text-openai',
     "  name: '@deepseek-ai/dsh-experimental-speech-to-text-openai'",
     '  config:',
     '    model: whisper-1',
