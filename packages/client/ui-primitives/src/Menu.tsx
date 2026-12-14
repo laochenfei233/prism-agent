@@ -8,6 +8,7 @@ import { SubmenuPanel } from './SubmenuPanel.tsx'
 import { usePointerGrace } from './pointer-grace.ts'
 import { isBehindModal } from './useModalLayer.ts'
 import { observeComposition } from './keyboard-composition.ts'
+import { decideMenuPlacement, type MenuPlacement } from './menu-placement.ts'
 import { focusWithoutRing } from './focus.ts'
 import { touchModality } from './input-modality.ts'
 import { MenuSurface } from './MenuSurface.tsx'
@@ -40,6 +41,8 @@ export interface MenuLabel {
   type: 'label'
   id: string
   text: string
+  /** Clip overflow keeping the text's tail instead of its head. */
+  clip?: boolean
 }
 
 /** One primary-menu entry: a row, a separator, or a heading label. */
@@ -294,6 +297,31 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   const openRef = useRef(open)
   openRef.current = open
   const submenu = useMenuSubmenu({ open: open && exiting === undefined, items, footer, listRef, searchRowsRef, refocusAnchor })
+  // One sticky side per pointer-anchored opening: CSS fallbacks re-run whenever
+  // the card grows (rows arriving after opening, taller rows), which moves an
+  // already-visible menu. The side is decided once against the first visible
+  // height and pinned with a scroll cap, so growth extends in place instead.
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null)
+  const measurePlacement = (): MenuPlacement | null => {
+    if (point === undefined || !portal || !open || exiting !== undefined) return null
+    const list = listRef.current
+    if (list === null || list.querySelector('[role="menuitem"]') === null) return null
+    const rowHeight = Number.parseFloat(getComputedStyle(list).getPropertyValue('--dsh-menu-row-height'))
+    return decideMenuPlacement(point, list.offsetHeight, Number.isFinite(rowHeight) ? rowHeight : 34, window.innerHeight)
+  }
+  // Runs after every render until rows first become visible; the pinned side
+  // then stays until the viewport resizes.
+  useLayoutEffect(() => {
+    if (placement !== null) return
+    const measured = measurePlacement()
+    if (measured !== null) setPlacement(measured)
+  })
+  useLayoutEffect(() => {
+    if (!open || exiting !== undefined || point === undefined || !portal) return
+    const redecide = (): void => { setPlacement(measurePlacement()) }
+    window.addEventListener('resize', redecide)
+    return () => window.removeEventListener('resize', redecide)
+  }, [open, exiting, point, portal])
   const submenuEvents = useRef<Pick<typeof submenu, 'contains' | 'activeList' | 'returnToParent'>>(submenu)
   submenuEvents.current = submenu
   const close = useRef(onClose)
@@ -568,9 +596,10 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     )}
   </>
   const visible = exiting === undefined && !submenu.page
-  const cardStyle: CSSProperties & { '--dsh-menu-visible-rows'?: number } = {
+  const cardStyle: CSSProperties & { '--dsh-menu-visible-rows'?: number; '--dsh-menu-side-cap'?: string } = {
     positionAnchor: portal ? anchorName : undefined,
     ...(maxVisibleRows === undefined ? {} : { '--dsh-menu-visible-rows': maxVisibleRows }),
+    ...(placement?.maxHeight === undefined ? {} : { '--dsh-menu-side-cap': `${placement.maxHeight}px` }),
   }
   const updateSearch = (value: string): void => {
     if (viewportRef.current !== null) viewportRef.current.scrollTop = 0
@@ -584,6 +613,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       style={cardStyle}
       data-anchor-side={portal ? side : undefined}
       data-anchor-align={portal ? align : undefined}
+      data-menu-fixed-side={point !== undefined && portal && placement !== null ? placement.side : undefined}
       data-match-anchor-width={portal && minWidthFromAnchor ? '' : undefined}
       data-menu-popup={visible && hasSearch ? '' : undefined}
       role={visible && !hasSearch ? 'menu' : undefined}

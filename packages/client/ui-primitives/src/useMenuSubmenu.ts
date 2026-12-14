@@ -77,7 +77,13 @@ export function useMenuSubmenu(options: {
     const parent = listRef.current
     if (!visible || panel === null || parent === null || trigger === null) { setNeedsPage(null); return }
     const measureRow = (): void => {
-      panel.style.setProperty('--dsh-submenu-row-offset', `${trigger.getBoundingClientRect().top - parent.getBoundingClientRect().top}px`)
+      const rowRect = trigger.getBoundingClientRect()
+      const cardRect = parent.getBoundingClientRect()
+      // A row scrolled fully outside its card anchors no side card: the child closes.
+      // Degenerate rects (no layout yet, hidden cards) never read as outside.
+      if (cardRect.height > 0 && rowRect.height > 0
+        && (rowRect.bottom <= cardRect.top || rowRect.top >= cardRect.bottom)) { collapse(); return }
+      panel.style.setProperty('--dsh-submenu-row-offset', `${rowRect.top - cardRect.top}px`)
     }
     // The layout uses the side card's natural size, not the size a page layout gives it.
     const measure = (): void => {

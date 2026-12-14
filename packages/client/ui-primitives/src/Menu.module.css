@@ -126,6 +126,14 @@
   justify-self: safe var(--dsh-menu-wide-align, end);
 }
 
+/* Horizontal-only fallback for pinned placements: the side stays, the card
+ * shifts left to just fit when its width outgrows the space right of the point. */
+@position-try --dsh-menu-wide {
+  left: 12px;
+  right: 12px;
+  justify-self: safe var(--dsh-menu-wide-align, end);
+}
+
 /* Open above the anchor (empty-state workspace chip: figma 122:9481). */
 .sideTop {
   top: auto;
@@ -372,6 +380,16 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Clipped heading (a link target): overflow keeps the tail, mirroring how
+   path-like text stays recognizable from its right end. */
+.labelClip {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
 /* Separator endpoints align with the row content. The l2 stroke stays visible
  * on the menu surface. */
 .separator {
@@ -470,4 +488,26 @@
 .list[data-context-menu].scrollable {
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
+}
+
+/* Sticky per-opening placement for pointer-anchored cards: the side is decided
+ * once at first visibility (menu-placement.ts) and pinned here, so later growth
+ * extends in that direction and scrolls instead of re-running the flip
+ * fallbacks. Only the horizontal drift fallback remains. */
+.portal[data-menu-fixed-side='below'] {
+  position-try-fallbacks: --dsh-menu-wide;
+}
+.portal[data-menu-fixed-side='above'] {
+  top: var(--dsh-menu-window-top);
+  bottom: max(12px, calc(anchor(top) + 4px));
+  align-self: end;
+  position-try-fallbacks: --dsh-menu-wide;
+}
+.portal[data-menu-fixed-side='window'] {
+  top: var(--dsh-menu-window-top);
+  bottom: 12px;
+  position-try-fallbacks: --dsh-menu-wide;
+}
+.portal[data-menu-fixed-side].scrollable {
+  max-height: min(var(--dsh-menu-side-cap, calc(100dvh - 24px)), calc(100dvh - 24px));
 }
