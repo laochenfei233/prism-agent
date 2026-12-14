@@ -8,6 +8,8 @@ commits: 0baab89c68..7bc1407641
 
 # 右键菜单定位、打开方式与网页链接操作
 
+[English](context-menu-placement.md) | 中文
+
 ## Report
 
 **What was built** — 指针锚定的右键弹窗在首次绘制前测量一次，按 [menu-placement.ts](../../../packages/client/ui-primitives/src/menu-placement.ts) 决定「下方 / 上方 / 整窗」并钉住（`data-menu-fixed-side` + 滚动上限）：打开后内容增长只在已选方向延伸、超高内部滚动，不再重新执行 CSS 翻转；水平越界仍只做最小漂移，视口尺寸变化按原触发点重算。组件实例复用时点位变化即重置决策。子菜单在触发行完全滚出父卡时关闭（退化矩形不误关）。聊天 HTTP(S) 链接的 url 菜单新增非交互主机名信息行（`URL.host` 含非默认端口，超长保留末尾）、「复制链接文字」（文字为空或与地址相同时省略）与「复制为 Markdown 链接」（空标签用地址作标签，括号转义、含分隔符的目标加角括号），聊天侧经 ChatView 的 target 转发可见文字，工具链接等无文字来源的目标保持三行原样。

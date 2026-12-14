@@ -8,6 +8,8 @@ commits: 0baab89c68..7bc1407641
 
 # Context-menu placement, open-with, and web-link actions
 
+English | [中文](context-menu-placement.zh.md)
+
 ## Report
 
 **What was built** — A pointer-anchored context popup measures once before its first paint and decides one sticky side — below, above, or the window frame — per [menu-placement.ts](../../../packages/client/ui-primitives/src/menu-placement.ts), pinned through `data-menu-fixed-side` plus a scroll cap: content that arrives after opening extends in the chosen direction and scrolls instead of re-running the CSS flips; horizontal overflow still receives only the minimal drift, and a viewport resize re-fits from the original point. Consumers that reuse the component instance reset the decision when the point moves. A submenu closes once its parent row scrolls fully outside the parent card (degenerate rectangles never trigger it). The url menu of chat HTTP(S) links gains a non-interactive hostname heading (`URL.host` with its non-default port, tail-keeping clip), **Copy link text** (omitted when the text is empty or equals the address), and **Copy as Markdown link** (an empty label falls back to the address; brackets escape and separator-bearing destinations wrap in angle brackets); the chat forwards the visible text through ChatView's target switch, and targets without a text source keep the original three rows.
