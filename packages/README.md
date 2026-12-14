@@ -57,11 +57,11 @@ New packages join existing groups; a new group updates its README and this table
 | [`jobs/`](jobs/README.md) | Generic background-job runtime and model-facing job tools |
 | [`experimental/`](experimental/README.md) | Capabilities under evaluation; [status and support policy](experimental/README.md#status) |
 | [`workflow/`](workflow/README.md) | Workflow seam, PTC process engine, and the model-facing `workflow` tool |
-| [`web/`](web/README.md) | Web family: seam, search/fetch providers, model-facing web tools |
-| [`document/`](document/README.md) | Shared Host Office rendering, conversion, recalculation, Office tools, and Kit engine resolution |
-| [`attachment/`](attachment/README.md) | Durable attachment identity, validation, content-addressed storage |
-| [`spill/`](spill/README.md) | Spill family: storage seam, local impl, tool-result spill policy |
-| [`todo/`](todo/README.md) | Model-facing `todo_write` tool |
+| [`web/`](web/README.md) | Web capability family: seam, search/fetch providers, model-facing web tools |
+| [`document/`](document/README.md) | Shared Host Office rendering, conversion, and recalculation, the Office tools, and Kit engine resolution |
+| [`attachment/`](attachment/README.md) | Durable attachment identity, validation, local content-addressed storage |
+| [`spill/`](spill/README.md) | Spill capability family: storage seam, local impl, tool-result spill policy |
+| [`todo/`](todo/README.md) | The model-facing `todo_write` tool and opt-in stale-list update reminders |
 | [`plan/`](plan/README.md) | Plan collaboration state with a direct entry command and reviewed exit |
 | [`preset/`](preset/README.md) | Per-session agent composition from preset `cordis.yml` files |
 | [`guard/`](guard/README.md) | Loop-hygiene guards: advisory repeat-call reminders + `tools/execute` deadline enforcer |
@@ -84,7 +84,8 @@ New packages join existing groups; a new group updates its README and this table
 | [`acp/`](acp/README.md) | Automation-only Agent Client Protocol server |
 | [`interaction/`](interaction/README.md) | Human-collaboration plane: approval/interaction seams, permission preset, commands, ask-user tool |
 | [`boot/`](boot/README.md) | Shared app-bin boot glue |
-| [`host/`](host/README.md) | Web GUI host services, directory picking, application launch, plugin inventory, product telemetry |
+| [`shared-texture/`](shared-texture/README.md) | Abstract Host shared-texture service, Client bridge plugin, and renderer bridge types |
+| [`host/`](host/README.md) | Web GUI host services, directory picking, application launch, plugin inventory, and product telemetry |
 | [`client/`](client/README.md) | Web-GUI browser half: shell, wire, object services, slots, `ui-*` plugins |
 | [`test-support/`](test-support/README.md) | Test infrastructure (testkits, replay, Loader smokes) |
 | [`util/`](util/README.md) | Low-level utilities and data-only package lists (`Branded<B>`, home/path helpers, timeout, retention, official bundle lists) |

@@ -40,9 +40,22 @@ export function owningGroupKey(
 export type SessionPendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 type SessionStatuses = SessionStatusSnapshot
 
-function mainSessionId(list: SessionListState): SessionId | undefined {
-  return Object.values(list.byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+/**
+ * Resolve the browser row that represents the main view's Session.
+ * @param list - sessions list snapshot; `mainView` retention marks the viewed Session.
+ * @returns the viewed Session, or, for a subagent or side Session, the first ancestor of neither origin reached
+ *   through `list`; a missing parent or a lineage cycle stops at the last such Session reached.
+ */
+export function currentRowSessionId(list: SessionListState): SessionId | undefined {
+  let session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
+  const seen = new Set<SessionId>()
+  while ((session?.origin === 'subagent' || session?.origin === 'side') && session.parentId !== undefined && !seen.has(session.id)) {
+    seen.add(session.id)
+    const parent: SessionSummary | undefined = list.byId[session.parentId]
+    if (parent === undefined) break
+    session = parent
+  }
+  return session?.id
 }
 
 /** One top-level session row in a group or the flat list. */
@@ -268,13 +281,14 @@ function annotationVisible(session: SessionSummary, visibility: Visibility): boo
 
 /**
  * Ordinary sessions are visible; among blank sessions, only the current one
- * is visible. Subagent children use their parent header catalog; archived
+ * is visible. Subagent children use their parent header catalog, and side
+ * conversations open from their source Session's right Sidebar; archived
  * sessions follow the archived filter while their accounting slots remain
  * either way so unarchiving restores position. The annotation filter applies
  * to every remaining row.
  */
 function sessionVisible(session: SessionSummary, visibility: Visibility): boolean {
-  if (session.origin === 'subagent') return false
+  if (session.origin === 'subagent' || session.origin === 'side') return false
   if (session.blank && session.id !== visibility.current) return false
   if (!annotationVisible(session, visibility)) return false
   switch (visibility.archivedFilter) {
@@ -312,7 +326,7 @@ export interface SessionRowState {
  */
 function visibilityOf(list: SessionListState, rowState: SessionRowState): Visibility {
   return {
-    current: mainSessionId(list),
+    current: currentRowSessionId(list),
     archived: new Set(rowState.archivedSessionIds),
     archivedFilter: rowState.archivedFilter,
     annotations: rowState.annotations ?? NO_ANNOTATIONS,
@@ -688,7 +702,7 @@ export function sessionSearchIndex(
   previous?: TextSearchIndex<SessionSummary>,
 ): TextSearchIndex<SessionSummary> {
   const visibility: Visibility = {
-    current: mainSessionId(list),
+    current: currentRowSessionId(list),
     archived: new Set(archivedSessionIds),
     archivedFilter,
     annotations: NO_ANNOTATIONS,

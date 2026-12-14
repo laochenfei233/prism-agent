@@ -18,6 +18,8 @@ export const zh = {
   'settings.progress': '进展面板',
   'settings.list': '对话列表',
   allowAlways: '始终允许',
+  rememberChoice: '记住我的选择',
+  rememberChoiceForApp: '记住对此应用的选择',
 } satisfies Record<string, string>
 
 /** Approval dictionary key union. */
@@ -40,6 +42,8 @@ export const en = {
   'settings.progress': 'Progress panel',
   'settings.list': 'Session list',
   allowAlways: 'Always allow',
+  rememberChoice: 'Remember my choice',
+  rememberChoiceForApp: 'Remember my choice for this app',
 } satisfies Record<ApprovalKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -59,6 +63,8 @@ export const ja = {
   'settings.progress': '進行パネル',
   'settings.list': 'セッション一覧',
   'allowAlways': '常に許可',
+  'rememberChoice': '選択を記憶する',
+  'rememberChoiceForApp': 'このアプリの選択を記憶する',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -78,6 +84,8 @@ export const es = {
   'settings.progress': 'Panel de progreso',
   'settings.list': 'Lista de sesiones',
   allowAlways: 'Permitir siempre',
+  rememberChoice: 'Recordar mi elección',
+  rememberChoiceForApp: 'Recordar mi elección para esta aplicación',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -97,6 +105,8 @@ export const fr = {
   'settings.progress': 'Panneau de progression',
   'settings.list': 'Liste des sessions',
   allowAlways: 'Toujours autoriser',
+  rememberChoice: 'Mémoriser mon choix',
+  rememberChoiceForApp: 'Mémoriser mon choix pour cette application',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -116,6 +126,8 @@ export const de = {
   'settings.progress': 'Fortschrittsbereich',
   'settings.list': 'Sitzungsliste',
   allowAlways: 'Immer zulassen',
+  rememberChoice: 'Meine Auswahl merken',
+  rememberChoiceForApp: 'Meine Auswahl für diese App merken',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -135,6 +147,8 @@ export const ru = {
   'settings.progress': 'Панель прогресса',
   'settings.list': 'Список сессий',
   allowAlways: 'Всегда разрешать',
+  rememberChoice: 'Запомнить мой выбор',
+  rememberChoiceForApp: 'Запомнить мой выбор для этого приложения',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -154,4 +168,6 @@ export const pt = {
   'settings.progress': 'Painel de progresso',
   'settings.list': 'Lista de sessões',
   allowAlways: 'Sempre permitir',
+  rememberChoice: 'Lembrar minha escolha',
+  rememberChoiceForApp: 'Lembrar minha escolha para este aplicativo',
 } satisfies Record<keyof typeof en, string>
