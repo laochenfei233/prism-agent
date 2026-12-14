@@ -104,8 +104,8 @@ A1、A4、A8、A10 按[差异索引](../spec/fork-upstream-divergence.zh.md)的�
 - [ ] T12: 升级主运行时清单（Node 24.24.0、Python 3.15.3、Python 包）并重新生成第三方声明（covers: S2.12）（depends: T8）
 - [ ] T13: 在 `apps/desktop/src-tauri` 下执行 `cargo update`（covers: S2.12）（depends: T8）
 - [ ] T14: 在 Node 24.24.0 上重新抓取依赖目录并重新生成其文档（covers: S2.12）（depends: T8）
-- [ ] T15: 把 sensevoice 识别器迁到 sherpa-onnx-node 2.x（covers: S2.12）（depends: T8）
-- [ ] T16: 重新运行这些升级涉及的检查并逐项记录结果（covers: S2.11）（depends: T11, T12, T13, T14, T15）
+- [x] T15: 把 sensevoice 识别器迁到 sherpa-onnx-node 2.x（covers: S2.12）（depends: T8）
+- [x] T16: 重新运行这些升级涉及的检查并逐项记录结果（covers: S2.11）（depends: T11, T12, T13, T14, T15）
 - [ ] T9: 更新差异索引的配对文档并添加 changelog 记录（covers: S2.10）（depends: T16）
 - [ ] T10: 对完整改动做独立评审，然后定稿本文档（depends: T9）
 

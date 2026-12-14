@@ -104,8 +104,8 @@ The fork packages' `@types/react` and `@types/react-dom` take the ranges upstrea
 - [ ] T12: bump the primary runtime lock (Node 24.24.0, Python 3.15.3, the Python packages) and regenerate the third-party notices (covers: S2.12) (depends: T8)
 - [ ] T13: run `cargo update` under `apps/desktop/src-tauri` (covers: S2.12) (depends: T8)
 - [ ] T14: re-capture the dependency catalog on Node 24.24.0 and regenerate its document (covers: S2.12) (depends: T8)
-- [ ] T15: move the sensevoice recognizer to sherpa-onnx-node 2.x (covers: S2.12) (depends: T8)
-- [ ] T16: re-run the checks the upgrades touch and record each result (covers: S2.11) (depends: T11, T12, T13, T14, T15)
+- [x] T15: move the sensevoice recognizer to sherpa-onnx-node 2.x (covers: S2.12) (depends: T8)
+- [x] T16: re-run the checks the upgrades touch and record each result (covers: S2.11) (depends: T11, T12, T13, T14, T15)
 - [ ] T9: update the divergence index pair and add the changelog entry (covers: S2.10) (depends: T16)
 - [ ] T10: independent review of the complete change, then finalize this document (depends: T9)
 
