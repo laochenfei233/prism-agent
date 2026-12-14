@@ -48,7 +48,7 @@ describe('model selection', () => {
       speech.register(provider('choosy', ['small', 'large']).recognizer)
       speech.register(provider('fixed').recognizer)
       expect(speech.snapshot().providers.map(view => view.models)).toEqual([['small', 'large'], undefined])
-      expect(speech.snapshot().selection).toEqual({ providerId: 'choosy', language: 'auto' })
+      expect(speech.snapshot().selection).toEqual({ mode: 'explicit', providerId: 'choosy', language: 'auto' })
     } finally { await base.dispose() }
   })
 
@@ -59,7 +59,7 @@ describe('model selection', () => {
       speech.register(choosy.recognizer)
       await speech.configure({ model: 'large' })
       expect(writes).toEqual([{ model: 'large' }])
-      expect(speech.snapshot().selection).toEqual({ providerId: 'choosy', language: 'auto', model: 'large' })
+      expect(speech.snapshot().selection).toEqual({ mode: 'explicit', providerId: 'choosy', language: 'auto' })
       const spec = speech.resolve({ audio })
       expect(spec).toMatchObject({ language: 'auto', model: 'large' })
       expect(await speech.transcribe(spec, input)).toEqual(result)
@@ -92,7 +92,7 @@ describe('model selection', () => {
       speech.register(provider('fixed').recognizer)
       await expect(speech.configure({ model: 'large' })).rejects.toThrow('does not offer model: large')
       expect(writes).toEqual([])
-      expect(speech.snapshot().selection).toEqual({ providerId: 'choosy', language: 'auto' })
+      expect(speech.snapshot().selection).toEqual({ mode: 'explicit', providerId: 'choosy', language: 'auto' })
       expect(() => speech.resolve({ audio, model: 'large' })).toThrow('does not offer model: large')
       expect(() => speech.resolveStream({ model: 'large' })).toThrow('does not offer model: large')
       await expect(speech.configure({ providerId: 'fixed' as SpeechProviderId, model: 'any' }))
@@ -108,7 +108,7 @@ describe('model selection', () => {
       speech.register(provider('fixed').recognizer)
       await speech.configure({ model: 'large' })
       await speech.configure({ providerId: 'fixed' as SpeechProviderId })
-      expect(speech.snapshot().selection).toEqual({ providerId: 'fixed', language: 'auto' })
+      expect(speech.snapshot().selection).toEqual({ mode: 'explicit', providerId: 'fixed', language: 'auto' })
       await expect(speech.configure({ providerId: 'fixed' as SpeechProviderId, model: 'large' }))
         .rejects.toThrow('does not offer model: large')
       expect(writes).toEqual([{ model: 'large' }, { defaultProvider: 'fixed', model: '' }])
@@ -121,7 +121,8 @@ describe('model selection', () => {
       speech.register(provider('choosy', ['small', 'large']).recognizer)
       await speech.configure({ model: 'large' })
       await speech.configure({ providerId: 'choosy' as SpeechProviderId })
-      expect(speech.snapshot().selection).toEqual({ providerId: 'choosy', language: 'auto', model: 'large' })
+      expect(speech.snapshot().selection).toEqual({ mode: 'explicit', providerId: 'choosy', language: 'auto' })
+      expect(speech.resolve({ audio })).toMatchObject({ language: 'auto', model: 'large' })
     } finally { await ctx.fiber.dispose() }
   })
 

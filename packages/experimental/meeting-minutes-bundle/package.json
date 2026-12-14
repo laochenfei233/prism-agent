@@ -48,6 +48,7 @@
     "@deepseek-ai/dsh-experimental-speech-to-text-dashscope": "workspace:*",
     "@deepseek-ai/dsh-experimental-tool-meeting-minutes": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*"
   },
   "dsh": {

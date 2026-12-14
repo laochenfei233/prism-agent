@@ -47,7 +47,7 @@ The local and duplex recognizers accept `zh`, the composed default language. Sen
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` adds the five voice rows, selects `sensevoice-local` as the default recognizer (automatic selection follows `autoOrder: [deepseek-asr, sensevoice-local]`), and supplies the provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
+The static `cordis.patch.yml` inserts the voice rows the base bundle does not declare, overrides the two speech rows it ships (selecting `sensevoice-local` as the default recognizer; automatic selection follows `autoOrder: [deepseek-asr, sensevoice-local]`), and supplies the provider cache directory with `dshHomePath`. Optional-bundle installation makes the package available to management without selecting it in default profiles. The browser contribution owns its generated Remote mount; stable API Remotes do not import experimental code.
 
 </details>
 

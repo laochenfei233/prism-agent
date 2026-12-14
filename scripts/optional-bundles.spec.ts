@@ -20,7 +20,7 @@ interface Manifest {
   dsh?: { bundle?: DshBundleManifest }
 }
 
-const bundles = new Map(globSync(['packages/*/*/package.json', 'apps/desktop-host/package.json'], { cwd: root }).map((path) => {
+const bundles = new Map(globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).map((path) => {
   const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as Manifest
   return [manifest.name, { dir: dirname(resolve(root, path)), manifest }]
 }))
@@ -52,14 +52,19 @@ function flattenRows(entries: EntryOptions[]): EntryOptions[] {
   return entries.flatMap(entry => [entry, ...entry.group && Array.isArray(entry.config) ? flattenRows(entry.config as EntryOptions[]) : []])
 }
 
-function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverlayPatches>[] {
+/** The bundle patch layers of one profile template, composed through an initialized profile directory. */
+function templateLayers(bundles: readonly string[], name: string): ReturnType<typeof loadOverlayPatches>[] {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-bundle-compatibility-'))
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
-  // The fork's desktop is the Tauri shell; its profile carries the same Web bundle set, so both surfaces initialize alike here.
-  initProfile(directory, PROFILE_TEMPLATES.web!.bundles)
+  initProfile(directory, bundles)
   const names = readProfileManifest('test', directory).dsh?.profile?.bundles
-  if (names === undefined) throw new Error(`${surface} profile has no bundle list`)
-  return names.map(name => bundle(name).patches)
+  if (names === undefined) throw new Error(`${name} profile has no bundle list`)
+  return names.map(bundleName => bundle(bundleName).patches)
+}
+
+function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverlayPatches>[] {
+  // The fork's desktop is the Tauri shell; its profile carries the same Web bundle set, so both surfaces initialize alike here.
+  return templateLayers(PROFILE_TEMPLATES.web!.bundles, surface)
 }
 
 describe.each(['web', 'desktop'] as const)('%s optional bundle overrides', (surface) => {
@@ -313,30 +318,30 @@ describe('optional bundles', () => {
   })
 })
 
-describe('Desktop remote configuration delivery', () => {
-  it('enables the private row by default and omits it from the Web profile', () => {
-    expect(composeEntries(profileLayers('desktop')).find(row => row.id === 'remote-config'))
-      .toMatchObject({ name: '@deepseek-ai/dsh-remote-config', disabled: false })
-    expect(composeEntries(profileLayers('web')).some(row => row.id === 'remote-config')).toBe(false)
-  })
-  it('allows a profile override to disable retrieval', () => {
-    const entries = composeEntries([...profileLayers('desktop'), [{ id: 'remote-config', disabled: true }]])
-    expect(entries.find(row => row.id === 'remote-config')?.disabled).toBe(true)
+describe('Remote configuration delivery', () => {
+  // Upstream delivered the private remote-config row through its apps/desktop-host
+  // Electron companion; the fork ships no desktop-host app, so no shipped profile
+  // composes the row and nothing reaches the package through a dependency closure.
+  it('keeps the private remote-config row out of every shipped profile', () => {
+    for (const [name, template] of Object.entries(PROFILE_TEMPLATES)) {
+      expect(composeEntries(templateLayers(template.bundles, name)).some(row => row.id === 'remote-config')).toBe(false)
+    }
   })
   it('keeps the remote configuration package out of the npm CLI dependency closure', () => {
     const manifests = new Map(globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).map((path) => {
       const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as { name: string; dependencies?: Record<string, string> }
       return [manifest.name, manifest]
     }))
+    // The package remains a workspace member, so the closure walk below excludes a real package.
+    expect(manifests.has('@deepseek-ai/dsh-remote-config')).toBe(true)
     const visited = new Set<string>()
     const visit = (name: string): void => {
       if (visited.has(name)) return
       visited.add(name)
       for (const dependency of Object.keys(manifests.get(name)?.dependencies ?? {})) visit(dependency)
     }
-    visit('@deepseek-ai/dsh')
+    // The fork's npm CLI app is prism-agent; upstream's @deepseek-ai/dsh and desktop-host app names do not exist here.
+    visit('prism-agent')
     expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(false)
-    visit('@deepseek-ai/dsh-desktop-host')
-    expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(true)
   })
 })

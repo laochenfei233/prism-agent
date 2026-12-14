@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -22,6 +23,8 @@ interface Setup {
 async function setup({ controller = true }: { controller?: boolean } = {}): Promise<Setup> {
   const ctx = new Context()
   await ctx.plugin(LocalJobRegistry)
+  // SessionProjectionRegistry requires the `sessionData` injection since the 0.3.0-rc.1 resync.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (controller) ctx.jobs.attachController('test')

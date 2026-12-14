@@ -70,7 +70,7 @@ export const Config = z.object({
   apiKey: z.string().role('secret'),
   apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
   providerId: z.string().min(1).default('dashscope-funasr'),
-  languages: z.array(z.string().min(1)).default(['zh']),
+  languages: z.array(z.string().min(1)).default(['auto', 'zh']),
   url: z.string().min(1).default(DASHSCOPE_DEFAULT_URL),
   model: z.string().min(1).default(DASHSCOPE_DEFAULT_MODEL),
   models: z.array(z.string().min(1)).default([]),

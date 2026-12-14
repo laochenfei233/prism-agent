@@ -47,7 +47,7 @@ Bundle 详情列出组合的每个识别器及其处理位置。
 <details>
 <summary>维护者信息 — 点击展开</summary>
 
-静态 `cordis.patch.yml` 添加五个语音条目，选择 `sensevoice-local` 作为默认识别器（自动选择遵循 `autoOrder: [deepseek-asr, sensevoice-local]`），并通过 `dshHomePath` 提供 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
+静态 `cordis.patch.yml` 插入基础 Bundle 未声明的语音条目，覆盖其自带的两条语音行（选择 `sensevoice-local` 作为默认识别器；自动选择遵循 `autoOrder: [deepseek-asr, sensevoice-local]`），并通过 `dshHomePath` 提供 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
 
 </details>
 

@@ -436,11 +436,14 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   private installArchivedWorkspaces(
-    archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'],
+    archivedWorkspaceIds: WorkspaceArchivedWorkspacesValue['archivedWorkspaceIds'] | undefined,
   ): void {
-    if (archivedWorkspaceIds.length === this.archivedWorkspaceIds.length
-      && archivedWorkspaceIds.every((id, index) => id === this.archivedWorkspaceIds[index])) return
-    this.archivedWorkspaceIds = [...archivedWorkspaceIds]
+    // Upstream Hosts predate the fork's archived-workspaces frames and send
+    // baselines without the field; an absent set means none are archived.
+    const next = archivedWorkspaceIds ?? []
+    if (next.length === this.archivedWorkspaceIds.length
+      && next.every((id, index) => id === this.archivedWorkspaceIds[index])) return
+    this.archivedWorkspaceIds = [...next]
     this.invalidate()
   }
 

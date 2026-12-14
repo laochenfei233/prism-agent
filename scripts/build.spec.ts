@@ -26,8 +26,7 @@ const artifactGraph = {
   'host-typert': [],
   'host-src': ['native', 'host-typert'],
   'host-bundle': ['host-src'],
-  'desktop-bundle': ['host-bundle'],
-  'client-src': ['desktop-bundle'],
+  'client-src': ['host-bundle'],
   'client-bundle': ['client-src'],
   'web': ['client-bundle'],
 }
@@ -137,7 +136,8 @@ describe('repository build steps', () => {
     expect(staging('build')).toBe(true)
     expect(staging('build:official')).toBe(true)
     for (const name of ['build:artifacts', 'build:check', 'typecheck']) expect(staging(name)).toBe(false)
-    expect(packageScripts('apps/cli/package.json').prepack).toBeUndefined()
+    // The fork keeps the CLI pack hook staging its published docs, which upstream replaced with the build script's --stage-dsh-docs flag.
+    expect(packageScripts('apps/cli/package.json').prepack).toBe('tsx ../../scripts/stage-dsh-docs.ts')
   })
 
   it.each(['complete', 'artifacts', 'check', 'typecheck'] as const)('chains every %s step when serial execution is selected', (scope) => {

@@ -29,6 +29,9 @@ export const remoteDefaultResponses: RemoteTable = {
       groups: [],
       failures: [],
     }),
+    // ui-settings-account's default-model initialization on mount: the fork
+    // keeps its `session` spelling while upstream's Host answers `models/*`.
+    'session/initializeDefaultModel': ok(undefined),
     // ui-agent-preset hero chip and header label on first mount.
     'agentPresets/list': ok({ presets: [] }),
     // cordis-client-runner `ClientCordisInspectRegistry.sync` at apply and on `connection/reset`.

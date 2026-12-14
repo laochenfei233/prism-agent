@@ -27,7 +27,7 @@ This bundle adds meeting minutes to a harness deployment in one switch: the expe
 
 Enable it through the Plugin Manager, which lists it among the shipped optional bundles, or name it in a profile's bundle list. Set `DASHSCOPE_API_KEY` in the environment the harness launches with, or store it under that name with the `credentials` service; alternatively pin a literal key on the `speech-to-text-dashscope` row's `apiKey`.
 
-The bundle's patch inserts three rows: the [speech registry](../speech-to-text/README.md) with `defaultProvider: dashscope-funasr`, the [DashScope recognizer](../speech-to-text-dashscope/README.md) under that id, and the [meeting-minutes tool](../tool-meeting-minutes/README.md). Replacing the recognizer means replacing its one row; the tool and its structure set stay as they are.
+The bundle's patch overrides the two speech rows the shipped base bundle declares — the [speech registry](../speech-to-text/README.md) with `defaultProvider: dashscope-funasr` and the [DashScope recognizer](../speech-to-text-dashscope/README.md) under that id — and inserts the [meeting-minutes tool](../tool-meeting-minutes/README.md). Replacing the recognizer means replacing its one row; the tool and its structure set stay as they are.
 
 The bundle shares the speech registry with the voice-input bundle. Both configure the same `defaultProvider` for different recognizers, so a deployment enables one of them rather than both.
 

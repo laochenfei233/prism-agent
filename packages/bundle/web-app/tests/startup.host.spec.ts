@@ -18,7 +18,8 @@ async function setup(options: { origin?: string; ssh?: 'SSH_CONNECTION' | 'SSH_T
     { source: 'project-env', path: '/project/.env', values: { SSH_TTY: 'project-setting' } },
   ]))
   if (options.settle !== undefined) ctx.provide('loader', { await: options.settle, entries: () => [], root: { data: [] } } as never)
-  const server: Pick<WebServer, 'host' | 'protocol' | 'registerFallback'> = {
+  const server: Pick<WebServer, 'host' | 'hosts' | 'protocol' | 'registerFallback'> = {
+    hosts: ['127.0.0.1'],
     host: '127.0.0.1', protocol: 'http:', registerFallback: () => () => {},
   }
   ctx.provide('webServer', server as WebServer)

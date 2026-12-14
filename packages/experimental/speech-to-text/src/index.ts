@@ -150,6 +150,7 @@ export default class SpeechToText extends Service {
   snapshot(): SpeechSnapshot {
     return { providers: [...this.providers.values()].map(({ provider }) => ({ ...provider.info,
       preparation: provider.preparation?.snapshot() ?? { phase: 'ready' },
+      ...provider.streaming === undefined ? {} : { streaming: provider.streaming.mode },
     })), selection: this.selection() }
   }
 
@@ -197,7 +198,14 @@ export default class SpeechToText extends Service {
     // default, because the previous model belongs to the recognizer being left.
     const switching = patch.providerId !== undefined && patch.providerId !== this.config.defaultProvider.get()
     const model = patch.model ?? (switching ? '' : this.config.model.get())
-    if (choice !== AUTO) this.selectedProvider(choice as SpeechProviderId, patch.language ?? this.config.language.get(), model)
+    // The saved language is a global preference: a provider that does not list it
+    // receives `auto` at resolve time, so configure validates only the model pipeline.
+    if (choice !== AUTO) {
+      const provider = this.registered(choice as SpeechProviderId)
+      if (model !== '' && provider.info.models?.includes(model) !== true) {
+        throw new Error(`Speech provider ${provider.info.id} does not offer model: ${model}`)
+      }
+    }
     await settings.update(entry, { ...patch.providerId === undefined ? {} : { defaultProvider: patch.providerId },
       ...patch.language === undefined ? {} : { language: patch.language },
       // A stored model the resulting selection cannot run is replaced, never left behind.
