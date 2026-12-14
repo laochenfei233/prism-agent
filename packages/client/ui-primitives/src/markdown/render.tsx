@@ -599,7 +599,7 @@ function linkText(children: readonly Md.PhrasingContent[]): string {
     for (const node of nodes) {
       if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'html') text += node.value
       else if (node.type === 'image' || node.type === 'imageReference') text += node.alt ?? ''
-      else if ('children' in node) walk(node.children as readonly Md.PhrasingContent[])
+      else if ('children' in node) walk(node.children)
     }
   }
   walk(children)

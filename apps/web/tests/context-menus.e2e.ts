@@ -20,6 +20,14 @@ async function menuLabels(menu: Locator): Promise<string[]> {
     return copy.textContent ?? ''
   }))
 }
+/** The open menu card's viewport rectangle. */
+function menuRect(page: Page): Promise<{ top: number; bottom: number; height: number }> {
+  return page.getByRole('menu').evaluate((node) => {
+    const rect = node.getBoundingClientRect()
+    return { top: rect.top, bottom: rect.bottom, height: rect.height }
+  })
+}
+
 function fixture(title: string): string {
   const session = Session.create(brandString<SessionId>('context-menus-source'))
   session.append('turn/start', { turn: 1 })
@@ -27,7 +35,7 @@ function fixture(title: string): string {
   session.append('session/title', { title, messageSeqs: [user.seq], source: { kind: 'fallback' } })
   session.append('step/start', { turn: 1, step: 1 })
   session.append('assistant/message', { stream: [], turn: 1, step: 1, message: createAssistantMessage({
-    content: [{ type: 'text', text: '[First file](first.txt#L2) [Second file](second.txt) [Website](https://example.com/path?q=1#fragment)\n\n![Original](original.gif) ![Remote](https://images.example/original.gif)\n\nCONTEXT_MENU_READY' }],
+    content: [{ type: 'text', text: '[First file](first.txt#L2) [Second file](second.txt) [Website](https://example.com/path?q=1#fragment) [**Bold** site](https://example.com/a_(b)?x=1)\n\n![Original](original.gif) ![Remote](https://images.example/original.gif)\n\nCONTEXT_MENU_READY' }],
     source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
   }) }, { surfaceOp: 'append' })
   session.append('step/end', { turn: 1, step: 1 })
@@ -385,6 +393,103 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
       await cdp.detach()
       await page.keyboard.press('Escape')
       await page.setViewportSize({ width: 1291, height: 768 })
+    }
+  })
+
+  it('keeps the pointer-side edge when an open menu grows after opening', async () => {
+    onTestFailed(() => saveFailureShot(page, 'context-menus-growth'))
+    const row = page.locator('[data-row-key="session:context-menu-other"]')
+    let grow: import('playwright').ElementHandle | undefined
+    try {
+      const box = (await row.boundingBox())!
+      // Comfortable room below for the initial menu that the grown menu exceeds:
+      // later growth extends downward under a cap instead of re-running the flips.
+      await page.setViewportSize({ width: 1291, height: Math.round(box.y + 560) })
+      const placed = (await row.boundingBox())!
+      const pointer = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 }
+      await page.mouse.click(pointer.x, pointer.y, { button: 'right' })
+      await page.getByRole('menuitem', { name: /Copy.*[Ii][Dd]/ }).waitFor()
+      const initial = await menuRect(page)
+      expect(initial.top).toBeCloseTo(pointer.y + 4, 0)
+      grow = await page.addStyleTag({ content: 'div[data-menu-material] { --dsh-menu-row-height: 64px }' })
+      await expect.poll(async () => (await menuRect(page)).height).toBeGreaterThan(initial.height)
+      const after = await menuRect(page)
+      expect(after.top).toBeCloseTo(initial.top, 0)
+      expect(after.bottom).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight - 11))
+    } finally {
+      if (grow !== undefined) await grow.evaluate((element) => { (element as Element).remove() })
+      await page.keyboard.press('Escape')
+      await page.setViewportSize({ width: 1291, height: 768 })
+    }
+  })
+
+  it('picks the roomier side and scrolls there when neither side fits the open menu', async () => {
+    onTestFailed(() => saveFailureShot(page, 'context-menus-neither-side'))
+    const row = page.locator('[data-row-key="session:context-menu-first"]')
+    let grow: import('playwright').ElementHandle | undefined
+    try {
+      const placed = (await row.boundingBox())!
+      // Both sides then fall short of the menu: below stays the roomier side, the
+      // card pins there, and the rows scroll instead of jumping to the window frame.
+      const pointer = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 }
+      await page.setViewportSize({ width: 1291, height: Math.max(Math.round(2 * pointer.y), 420) })
+      await page.mouse.click(pointer.x, pointer.y, { button: 'right' })
+      await page.getByRole('menuitem', { name: /Copy.*[Ii][Dd]/ }).waitFor()
+      const initial = await menuRect(page)
+      expect(initial.top).toBeCloseTo(pointer.y + 4, 0)
+      const view = page.getByRole('menu').locator('[role="presentation"]').first()
+      const scrollBefore = await view.evaluate(node => node.scrollHeight)
+      grow = await page.addStyleTag({ content: 'div[data-menu-material] { --dsh-menu-row-height: 64px }' })
+      await expect.poll(async () => await view.evaluate(node => node.scrollHeight)).toBeGreaterThan(scrollBefore)
+      expect((await menuRect(page)).top).toBeCloseTo(initial.top, 0)
+      await view.evaluate((node) => { node.scrollTop = node.scrollHeight })
+      expect(await view.evaluate((node) => {
+        const last = [...node.querySelectorAll('[role="menuitem"]')].at(-1)!.getBoundingClientRect()
+        const card = node.getBoundingClientRect()
+        return last.top >= card.top - 1 && last.bottom <= card.bottom + 1
+      })).toBe(true)
+    } finally {
+      if (grow !== undefined) await grow.evaluate((element) => { (element as Element).remove() })
+      await page.keyboard.press('Escape')
+      await page.setViewportSize({ width: 1291, height: 768 })
+    }
+  })
+
+  it('surfaces a link target and its text and Markdown copies without fetching it', async () => {
+    onTestFailed(() => saveFailureShot(page, 'context-menus-link'))
+    const unexpected: string[] = []
+    let watching = false
+    const watch = (request: import('playwright').Request): void => {
+      if (watching && new URL(request.url()).hostname === 'example.com') unexpected.push(request.url())
+    }
+    page.on('request', watch)
+    try {
+      watching = true
+      const link = page.getByRole('link', { name: 'Website', exact: true })
+      await link.click({ button: 'right' })
+      const menu = page.getByRole('menu')
+      await menu.getByRole('menuitem', { name: 'Copy link address', exact: true }).waitFor()
+      // The target row names the parsed host outside the keyboard walk.
+      expect(await menu.getByText('example.com', { exact: true }).count()).toBe(1)
+      expect(await menu.getByRole('menuitem').evaluateAll(rows =>
+        rows.some(row => row.textContent?.includes('example.com')))).toBe(false)
+      await menu.getByRole('menuitem', { name: 'Copy link text', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Website')
+      await link.click({ button: 'right' })
+      await menu.getByRole('menuitem', { name: 'Copy as Markdown link', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('[Website](https://example.com/path?q=1#fragment)')
+      const bold = page.getByRole('link', { name: 'Bold site', exact: true })
+      await bold.click({ button: 'right' })
+      await menu.getByRole('menuitem', { name: 'Copy link text', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Bold site')
+      await bold.click({ button: 'right' })
+      await menu.getByRole('menuitem', { name: 'Copy as Markdown link', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('[Bold site](<https://example.com/a_(b)?x=1>)')
+      expect(unexpected).toEqual([])
+      watching = false
+    } finally {
+      page.off('request', watch)
+      await page.keyboard.press('Escape')
     }
   })
 

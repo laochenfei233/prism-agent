@@ -82,7 +82,8 @@ export function ChatView({
     switch (target.kind) {
       case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path),
         ...(target.line === undefined ? {} : { line: target.line }) } }
-      case 'url': return { kind: 'url', value: { sessionId, url: target.url } }
+      case 'url': return { kind: 'url', value: { sessionId, url: target.url,
+        ...(target.text === undefined || target.text === '' ? {} : { text: target.text }) } }
       case 'image': return { kind: 'image', value: { sessionId, url: target.url,
         ...(target.name === undefined ? {} : { name: target.name }),
         ...(target.mediaType === undefined ? {} : { mediaType: target.mediaType }),

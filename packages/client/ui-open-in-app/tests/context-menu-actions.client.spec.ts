@@ -28,7 +28,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 async function boot() {
   vi.stubGlobal('Blob', NodeBlob)
   const ctx = new Context()
-  const notify = vi.fn<ContextMenus['notify']>(), failure = vi.fn(), writeText = vi.fn(async () => {})
+  const notify = vi.fn<ContextMenus['notify']>(), failure = vi.fn(), writeText = vi.fn<(text: string) => Promise<void>>(async () => {})
   const report = vi.fn<OpenInAppToastSource['report']>()
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   const registry = new MenuRegistry(failure)

@@ -320,7 +320,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     if (!open || exiting !== undefined || point === undefined || !portal) return
     const redecide = (): void => { setPlacement(measurePlacement()) }
     window.addEventListener('resize', redecide)
-    return () => window.removeEventListener('resize', redecide)
+    return () => { window.removeEventListener('resize', redecide) }
   }, [open, exiting, point, portal])
   const submenuEvents = useRef<Pick<typeof submenu, 'contains' | 'activeList' | 'returnToParent'>>(submenu)
   submenuEvents.current = submenu

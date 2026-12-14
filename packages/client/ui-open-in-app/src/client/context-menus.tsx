@@ -52,7 +52,7 @@ export function urlHeading(url: string): string | undefined {
   }
 }
 
-/** One CommonMark link re-parsing to the same text and target: the label escapes backslashes and brackets, a destination with separators wraps in angle brackets. */
+/** One CommonMark link re-parsing to the same text and target: the label escapes brackets, a bracketed destination survives separators. */
 export function markdownLink(text: string, url: string): string {
   const label = text.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
   const destination = /[()\s<>]/u.test(url) ? `<${url.replaceAll('<', '\\<').replaceAll('>', '\\>')}>` : url
