@@ -68,7 +68,7 @@ apps/desktop/
 
 用户选定**内置完整运行时**（离线开箱即用，接受安装包 150–300MB 量级）。`scripts/bundle-runtime.mjs` 在 CI 中：
 
-1. 下载对应当前平台的官方 Node 发行版（LTS，≥ v22.19）；
+1. 下载对应当前平台的官方 Node 发行版（LTS，≥ v24.22）；
 2. `pnpm install --frozen-lockfile` + `pnpm run build`（仓库产物）；
 3. `pnpm deploy` 或等价方式**裁剪**出 web profile 运行所需的依赖树（不含 devDependencies、测试、docs、vendor 源码）；
 4. 四 preset 配置文件（`apps/cli/config/agent-presets/` 的 `code/cordis/minimal/standard`）原样进入运行环境；
