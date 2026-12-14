@@ -14,8 +14,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as Ponytail from '../src/ponytail.ts'
@@ -45,15 +47,16 @@ async function harness(
   preset?: string,
 ): Promise<{ ctx: Context; agent: Agent; inject: ReturnType<typeof vi.fn> }> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(Ponytail, config)
-  const session = ctx.sessions.create(
-    SessionId('ponytail-session'),
-    preset === undefined ? {} : { meta: { agentPreset: preset } },
-  )
+  const session = await createLiveSession(ctx, {
+    id: SessionId('ponytail-session'),
+    ...preset === undefined ? {} : { meta: { agentPreset: preset } },
+  })
   const inject = vi.fn()
   const fixture = {
     id: session.id,
@@ -105,14 +108,9 @@ describe('ponytail mode section', () => {
     expect(await promptOf(ctx, agent)).not.toContain('PONYTAIL MODE')
   })
 
-  it('refuses to load with a level the mode cannot run', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(CommandRuntime)
-    await expect(ctx.plugin(Ponytail, { level: 'turbo' as Ponytail.PonytailLevel }))
-      .rejects.toThrow('ponytail level must be one of')
+  it('refuses a level the mode cannot run', () => {
+    // apply() resolves the level before any registration, so a typo fails at load.
+    expect(() => Ponytail.resolveLevel('turbo')).toThrow('ponytail level must be one of')
   })
 })
 
@@ -164,20 +162,11 @@ describe('automatic switching', () => {
     expect(Ponytail.autoLevel(custom, { preset: 'standard' })).toBeUndefined()
   })
 
-  it('rejects automatic rules the deployment cannot mean', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(CommandRuntime)
-
-    await expect(ctx.plugin(Ponytail, { autoLongTaskSteps: -1 })).rejects.toThrow('autoLongTaskSteps must be an integer >= 0')
-    const second = new Context()
-    await second.plugin(SessionStore)
-    await second.plugin(SessionProjectionRegistry)
-    await second.plugin(SystemPrompt, {})
-    await second.plugin(CommandRuntime)
-    await expect(second.plugin(Ponytail, { autoCodingPresets: [''] })).rejects.toThrow('autoCodingPresets must be an array')
+  it('rejects automatic rules the deployment cannot mean', () => {
+    // apply() resolves the automatic rules before any registration, so each
+    // malformed value fails at load.
+    expect(() => Ponytail.resolveAutoRules({ autoLongTaskSteps: -1 })).toThrow('autoLongTaskSteps must be an integer >= 0')
+    expect(() => Ponytail.resolveAutoRules({ autoCodingPresets: [''] })).toThrow('autoCodingPresets must be an array')
   })
 })
 

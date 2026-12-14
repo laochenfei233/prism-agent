@@ -93,7 +93,7 @@ Every rail is **off** until its key names a value, and a key that is present but
 | `unfinishedTodoContinuations` | integer `>= 0` | Times one turn is sent back because the agent's own todo list still has open items; `0` disables | rail off |
 | `skillInvocationGuidance` | boolean | Whether a user-only skill's model-invocation denial names the way forward | `true` |
 | `toolNameSuggestions` | boolean | Whether an unknown-tool failure names the visible tools it probably meant | `true` |
-| `writeTools` | non-empty array of `{ tool, pathArgument, contentArgument? }` | The deployment's file-writing tools; required by every rail that reads written content | required by those rails |
+| `writeTools` | non-empty array of `{ tool, pathArgument \| patchArgument, contentArgument? }` | The deployment's file-writing tools; required by every rail that reads written content | required by those rails |
 | `maxWrittenFilesPerTurn` | integer `>= 0` | Distinct files one turn may write before the next new path goes to approval; `0` disables | rail off |
 | `requirePonytailUpgradePaths` | boolean | Whether a written `shortcut:` comment (older `ponytail:`) must name its ceiling and upgrade path | `false` |
 | `dependencyManifests` | non-empty array of distinct, non-blank file names | File names whose write goes to approval | rail off |
@@ -112,7 +112,7 @@ Every rail is **off** until its key names a value, and a key that is present but
 | `waitReminderAfterMs` | integer `>= 0` | Actual wait time in milliseconds before a tool call result gets a reminder; `0` disables | `60000` |
 | `waitReminderPerTurn` | integer `>= 0` | Max reminders one turn may inject; `0` disables | `2` |
 
-`writeTools` entries name the tool's **own** argument keys, so a profile whose writing tool calls them something else is configured rather than special-cased. For DeepSeek Harness's own tool set that is `{ tool: write, pathArgument: file_path, contentArgument: content }` and `{ tool: edit, pathArgument: file_path, contentArgument: new_string }`; `contentArgument` is omitted for a tool that carries no text.
+`writeTools` entries name the tool's **own** argument keys, so a profile whose writing tool calls them something else is configured rather than special-cased. For DeepSeek Harness's own tool set that is `{ tool: write, pathArgument: file_path, contentArgument: content }` and `{ tool: edit, pathArgument: file_path, contentArgument: new_string }`; `contentArgument` is omitted for a tool that carries no text. A tool whose one argument holds an entire patch names it in place of `pathArgument`: `{ tool: apply_patch, patchArgument: input }`, and the written-file budget then counts each file the patch's `*** Add File`, `*** Update File`, `*** Move to`, and `*** Delete File` headers name.
 
 `readTools` works the same way: `{ tool: read, pathArgument: file_path }`, `{ tool: read_image, pathArgument: file_path }`, and `{ tool: grep, pathArgument: path }` cover DeepSeek Harness's three tools that read by path. `readCommandTools` adds the shell side of the same rail: `{ tool: bash, commandArgument: command }` and `{ tool: pwsh, commandArgument: command }` make `bash cat .env` refuse the way `read .env` does, so a credential file cannot be read into the log through a shell command instead.
 
@@ -137,6 +137,7 @@ Load-time rejections, each with the message asserted by the test suite:
 | `toolNameSuggestions` not a boolean | `toolNameSuggestions must be a boolean` |
 | `writeTools` not an array, or empty | `writeTools must be an array of { tool, pathArgument, contentArgument? } entries` |
 | an entry naming no tool or no path argument | `writeTools entries must name a tool` / `writeTools entry "write" must name its pathArgument` |
+| a blank `patchArgument`, or an entry naming both path and patch arguments | `writeTools entry "apply_patch" must name its patchArgument` / `… must name exactly one of pathArgument and patchArgument` |
 | a blank `contentArgument` | `writeTools entry "write" must name a non-empty contentArgument or omit it` |
 | a repeated tool name | `writeTools names "write" twice` |
 | an unknown entry key | `unknown writeTools key(s) …` |
@@ -243,7 +244,7 @@ The call that would make a new path the `maxWrittenFilesPerTurn + 1`th distinct 
 this turn has already written 8 distinct files and `write` would make `src/late.ts` the 9th, beyond the 8 the deployment allows; approve only if the wider change is intended
 ```
 
-The count is distinct **paths**, not writes, so a turn that edits one file repeatedly is not priced for the editing — breadth is what an unreviewed turn's diff cannot recover from. A path already in the set is free.
+The count is distinct **paths**, not writes, so a turn that edits one file repeatedly is not priced for the editing — breadth is what an unreviewed turn's diff cannot recover from. A path already in the set is free. A `writeTools` entry that names `patchArgument` instead prices the whole call by the files its patch's `*** Add File`, `*** Update File`, `*** Move to`, and `*** Delete File` headers name: the first header whose file crosses the budget is the one the refusal names, and the call is decided as one approval, never half-applied.
 
 Only a call that completed without an error spends the budget. A refused or failed call reaches `tools/post-execute` too, and counting it would spend the budget on writes that never landed — a model that kept proposing new paths would exhaust the budget without writing anything.
 
@@ -367,7 +368,7 @@ The bundle registers one command that reports which rails the deployment actuall
 
 ```
 Guardrails: OBSERVE MODE — 15 of 15 rails armed, nothing is refused (config 3f2a9c1b).
-plan-mode denial: write, edit, str_replace_editor
+plan-mode denial: write, edit, str_replace_editor, apply_patch
 repeat approval: after 5 identical calls
 ...
 command guard: 2 tool(s), 3 pattern(s)
@@ -401,7 +402,7 @@ node --import tsx/esm apps/cli/src/bin.ts --profile headless --patch plugins/pri
     - id: prism-guardrails
       name: '../../lib/index.js'
       config:
-        planDeniedTools: [write, edit, str_replace_editor]
+        planDeniedTools: [write, edit, str_replace_editor, apply_patch]
         repeatAskAfter: 5
         maxStepsPerTurn: 200
         unfinishedTodoContinuations: 3
@@ -409,6 +410,7 @@ node --import tsx/esm apps/cli/src/bin.ts --profile headless --patch plugins/pri
         writeTools:
           - { tool: write, pathArgument: file_path, contentArgument: content }
           - { tool: edit, pathArgument: file_path, contentArgument: new_string }
+          - { tool: apply_patch, patchArgument: input }
         maxWrittenFilesPerTurn: 8
         requirePonytailUpgradePaths: true
         dependencyManifests: [package.json]

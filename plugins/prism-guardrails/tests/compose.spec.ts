@@ -10,8 +10,10 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as Compose from '../src/compose.ts'
@@ -19,12 +21,13 @@ import * as Compose from '../src/compose.ts'
 /** Boot the registries the entry contributes to and return one live agent. */
 async function harness(config: Compose.Config = {}): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(Compose, config)
-  const session = ctx.sessions.create(SessionId('compose-session'))
+  const session = await createLiveSession(ctx, { id: SessionId('compose-session') })
   const agent = {
     id: session.id,
     session,

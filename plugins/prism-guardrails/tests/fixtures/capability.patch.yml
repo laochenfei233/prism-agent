@@ -22,17 +22,13 @@
 - id: session-title-llm
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: capability-mock
-        model: capability-mock
-        cwd: !!js process.cwd()
-
 # The fixture disables headless-startup, so sandbox-policy cannot read its
 # `headlessStartup` service; restate the sandbox statically for this run.
+# rc.1's headless bundle also points the entry's `inject` at `headlessStartup`,
+# which would leave the entry — and every fs tool waiting on it — pending, so
+# the overlay clears that dependency as well.
 - id: sandbox-policy
+  inject: null
   config:
     mode: 'workspace-write'
     workspaceRoot: !!js process.cwd()
@@ -58,8 +54,14 @@
     - id: capability-mock-llm
       name: './capability-mock-llm.ts'
 
+    # rc.1 removed agent-loop's `agents:` config key, so the scenario's Agent
+    # is created from a plugin at apply time. The scenario registers first so
+    # its `agent/created` listener exists before the Agent is announced.
     - id: capability-scenario
       name: './capability-scenario.ts'
+
+    - id: capability-root-agent
+      name: './capability-root-agent.ts'
 
     - id: prism-guardrails
       name: '../../lib/index.js'

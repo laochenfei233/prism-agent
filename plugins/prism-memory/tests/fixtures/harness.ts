@@ -109,7 +109,7 @@ export async function mountMemory(options: HarnessOptions = {}): Promise<Context
   await ctx.plugin(StorageSqlite, { path: options.storagePath ?? ':memory:' })
   await ctx.plugin(StorageDomain, { backend: 'sqlite' })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   // The kernel timer the scheduled hygiene pass arms its interval through.
   await ctx.plugin(TimerPlugin)
   if (options.sessionQuery === true) await ctx.plugin(StubSessionQuery)

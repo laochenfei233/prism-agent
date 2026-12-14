@@ -26,10 +26,16 @@ import { createHash } from 'node:crypto'
 export interface WriteTool {
   /** The tool's registered name. */
   readonly tool: string
-  /** The argument naming the written file's path. */
-  readonly pathArgument: string
+  /** The argument naming the written file's path; omit when the entry names `patchArgument`. */
+  readonly pathArgument?: string
   /** The argument carrying the written text, for the rails that read it; omit when the tool has none. */
   readonly contentArgument?: string
+  /**
+   * The argument holding an entire patch, named in place of `pathArgument`.
+   * The written-file budget counts each file the patch's `*** Add File`,
+   * `*** Update File`, `*** Move to`, and `*** Delete File` headers name.
+   */
+  readonly patchArgument?: string
 }
 
 /**
@@ -195,8 +201,11 @@ export interface Config {
 
 /** One writing tool after load-time validation. */
 export interface ResolvedWriteTool {
-  readonly pathArgument: string
+  /** The argument naming the written file's path; absent when the entry names `patchArgument`. */
+  readonly pathArgument: string | undefined
   readonly contentArgument: string | undefined
+  /** The argument holding an entire patch, named in place of `pathArgument`. */
+  readonly patchArgument: string | undefined
 }
 
 /** Configuration after load-time validation. `undefined` means the rail is off. */
@@ -256,7 +265,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
 ])
 
 /** Keys one `writeTools` entry reads. */
-const WRITE_TOOL_KEYS: ReadonlySet<string> = new Set(['tool', 'pathArgument', 'contentArgument'])
+const WRITE_TOOL_KEYS: ReadonlySet<string> = new Set(['tool', 'pathArgument', 'contentArgument', 'patchArgument'])
 
 /** Keys `routingContract` reads. */
 const ROUTING_CONTRACT_KEYS: ReadonlySet<string> = new Set(['readOnlyTools'])
@@ -620,11 +629,21 @@ function resolveWriteTools(value: readonly WriteTool[] | undefined): ReadonlyMap
     }
     const tool = entry.tool
     const pathArgument = entry.pathArgument
+    const patchArgument = entry.patchArgument
     if (typeof tool !== 'string' || tool.trim() === '') {
       throw new Error(`prism-guardrails: writeTools entries must name a tool, received ${JSON.stringify(tool)}`)
     }
-    if (typeof pathArgument !== 'string' || pathArgument.trim() === '') {
+    if (pathArgument !== undefined && (typeof pathArgument !== 'string' || pathArgument.trim() === '')) {
       throw new Error(`prism-guardrails: writeTools entry "${tool}" must name its pathArgument`)
+    }
+    if (patchArgument !== undefined && (typeof patchArgument !== 'string' || patchArgument.trim() === '')) {
+      throw new Error(`prism-guardrails: writeTools entry "${tool}" must name its patchArgument`)
+    }
+    if (pathArgument === undefined && patchArgument === undefined) {
+      throw new Error(`prism-guardrails: writeTools entry "${tool}" must name its pathArgument`)
+    }
+    if (pathArgument !== undefined && patchArgument !== undefined) {
+      throw new Error(`prism-guardrails: writeTools entry "${tool}" must name exactly one of pathArgument and patchArgument`)
     }
     const contentArgument = entry.contentArgument
     if (contentArgument !== undefined && (typeof contentArgument !== 'string' || contentArgument.trim() === '')) {
@@ -633,7 +652,7 @@ function resolveWriteTools(value: readonly WriteTool[] | undefined): ReadonlyMap
     if (tools.has(tool)) {
       throw new Error(`prism-guardrails: writeTools names "${tool}" twice`)
     }
-    tools.set(tool, { pathArgument, contentArgument })
+    tools.set(tool, { pathArgument, contentArgument, patchArgument })
   }
   if (tools.size === 0) {
     throw new Error('prism-guardrails: writeTools must not be empty — omit the key to disable the rails that read it')
