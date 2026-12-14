@@ -36,6 +36,8 @@
       "@deepseek-ai/dsh-system-prompt": ["../../packages/core/system-prompt/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-tools": ["../../packages/core/tools/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-tool-registry-native": ["../../packages/core/tool-registry-native/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-agent-loop": ["../../packages/core/agent-loop/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-agent-loop-testkit": ["../../packages/test-support/agent-loop-testkit/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-util-values": ["../../packages/util/values/lib/types/index.d.ts"]
     }
   },

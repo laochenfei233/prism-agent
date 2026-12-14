@@ -14,12 +14,11 @@ import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
 import type { BrowserUseProviderName } from '@deepseek-ai/dsh-browser-use/types'
 import * as ClientConnection from '@deepseek-ai/dsh-client-connection'
 import { WebServer } from '@deepseek-ai/dsh-host-webserver'
-import { LlmAdapter, LlmRuntime, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { AgentLoop } from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { renderPrompt, SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
+import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as PrismBrowser from '../src/index.ts'
 import { BROWSER_PROTOCOL_VERSION } from '../src/protocol.ts'
 import {
@@ -82,7 +81,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     const connection = ctx.get('connection')!
     const webServer = ctx.get('webServer')!
     // rc.1 exposes the tool registry only through an injected context; capture it from one.
-    let tools: import('@deepseek-ai/dsh-tools').ToolRegistry
+    let tools!: import('@deepseek-ai/dsh-tools').ToolsService
     await ctx.plugin({ inject: ['tools'], apply(toolCtx) { tools = toolCtx.tools } })
     const browserUse = ctx.get('browserUse')!
     const systemPrompt = ctx.get('systemPrompt')!
