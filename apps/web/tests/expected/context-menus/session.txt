@@ -3,4 +3,10 @@ Rename
 Mark as unread
 Fork session
 Copy Session ID
+Favorite session
+Mark for review later
+Tags & note…
+Reveal in file manager
+Copy path
+Open settings
 Archive session

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Locator, type Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
@@ -75,6 +75,8 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     await page.getByText('CONTEXT_MENU_READY', { exact: true }).waitFor()
   })
   afterAll(async () => { await browser?.close(); await scaffold?.close() })
+  // A failed assertion must not leave its menu covering the next case's rows.
+  afterEach(async () => { await page.keyboard.press('Escape') })
 
   it('shares Session entries without selecting the background Session, and dismisses at viewport edges', async () => {
     onTestFailed(() => saveFailureShot(page, 'context-menus-session'))
@@ -89,7 +91,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     expect(names).not.toContain('Open in')
     expect(names.at(-1)).toBe('Archive session')
     expect(await menu.getByRole('menuitem').evaluateAll(rows => rows.every(row => row.querySelector('svg[data-icon]')))).toBe(true)
-    expect(await menu.getByRole('separator').count()).toBe(2)
+    expect(await menu.getByRole('separator').count()).toBe(4)
     expect(await menu.getByRole('menuitem', { name: 'Archive session', exact: true }).evaluate(row =>
       getComputedStyle(row.parentElement!.parentElement!).borderTopWidth)).toBe('0px')
     const alignedSeparators = async () => {
@@ -185,17 +187,34 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     onTestFailed(() => saveFailureShot(page, 'context-menus-workspace'))
     const workspace = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Menu workspace' })
     const expanded = await workspace.getAttribute('aria-expanded')
-    await workspace.click({ button: 'right' })
     const menu = page.getByRole('menu')
-    await menu.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
-    const names = await menuLabels(menu)
-    expect(names).toEqual(['Rename', 'Show in folder', 'Delete workspace'])
-    expect(await menu.locator('svg[data-icon]').count()).toBe(3)
-    expect(await workspace.getAttribute('aria-expanded')).toBe(expanded)
-    await page.keyboard.press('Escape')
+    const projectNames = [
+      'New session', 'Move to top', 'Move to bottom', 'Reveal in file manager', 'Rename', 'Delete workspace', 'Export project',
+    ]
+    // Each secondary press pins the card to its own pointer: one press at the
+    // row's center, then one near its lower left corner.
+    const box = (await workspace.boundingBox())!
+    const presses = [
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      { x: box.x + 24, y: box.y + box.height - 8 },
+    ]
+    for (const pointer of presses) {
+      await page.mouse.click(pointer.x, pointer.y, { button: 'right' })
+      await menu.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
+      expect(await menuLabels(menu)).toEqual(projectNames)
+      expect(await menu.locator('svg[data-icon]').count()).toBe(7)
+      const card = (await menu.boundingBox())!
+      expect(card.x).toBeCloseTo(pointer.x, 0)
+      expect(card.y).toBeCloseTo(pointer.y + 4, 0)
+      expect(await workspace.getAttribute('aria-expanded')).toBe(expanded)
+      await page.keyboard.press('Escape')
+      await expect.poll(() => menu.count()).toBe(0)
+    }
+    // The ellipsis keeps the shared registry menu instead of the project surface.
     await workspace.getByRole('button', { name: /actions/i }).click()
     await menu.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
-    expect(await menuLabels(menu)).toEqual(names)
+    expect(await menuLabels(menu)).toEqual(['Rename', 'Show in folder', 'Delete workspace'])
+    expect(await menu.locator('svg[data-icon]').count()).toBe(3)
     await menu.getByRole('menuitem', { name: 'Rename', exact: true }).click()
     await page.getByRole('dialog').waitFor()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -214,7 +233,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     await menu.getByRole('menuitem', { name: 'Copy folder path', exact: true }).click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(join(scaffold.workspaceCwd, 'folder'))
     await page.getByText('Copied', { exact: true }).waitFor()
-    await expect(names.join('\n') + '\n').toMatchFileSnapshot(join(import.meta.dirname, 'expected/context-menus/workspace.txt'))
+    await expect(projectNames.join('\n') + '\n').toMatchFileSnapshot(join(import.meta.dirname, 'expected/context-menus/workspace.txt'))
   })
 
   it('prepares complete menus, anchors above the frame inset, and treats repeated gestures as separate occurrences', async () => {
