@@ -23,7 +23,6 @@
       "@deepseek-ai/cosmokit": ["../../vendor/cosmokit/lib/types/index.d.ts"],
       "@deepseek-ai/schemastery": ["../../vendor/schemastery/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-commands": ["../../packages/interaction/commands/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-commands/brand": ["../../packages/interaction/commands/lib/types/brand.d.ts"],
       "@deepseek-ai/dsh-llm": ["../../packages/llm/llm/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-llm-pi-ai": ["../../packages/llm/llm-pi-ai/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session": ["../../packages/core/session/lib/types/index.d.ts"],

@@ -40,7 +40,6 @@
       "@deepseek-ai/dsh-client-connection": ["../../packages/client/connection/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-primitives": ["../../packages/client/ui-primitives/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-commands": ["../../packages/interaction/commands/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-commands/brand": ["../../packages/interaction/commands/lib/types/brand.d.ts"],
       "@deepseek-ai/dsh-host-webserver": ["../../packages/host/webserver/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-llm": ["../../packages/llm/llm/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-llm/types": ["../../packages/llm/llm/lib/types/types.d.ts"],

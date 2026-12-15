@@ -23,7 +23,6 @@
       "@deepseek-ai/dsh-agent-team": ["../../../packages/team/agent-team/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-client-connection": ["../../../packages/client/connection/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-commands": ["../../../packages/interaction/commands/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-commands/brand": ["../../../packages/interaction/commands/lib/types/brand.d.ts"],
       "@deepseek-ai/dsh-session": ["../../../packages/core/session/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session-projection": ["../../../packages/session/session-projection/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session-store": ["../../../packages/core/session-store/lib/types/index.d.ts"],

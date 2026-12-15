@@ -24,7 +24,6 @@
       "@deepseek-ai/dsh-agent-preset-registry/types": ["../../packages/preset/agent-preset-registry/lib/types/types.d.ts"],
       "@deepseek-ai/dsh-brand": ["../../packages/util/brand/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-commands": ["../../packages/interaction/commands/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-commands/brand": ["../../packages/interaction/commands/lib/types/brand.d.ts"],
       "@deepseek-ai/dsh-llm": ["../../packages/llm/llm/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-plan-mode": ["../../packages/plan/plan-mode/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session": ["../../packages/core/session/lib/types/index.d.ts"],

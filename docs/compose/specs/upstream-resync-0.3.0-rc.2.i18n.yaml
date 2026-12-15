@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for upstream-resync-0.3.0-rc.2.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/upstream-resync-0.3.0-rc.2.md
+/:
+  en: 26f38aebdfd47891
+  zh: 26f38aebdfd47891
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2:
+  en: 181cf8704bb7c20c
+  zh: de4880d72bc7d78e
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/report:
+  en: 1153d30ad95ce0c1
+  zh: 0f534aca2dfc30f4
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s1-problem:
+  en: 17f02062008e6275
+  zh: 6896aebc3db5ee8b
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-1-conflict-survey:
+  en: cbf21c87ce0f6cce
+  zh: edefc961a5b0203f
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-2-integration-order:
+  en: 57ce954b649f14a3
+  zh: 8fdc7b8f979a687f
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-3-behavior-and-verification:
+  en: 9843c6fff2a431d3
+  zh: c442ccd90507eaad
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-4-disposition-record:
+  en: 81bd03e35488b61d
+  zh: 5b9bf2fb2ce5fa74
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-5-verification-record:
+  en: e5bdd37496b65472
+  zh: 5f79e1a0f1563064
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s3-scope:
+  en: f11ce82c6fe7cb71
+  zh: 6b5bad635f5c4575
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/tasks:
+  en: 2487747173394a6a
+  zh: d0ed9e9cc22ce4a9
+/prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s4-acceptance:
+  en: a4edd8ba04b4ad35
+  zh: edde4b220846a2c8
