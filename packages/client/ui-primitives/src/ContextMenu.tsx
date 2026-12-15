@@ -10,7 +10,6 @@ import { useCallback, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { Menu } from './Menu.tsx'
 import type { MenuEntry } from './Menu.tsx'
-import css from './ContextMenu.module.css'
 
 /** Viewport coordinates of the secondary press that opened a context menu. */
 export interface ContextMenuPoint {
@@ -84,7 +83,6 @@ export function ContextMenu({ state, items = [], children, footer, onSelect, den
     <Menu
       open
       anchor={null}
-      className={css.root}
       items={items}
       {...footer === undefined ? {} : { footer }}
       onSelect={select}
