@@ -9,6 +9,13 @@
  * every profile, so every agent mode reads the same section; a profile that does
  * not want it switches it off with `level: off` instead of uninstalling a skill.
  *
+ * The section is layered: a short always-on kernel plus the detailed rules of
+ * the ACTIVE phase only, which the recovery ledger names. Completed phases stop
+ * being injected, so a long workflow does not carry every phase's rules in
+ * every request. The ledger itself lives in the `prism-guardrails/ledger`
+ * entry; this section reads it when that entry is mounted and falls back to
+ * the first phase's rules when it is not.
+ *
  * The section carries the phases, not the skill's full text: the skill stays the
  * authority for a human-invoked run, and this row is what a long task falls back
  * to when nobody asked for the workflow.
@@ -24,6 +31,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
+import type { RecoveryLedger, WorkflowPhase } from './ledger.ts'
 
 /** The modes a session can run in; `off` keeps the section and command mounted but silent. */
 export type ComposeLevel = 'off' | 'lite' | 'full'
@@ -88,41 +96,135 @@ export function resolveLevel(value: string | undefined): ComposeLevel {
   return value as ComposeLevel
 }
 
+/** One phase's detailed rules, keyed by the workflow phase the ledger names. */
+interface PhaseBlock {
+  phase: WorkflowPhase
+  text: string
+}
+
 /** The phases a lite run carries: no durable feature document and no worktree ceremony. */
-const LITE_PHASES = [
-  '1. Orient — read the repository instructions, the code the change touches, and recent changes before asking anything. Do not ask for facts the environment already answers.',
-  '2. Spec — write the change down before code: the problem, the design decisions, what is in and out of scope, the tasks, and how each is accepted. Keep it to the box the change needs.',
-  '3. Implement — work the tasks in dependency order. Test public behavior; a bug fix gets a regression test when one can be written.',
-  '4. Verify — run the relevant checks and read their output before any claim of completion. An acceptance criterion without evidence is a fail.',
-  '5. Review — re-read the complete diff against the spec and hunt omissions: a required behavior with no diff line fails, even though nothing in the diff contradicts it.',
-].join('\n')
+const LITE_PHASE_BLOCKS = [
+  {
+    phase: 'orient',
+    text: '1. Orient — read the repository instructions, the code the change touches, and recent changes before asking anything. Do not ask for facts the environment already answers.',
+  },
+  {
+    phase: 'spec',
+    text: '2. Spec — write the change down before code: the problem, the design decisions, what is in and out of scope, the tasks, and how each is accepted. Keep it to the box the change needs.',
+  },
+  {
+    phase: 'implement',
+    text: '3. Implement — work the tasks in dependency order. Test public behavior; a bug fix gets a regression test when one can be written. When delegating, require the handoff packet back — task, status, changed files, verification commands and results, open items, next action, and code-map updates — and record it in the ledger\'s agents.',
+  },
+  {
+    phase: 'verify',
+    text: '4. Verify — run the relevant checks and read their output before any claim of completion. An acceptance criterion without evidence is a fail.',
+  },
+  {
+    phase: 'review',
+    text: '5. Review — re-read the complete diff against the spec and hunt omissions: a required behavior with no diff line fails, even though nothing in the diff contradicts it.',
+  },
+] as const satisfies readonly PhaseBlock[]
 
 /** The phases a full run carries, including the workspace and hand-off gates. */
-const FULL_PHASES = [
-  '1. Orient — read the repository instructions, the code the change touches, and recent changes before asking anything. Do not ask for facts the environment already answers.',
-  '2. Grill — settle one open decision before building, with concrete options and a recommended one. Do not ask for permission while no decision remains.',
-  '3. Spec — one document per feature carrying the problem, the design decisions, scope in and out, the tasks, and the acceptance criteria.',
-  '4. Workspace — never implement on the main branch without explicit consent; use an isolated branch or worktree and record it.',
-  '5. Implement — work the tasks in dependency order. Test public behavior; a bug fix gets a regression test when one can be written.',
-  '6. Verify — run the relevant checks and read their output; record each command and its result. Prior output or a subagent report is not fresh evidence.',
-  '7. Review — a fresh read of the complete diff: spec compliance, correctness, and consistency with the surrounding code.',
-  '8. Finalize — mark the spec delivered with its evidence and commit it.',
-  '9. Finish — report the branch, the evidence, and what remains; ask before any irreversible step such as pushing, merging, or opening a pull request.',
-].join('\n')
+const FULL_PHASE_BLOCKS = [
+  {
+    phase: 'orient',
+    text: '1. Orient — read the repository instructions, the code the change touches, and recent changes before asking anything. Do not ask for facts the environment already answers.',
+  },
+  {
+    phase: 'grill',
+    text: '2. Grill — settle one open decision before building, with concrete options and a recommended one. Do not ask for permission while no decision remains.',
+  },
+  {
+    phase: 'spec',
+    text: '3. Spec — one document per feature carrying the problem, the design decisions, scope in and out, the tasks, and the acceptance criteria.',
+  },
+  {
+    phase: 'workspace',
+    text: '4. Workspace — never implement on the main branch without explicit consent; use an isolated branch or worktree and record it.',
+  },
+  {
+    phase: 'implement',
+    text: '5. Implement — work the tasks in dependency order. Test public behavior; a bug fix gets a regression test when one can be written. When delegating, require the handoff packet back — task, status, changed files, verification commands and results, open items, next action, and code-map updates — and record it in the ledger\'s agents.',
+  },
+  {
+    phase: 'verify',
+    text: '6. Verify — run the relevant checks and read their output; record each command and its result. Prior output or a subagent report is not fresh evidence.',
+  },
+  {
+    phase: 'review',
+    text: '7. Review — a fresh read of the complete diff: spec compliance, correctness, and consistency with the surrounding code.',
+  },
+  {
+    phase: 'finalize',
+    text: '8. Finalize — mark the spec delivered with its evidence and commit it.',
+  },
+  {
+    phase: 'finish',
+    text: '9. Finish — report the branch, the evidence, and what remains; ask before any irreversible step such as pushing, merging, or opening a pull request.',
+  },
+] as const satisfies readonly PhaseBlock[]
+
+/** The lite phase order, for the kernel's one-line list. */
+const LITE_PHASE_LIST = 'Orient → Spec → Implement → Verify → Review'
+
+/** The full phase order, for the kernel's one-line list. */
+const FULL_PHASE_LIST = 'Orient → Grill → Spec → Workspace → Implement → Verify → Review → Finalize → Finish'
 
 /**
- * The prompt section for one level.
+ * The phase whose rules one assembly carries.
+ *
+ * The ledger's phase selects the block; a phase the level does not carry falls
+ * back to the closest earlier phase it does carry, so a lite session that
+ * recorded a full-only phase still reads the nearest applicable rules. Before
+ * the first ledger write, the workflow starts at the first phase.
  *
  * @param level - the level the profile is running.
+ * @param phase - the active phase from the ledger, `null` before the first write.
+ * @returns the block whose rules this assembly carries.
+ */
+export function activeBlock(level: ComposeLevel, phase: WorkflowPhase | null): PhaseBlock {
+  const blocks = level === 'full' ? FULL_PHASE_BLOCKS : LITE_PHASE_BLOCKS
+  const exact = phase === null ? undefined : blocks.find(block => block.phase === phase)
+  if (exact !== undefined) return exact
+  if (phase !== null) {
+    const position = WORKFLOW_PHASE_ORDER.indexOf(phase)
+    for (let index = position - 1; index > 0; index--) {
+      const earlier = blocks.find(block => block.phase === WORKFLOW_PHASE_ORDER[index])
+      if (earlier !== undefined) return earlier
+    }
+  }
+  return blocks[0]
+}
+
+/** The workflow phase order, mirrored from the ledger entry for the fallback walk. */
+const WORKFLOW_PHASE_ORDER: readonly WorkflowPhase[] = [
+  'orient', 'grill', 'spec', 'workspace', 'implement', 'verify', 'review', 'finalize', 'finish',
+]
+
+/**
+ * The prompt section for one assembly.
+ *
+ * @param level - the level the profile is running.
+ * @param ledger - the session's recovery ledger, `null` before the first `workflow_update` call.
  * @returns the section text, or an empty string when the mode is off.
  */
-export function sectionText(level: ComposeLevel): string {
+export function sectionText(level: ComposeLevel, ledger: RecoveryLedger | null): string {
   if (level === 'off') return ''
   return [
     `COMPOSE (level: ${level})`,
     '',
-    'This session runs the compose workflow. Carry the work through these phases in order; do not jump to implementation.',
-    level === 'full' ? FULL_PHASES : LITE_PHASES,
+    `This session runs the compose workflow: ${level === 'full' ? FULL_PHASE_LIST : LITE_PHASE_LIST}. `
+      + 'Carry the work through these phases in order; do not jump to implementation.',
+    '',
+    'Active phase rules (the only detailed rules this section carries):',
+    activeBlock(level, ledger?.phase ?? null).text,
+    '',
+    'Ledger: keep the workflow_update snapshot current at every phase transition and task boundary — feature, phase, '
+      + 'task, completed tasks, next action, constraints, verification results, blockers, agent handoff packets, and '
+      + 'code-map references. After an interruption or compaction, resume from that snapshot, and from the project '
+      + 'code-map index when one exists, before re-reading the repository.',
     '',
     'Stop for an open product decision, a blocker that cannot be worked around, or a destructive action that needs consent; otherwise continue through the phases without approval pauses.',
     'Anti-drift: if an approach failed twice, change strategy or stop and ask. Never rationalize a skipped phase — "it is already done", "I will verify later" and "the workflow is overkill" are exactly that.',
@@ -197,6 +299,8 @@ function effectiveLevel(
  * The section resolves the level per assembly from the session's own state, so
  * one long session running under compose never changes the level of a session
  * beside it. An explicit `/compose-next` choice wins over the automatic rule.
+ * The ledger service is read through `ctx.get`, so the section degrades to the
+ * kernel-only rendering when the `prism-guardrails/ledger` entry is not mounted.
  *
  * @param ctx - plugin context; the section and command registration are scoped to it.
  * @param config - deployment configuration; the level and automatic rules are validated here so a typo fails at load.
@@ -214,7 +318,13 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.systemPrompt.section({
     name: 'compose',
     order: COMPOSE_SECTION_ORDER,
-    text: context => sectionText(effectiveLevel(state, rules, context.agent, fallback).level),
+    text: context => {
+      const level = effectiveLevel(state, rules, context.agent, fallback).level
+      const ledger = context.agent === undefined
+        ? null
+        : ctx.get('prismGuardrailsLedger')?.snapshotOf(context.agent.session)?.ledger ?? null
+      return sectionText(level, ledger)
+    },
   })
 
   const report = (agent: Agent): CommandResult => {

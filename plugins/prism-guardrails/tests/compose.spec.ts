@@ -1,10 +1,12 @@
 /**
  * Behavior suite for the Compose mode entry.
  *
- * The spec drives the REAL system-prompt registry and command runtime, so the
+ * The spec drives the REAL system-prompt registry, command runtime, and — when
+ * the ledger is mounted — the real projection registry and tool runtime, so the
  * assertions are on what a session actually reads: the assembled prompt section
- * and the text a human gets back from each slash command. The automatic rule is
- * asserted through the pure function and through one assembled section.
+ * and the text a human gets back from each slash command. Phase layering is
+ * asserted through the pure sectionText/activeBlock pair and through one
+ * assembled section driven by a live ledger update.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -14,14 +16,41 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as Compose from '../src/compose.ts'
+import LedgerLedger from '../src/ledger.ts'
+import type * as Ledger from '../src/ledger.ts'
+
+/** A ledger fixture naming a mid-workflow phase. */
+const LEDGER: Ledger.RecoveryLedger = {
+  feature: 'context-recovery-map',
+  phase: 'verify',
+  task: 'T8 gates',
+  completedTasks: ['T1', 'T2', 'T3'],
+  next: 'run the gates',
+  constraints: ['no spec shortcuts'],
+  verification: ['vitest: pass'],
+  blockers: [],
+  agents: [],
+  maps: ['core'],
+}
 
 /** Boot the registries the entry contributes to and return one live agent. */
-async function harness(config: Compose.Config = {}): Promise<{ ctx: Context; agent: Agent }> {
+async function harness(
+  config: Compose.Config = {},
+  options: { ledger?: boolean } = {},
+): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
+  if (options.ledger === true) {
+    await ctx.plugin(ToolRuntime, {})
+    ctx.tools.setExecutor(new NativeToolExecutor(ctx))
+    await ctx.plugin(LedgerLedger)
+  }
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(Compose, config)
   const session = ctx.sessions.create(SessionId('compose-session'))
@@ -51,22 +80,93 @@ describe('compose mode section', () => {
     expect(await promptOf(ctx, agent)).not.toContain('COMPOSE')
   })
 
-  it('states the five phases at lite and the nine at full', async () => {
+  it('carries the kernel and only the first phase before a ledger exists', async () => {
     const lite = await harness({ level: 'lite' })
     const litePrompt = await promptOf(lite.ctx, lite.agent)
     expect(litePrompt).toContain('COMPOSE (level: lite)')
-    expect(litePrompt).toContain('5. Review')
+    expect(litePrompt).toContain('Orient → Spec → Implement → Verify → Review')
+    expect(litePrompt).toContain('1. Orient')
+    expect(litePrompt).not.toContain('2. Spec')
     expect(litePrompt).not.toContain('Grill')
+    expect(litePrompt).toContain('workflow_update')
 
     const full = await harness({ level: 'full' })
     const fullPrompt = await promptOf(full.ctx, full.agent)
     expect(fullPrompt).toContain('COMPOSE (level: full)')
-    expect(fullPrompt).toContain('2. Grill')
-    expect(fullPrompt).toContain('9. Finish')
+    expect(fullPrompt).toContain('1. Orient')
+    expect(fullPrompt).not.toContain('2. Grill')
+    expect(fullPrompt).not.toContain('9. Finish')
+  })
+
+  it('carries only the active phase once the ledger names one', () => {
+    const lite = Compose.sectionText('lite', LEDGER)
+    expect(lite).toContain('4. Verify')
+    expect(lite).not.toContain('1. Orient')
+    expect(lite).not.toContain('3. Implement')
+    expect(lite).not.toContain('Grill')
+
+    const full = Compose.sectionText('full', { ...LEDGER, phase: 'spec' })
+    expect(full).toContain('3. Spec')
+    expect(full).not.toContain('2. Grill')
+    expect(full).not.toContain('9. Finish')
+  })
+
+  it('falls back to the closest earlier phase a level carries', () => {
+    const lite = Compose.sectionText('lite', { ...LEDGER, phase: 'finalize' })
+    expect(lite).toContain('5. Review')
+    expect(lite).not.toContain('8. Finalize')
+  })
+
+  it('carries the handoff-packet rule in the implement phase and the recovery pointer', () => {
+    const implement = Compose.sectionText('full', { ...LEDGER, phase: 'implement' })
+    expect(implement).toContain('5. Implement')
+    expect(implement).toContain('handoff packet')
+    expect(implement).toContain('code-map updates')
+    expect(implement).toContain('code-map index')
+  })
+
+  it('never re-renders the ledger snapshot the surface already carries', () => {
+    expect(Compose.sectionText('lite', LEDGER)).not.toContain('Workflow ledger')
   })
 
   it('refuses a level the mode cannot run', () => {
     expect(() => Compose.resolveLevel('turbo')).toThrow('compose level must be one of')
+  })
+})
+
+describe('compose section with a live ledger', () => {
+  it('switches the active phase rules after a workflow_update call', async () => {
+    const { ctx, agent } = await harness({ level: 'lite' }, { ledger: true })
+    const before = await promptOf(ctx, agent)
+    expect(before).toContain('1. Orient')
+
+    const result = await executeModelToolFixture(ctx, {
+      callId: 'compose-ledger-call',
+      name: 'workflow_update',
+      arguments: { phase: 'verify', feature: 'demo' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    expect(result.isError).toBe(false)
+
+    const after = await promptOf(ctx, agent)
+    expect(after).toContain('4. Verify')
+    expect(after).not.toContain('1. Orient')
+    // The snapshot rides the surface as a message, not the prompt: the section
+    // renders only the rules and never re-renders the ledger text.
+    expect(after).not.toContain('Workflow ledger')
+  })
+
+  it('keeps the section silent at off even with a live ledger', async () => {
+    const { ctx, agent } = await harness({ level: 'off' }, { ledger: true })
+    await executeModelToolFixture(ctx, {
+      callId: 'compose-ledger-call',
+      name: 'workflow_update',
+      arguments: { phase: 'verify', feature: 'demo' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    expect(await promptOf(ctx, agent)).not.toContain('COMPOSE')
   })
 })
 

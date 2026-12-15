@@ -188,7 +188,7 @@ export function sectionText(level: PonytailLevel): string {
     'A shortcut with a known limit gets a code comment in the form `shortcut: <the limit>, <when to upgrade>`.',
     'New non-trivial logic (a branch, a loop, a parser, money or security) leaves one small test or an assert-based self-check.',
     'Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, anything the user asked for.',
-    'End your reply with one or two lines: what you skipped or did not check, and any risk the user must know.',
+    'When an item remains unverified or a known risk exists, end the reply with one line naming it; a fully verified reply needs no closing note.',
     ultra,
   ].join('\n').trim()
 }
