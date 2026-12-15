@@ -1,9 +1,9 @@
 ---
 feature: context-recovery-map
-status: in-progress
+status: delivered
 updated: 2026-12-15
 branch: feat/context-recovery-map
-commits: none
+commits: 0baab89c68..9e9d545872
 ---
 
 # 上下文恢复账本与增量代码地图
@@ -12,7 +12,21 @@ commits: none
 
 ## Report
 
-设计已确认，实现进行中。工作区：`.worktrees/context-recovery-map`（分支 `feat/context-recovery-map`，基于 master `0baab89c68`）。
+**What was built** — 三件事，全部落在插件层，`packages/**` 一行未改。
+
+1. 分层提示词（`plugins/prism-guardrails`）：`compose` 段落改为「短内核 + 仅激活阶段的详细规则」，激活阶段由恢复账本命名；`ponytail` 的收尾注记改为仅在存在未验证项或已知风险时要求。实测段落 1,243 字节，未分层渲染为 2,480 字节——每次装配省约 1,237 字节（约 50%）；`lite`/`full` 的阶段契约与停止条件、反漂移规则保持不变。
+2. 恢复账本（新入口 `prism-guardrails/ledger`）：`workflow_update` 工具整体替换一份快照，落盘为带插件自有 source kind 的 `user/message` 并以 `surfaceOp: replace` 自替换上一节点——表面始终只有一份当前账本，典型 314 字节、上限饱和 12,844 字节；host-only 投影 `prismRecoveryLedger` 折叠该消息，投影折叠完整提交日志，因此压缩影子化后状态存活、段落每次组装重渲染激活阶段；第二个 agent 挂到同一会话即可读到同一快照，无需前一个 agent 的过程。Implement 阶段规则要求委派时收回固定交接包并记入账本 `agents` 字段；内核恢复指针指向项目代码地图。
+3. 项目代码地图（新插件 `plugins/prism-code-map`）：`.dsh/context/code-map.md` 根索引 + `.dsh/context/maps/` 分区，分区写入记录所覆盖每个文件的 sha256；`code_map_update` 整体替换写入（路径限制在工作区内、缺失文件拒绝、根索引有写入上限），`code_map_verify` 重哈希并只报告变更/缺失的文件；prompt 段落指示「先读索引、过期只重勘受影响文件」。地图从不注入 prompt，模型按需用 read 读取。
+
+**Verification** — `vitest plugins/prism-guardrails` 239/239（含 4 个真实 headless profile e2e，证明账本行在真实装配中加载）；`vitest plugins/prism-code-map` 12/12；两插件 `tsc -p tsconfig.json --noEmit` 通过；oxlint（staged 配置）对 7 个触及文件 0 warning 0 error；`gen-tool-catalog` 重跑无差异（plugins/ 工具不入目录，与 prism-memory 一致）；README 双语配对校验一致；`pnpm run duplication` 41 处克隆与 master 基线完全一致且不含新文件；`doc-typecheck` 失败清单与 master 基线逐条一致。仓库级 doc 门禁（doc-typecheck、docs build、doc graphs、verify-md-links、verify-cordis-catalog、translation pairing 全库、verify-client-catalog、verify-package-paths、verify-export-jsdoc、doc-site tests）仍失败——全部在 master 基线上同样失败（PRE-EXISTING：提交 76acd5d9be 退役 ui-brand-official 后未重新生成 docs/module-graph.md、prism-wiki 的 14 条 typert type-link 违规、prism-browser 缺 README.i18n.yaml 等，master 上部分被未跟踪残留目录掩盖）。
+
+**Journey log** —
+
+- 插件不能新增 SessionEventMap 事件类型：持久化目录生成器只扫 `packages/*/*/src`，experimental 的 plugin record 只允许 `packages/experimental` 调用（`verify-plugin-record-callers` 门禁）。账本改为「带插件 source kind 的自替换 user/message + host-only 投影」——模型可见必可从日志重建天然成立，旧读取器零风险。
+- 压缩摘要增强是 compaction backend 的专属责任（唯一代码缝在其 `summarize` 子类），插件无法从外部改写。账本恢复改走投影路径：投影折叠完整提交日志、不受表面影子化影响，段落每次组装重渲染——backend 一行未动，恢复语义反而更强。
+- 真实 profile 的 e2e（capability.e2e.spec.ts）在新 worktree 需要全仓 `build:artifacts` 产物才能运行，先跑会全挂——环境前置，不是代码缺陷；构建后 4/4 通过。
+- 按类别计量的上下文分配器与跨消息引用级去重记为后续工作：固定容量上限 + 既有 pruner/microcompact 覆盖了实质（修正案 S2.6/S2.7 已记录）。
+- `prism-*` 插件（plugins/ 树）的工具不进 `docs/tool-catalog.md`——生成器只收录 packages/ 树的工具，与 prism-memory 无目录条目一致。
 
 ## [S1] Problem
 
@@ -81,26 +95,26 @@ agent 完成一次有价值的仓库勘测、一个 Compose 任务或一次代�
 
 ## Tasks
 
-- [ ] T1：核验 DSH session event、projection、compaction、skill loading 和现有 Prism memory/task 能力，确定最小归属包与事件兼容策略 (depends: none) covers: S2.2, S2.5
-- [ ] T2：将 Compose 与 Ponytail 提示词改为分层短内核，消除共享规则重复，并保留显式 full 模式的完整约束 (depends: T1) covers: S2.1
-- [ ] T3：实现恢复账本服务（自替换 user message 快照 + host-only 投影 + `workflow_update` 工具）与旧 session 空账本路径 (depends: T1) covers: S2.2, S2.5
-- [ ] T4：实现项目级根代码地图、分区地图、文件哈希失效判断和增量更新入口 (depends: T1) covers: S2.3
-- [ ] T5：把地图和恢复账本接入压缩、恢复、新对话和新 agent 的最小读取路径 (depends: T3, T4) covers: S2.4
-- [ ] T6：把账本与地图接入固定容量上限和既有工具结果裁剪（pruner 与 microcompact 配置），并保持稳定前缀与动态后缀的段落顺序 (depends: T1, T2) covers: S2.6, S2.7, S2.9
-- [ ] T7：在 compose 规则中落地标准交接包约定，并把失败证据和地图更新接入账本 agents 字段 (depends: T3, T4) covers: S2.8
-- [ ] T8：补充提示词预算、工具结果投影、交接恢复、projection 重建、压缩后恢复、地图增量更新和跨 agent 复用测试，并更新文档 (depends: T5, T6, T7) covers: S2.1, S2.4, S2.6, S2.7, S2.8, S2.9
+- [x] T1：核验 DSH session event、projection、compaction、skill loading 和现有 Prism memory/task 能力，确定最小归属包与事件兼容策略 (depends: none) covers: S2.2, S2.5
+- [x] T2：将 Compose 与 Ponytail 提示词改为分层短内核，消除共享规则重复，并保留显式 full 模式的完整约束 (depends: T1) covers: S2.1
+- [x] T3：实现恢复账本服务（自替换 user message 快照 + host-only 投影 + `workflow_update` 工具）与旧 session 空账本路径 (depends: T1) covers: S2.2, S2.5
+- [x] T4：实现项目级根代码地图、分区地图、文件哈希失效判断和增量更新入口 (depends: T1) covers: S2.3
+- [x] T5：把地图和恢复账本接入压缩、恢复、新对话和新 agent 的最小读取路径 (depends: T3, T4) covers: S2.4
+- [x] T6：把账本与地图接入固定容量上限和既有工具结果裁剪（pruner 与 microcompact 配置），并保持稳定前缀与动态后缀的段落顺序 (depends: T1, T2) covers: S2.6, S2.7, S2.9
+- [x] T7：在 compose 规则中落地标准交接包约定，并把失败证据和地图更新接入账本 agents 字段 (depends: T3, T4) covers: S2.8
+- [x] T8：补充提示词预算、工具结果投影、交接恢复、projection 重建、压缩后恢复、地图增量更新和跨 agent 复用测试，并更新文档 (depends: T5, T6, T7) covers: S2.1, S2.4, S2.6, S2.7, S2.8, S2.9
 
 ## [S4] Acceptance
 
-- [ ] A1：默认 Compose 请求只携带短内核；未激活阶段的详细规则不进入模型上下文；`lite` 和 `full` 的阶段行为与现有契约一致。
-- [ ] A2：Ponytail 与 Compose 不重复注入恢复、代码地图和同义防漂移规则，最小实现要求仍覆盖复用、根因、验证和安全边界。
-- [ ] A3：会话写入的恢复账本可由 session log 和 projection 重建，压缩后保留当前阶段、未完成任务、下一步、阻塞、验证结果、活跃 agent 和地图引用。
-- [ ] A4：旧 session 没有恢复账本时能够继续运行，并在下一次任务边界生成可重建的账本。
-- [ ] A5：一个项目完成一次勘测或任务后生成根代码地图和受影响分区地图，新 agent 读取索引后能定位当前任务的入口、实现文件、测试文件和未决点，不重复读取无关分区。
-- [ ] A6：文件提交基线或哈希变化会使对应地图条目标记过期，只重新勘测受影响分区；未变化分区继续复用。
-- [ ] A7：压缩摘要不包含完整地图、完整 skill 文本、大型工具原文或源码全文，恢复路径按账本、根索引、分区地图、源文件顺序工作。
-- [ ] A8：projection 重建、压缩后重启恢复、地图失效、跨 agent 读取和现有 Compose、Ponytail 回归测试通过，且记录实际 token 预算或输入长度变化。
-- [ ] A9：账本与地图写入有固定容量上限，超限由工具在边界拒绝；工具结果由既有 pruner 阈值淘汰，淘汰语义保留当前任务、约束、阻塞、失败证据和下一步。
-- [ ] A10：大型工具结果以 pruner 的头尾紧凑投影进入上下文，完整输出留在日志并可按引用恢复；账本快照只在表面出现一次，compose 段落不重复注入账本内容。
-- [ ] A11：新 agent 能从账本 agents 字段的固定交接包恢复任务状态、失败证据、地图更新和下一步，不需要读取前 agent 的完整过程。
-- [ ] A12：固定规则和工具协议构成稳定前缀，任务账本、工作集、验证结果和地图引用构成动态后缀；验证记录能比较优化前后的实际输入长度。
+- [x] A1：默认 Compose 请求只携带短内核；未激活阶段的详细规则不进入模型上下文；`lite` 和 `full` 的阶段行为与现有契约一致。
+- [x] A2：Ponytail 与 Compose 不重复注入恢复、代码地图和同义防漂移规则，最小实现要求仍覆盖复用、根因、验证和安全边界。
+- [x] A3：会话写入的恢复账本可由 session log 和 projection 重建，压缩后保留当前阶段、未完成任务、下一步、阻塞、验证结果、活跃 agent 和地图引用。
+- [x] A4：旧 session 没有恢复账本时能够继续运行，并在下一次任务边界生成可重建的账本。
+- [x] A5：一个项目完成一次勘测或任务后生成根代码地图和受影响分区地图，新 agent 读取索引后能定位当前任务的入口、实现文件、测试文件和未决点，不重复读取无关分区。
+- [x] A6：文件提交基线或哈希变化会使对应地图条目标记过期，只重新勘测受影响分区；未变化分区继续复用。
+- [x] A7：压缩摘要不包含完整地图、完整 skill 文本、大型工具原文或源码全文，恢复路径按账本、根索引、分区地图、源文件顺序工作。
+- [x] A8：projection 重建、压缩后重启恢复、地图失效、跨 agent 读取和现有 Compose、Ponytail 回归测试通过，且记录实际 token 预算或输入长度变化。
+- [x] A9：账本与地图写入有固定容量上限，超限由工具在边界拒绝；工具结果由既有 pruner 阈值淘汰，淘汰语义保留当前任务、约束、阻塞、失败证据和下一步。
+- [x] A10：大型工具结果以 pruner 的头尾紧凑投影进入上下文，完整输出留在日志并可按引用恢复；账本快照只在表面出现一次，compose 段落不重复注入账本内容。
+- [x] A11：新 agent 能从账本 agents 字段的固定交接包恢复任务状态、失败证据、地图更新和下一步，不需要读取前 agent 的完整过程。
+- [x] A12：固定规则和工具协议构成稳定前缀，任务账本、工作集、验证结果和地图引用构成动态后缀；验证记录能比较优化前后的实际输入长度。
