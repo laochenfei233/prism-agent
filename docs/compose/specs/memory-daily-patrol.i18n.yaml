@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for memory-daily-patrol.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/memory-daily-patrol.md
+/:
+  en: eac83536042bcb6a
+  zh: eac83536042bcb6a
+/daily-patrol-inside-the-memory-page:
+  en: bbeac95273e5889b
+  zh: 273f88b8510e9eec
+/daily-patrol-inside-the-memory-page/report:
+  en: 642b52f4d290e64c
+  zh: 0c7cf0512ebf2307
+/daily-patrol-inside-the-memory-page/s1-problem:
+  en: e454e4bfb034b194
+  zh: d1c395117540af1e
+/daily-patrol-inside-the-memory-page/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/daily-patrol-inside-the-memory-page/s2-design/s2-1-entry-and-removal-of-the-separate-section:
+  en: eed0d6a6666558f2
+  zh: a8da5d04a76a4d8c
+/daily-patrol-inside-the-memory-page/s2-design/s2-2-memory-page-structure-and-lazy-load:
+  en: ac703c8fb7242142
+  zh: ca19556fe6e40d1c
+/daily-patrol-inside-the-memory-page/s2-design/s2-3-patrol-panel-design:
+  en: ecd082586d75afb5
+  zh: 130899617c00866b
+/daily-patrol-inside-the-memory-page/s2-design/s2-4-wire-behavior-and-failure-states:
+  en: a3a5c42be2bb1328
+  zh: 3fce47de88e547cc
+/daily-patrol-inside-the-memory-page/s2-design/s2-5-copy-and-accessibility:
+  en: f06071076a98fe45
+  zh: 264bc4ffc2242c2e
+/daily-patrol-inside-the-memory-page/s3-scope:
+  en: b893de837e3c34bb
+  zh: c3d09d8043e2ad3f
+/daily-patrol-inside-the-memory-page/tasks:
+  en: e45c5aa6d7f5791c
+  zh: babb87ceba346f74
+/daily-patrol-inside-the-memory-page/s4-acceptance:
+  en: 66807370b1833846
+  zh: 93a9cf3fe2ef254d
