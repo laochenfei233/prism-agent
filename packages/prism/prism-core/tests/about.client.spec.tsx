@@ -14,7 +14,6 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AboutSection, type AboutSectionProps } from '../src/client/about/AboutSection.tsx'
 import { en, type AboutLocaleKey } from '../src/client/about/locales.ts'
 import { apply, inject } from '../src/client/index.tsx'
-import { en as curatorEn } from '../src/client/curator/locales.ts'
 import type { AboutUpdateState, DesktopUpdateCarrier } from '../src/client/about/about-bridge.ts'
 
 afterEach(() => {
@@ -380,7 +379,9 @@ describe('the client half', () => {
     } as never, () => null)
     await ctx.plugin({ inject: [...inject], apply }).await()
     const [section] = slots.entries('settings.section')
+    expect(slots.entries('settings.section')).toHaveLength(1)
     expect(section?.options.id).toBe('about')
+    expect(slots.entries('settings.section.icon')).toHaveLength(1)
     expect(slots.entries('settings.section.icon').at(0)?.options.id).toBe('about')
     expect(slots.entries('conversation.hero.frame').at(0)?.options.id).toBe('pixel-whale')
     // The label and icon read the section's own dictionaries.
@@ -395,33 +396,6 @@ describe('the client half', () => {
     }
     dispose()
     expect(slots.entries('settings.section')).toHaveLength(0)
-  })
-
-  it('registers the Curator section and its icon beside the About page', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
-    ctx.provide('locale', new LocaleRuntime(ctx))
-    const slots = ctx.get('slots') as SlotRegistry
-    const dispose = slots.register({
-      name: 'root',
-      children: Object.fromEntries([
-        'settings.section',
-        'settings.section.icon',
-      ].map(name => [name, { kind: 'list', scope: 'root' }])),
-    } as never, () => null)
-    await ctx.plugin({ inject: [...inject], apply }).await()
-
-    const curator = slots.entries('settings.section').find(row => row.options.id === 'curator')
-    expect(curator?.options.order).toBe(96)
-    const label = curator?.options.label as (() => string) | undefined
-    expect(label?.()).toBe(curatorEn.nav)
-
-    const iconEntry = slots.entries('settings.section.icon').find(row => row.options.id === 'curator')
-    const icon = iconEntry?.component as ((props: { size: number; active: boolean }) => ReactNode) | undefined
-    const rendered = render(icon?.({ size: 16, active: false }) ?? null)
-    expect(rendered.container.querySelector('svg')).toBeTruthy()
-    rendered.unmount()
-    dispose()
   })
 })
 
