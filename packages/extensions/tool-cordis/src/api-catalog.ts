@@ -3186,6 +3186,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'prismCore',
+    summary: 'The Prism family\'s Host-side core service.',
+    description: 'The Prism family\'s Host-side core service.',
+    methods: [
+      {
+        signature: 'curatorSettings(): { readonly enabled: boolean readonly hour: number readonly wikiAutoReview: boolean readonly wikiPromotion: boolean }',
+        description: 'The curator choices this deployment runs with.',
+        parameters: [],
+        returns: 'the enabled switch, the configured hour, and the wiki auto-review switch.',
+      },
+      {
+        signature: 'family(): PrismFamilyEntry[]',
+        description: 'The known Prism members with their live presence on this context.',
+        parameters: [],
+        returns: 'one entry per family member, in presentation order.',
+      },
+      {
+        signature: 'curatorSessions(): readonly SessionId[]',
+        description: 'The curator sessions the owned rows reserved.',
+        parameters: [],
+        returns: 'the reserved session ids, memory first, without an absent row.',
+      },
+      {
+        signature: 'ensureCuratorRows(): Promise<void>',
+        description: 'Drive every sibling row to its configured state; concurrent callers chain behind one in-flight ensure, so two overlapping reads can never both create an owned row. A failure is logged and otherwise dropped, because scheduling must never break the plugin. This is the entry the `loader/volatile-update` event re-arms through.',
+        parameters: [],
+      },
+    ],
+  },
+  {
     key: 'productAnalytics',
     summary: 'Authenticated event intake; disabled instances do not inspect identity or accept new events.',
     description: 'Authenticated event intake; disabled instances do not inspect identity or accept new events.',
@@ -5391,6 +5421,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'The calling session\'s agent, when the call has one.' }],
       },
       {
+        signature: 'noteTurnWrite(agent: Agent | undefined): void',
+        description: 'Record that an agent wrote to the wiki during the active turn so turn-end candidate capture does not re-propose work already compiled.',
+        parameters: [{ name: 'agent', description: 'The calling session\'s agent, when the call has one.' }],
+      },
+      {
         signature: 'vaultRoot(): string',
         description: 'Resolve the vault root, or fail loudly when the deployment set none.',
         parameters: [],
@@ -5398,15 +5433,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async ready(): Promise<VaultFiles>',
-        description: 'Open the vault on first use: create the layout when absent, then open the search cache. Idempotent, and concurrent callers share one attempt.',
+        description: 'Open the vault on first use: create the layout when absent, then open the search cache and candidate store. Idempotent, and concurrent callers share one attempt.',
         parameters: [],
         returns: 'The opened vault files.',
       },
       {
         signature: 'async search(query: string, filter: WikiSearchFilter): Promise<readonly WikiSearchHit[]>',
-        description: 'Search the vault, reconciling the cache against the files first.',
+        description: 'Search the vault, reconciling the cache against the files first and applying metadata/short-token fallback when the query includes terms shorter than 3 chars.',
         parameters: [{ name: 'query', description: 'Literal query text.' }, { name: 'filter', description: 'Narrowing applied on top of the query.' }],
         returns: 'Ranked hits, never more than the configured cap.',
+      },
+      {
+        signature: 'async route(request: WikiRouteRequest): Promise<WikiRouteResult>',
+        description: 'Run the deterministic multi-signal Knowledge Router over the vault.',
+        parameters: [{ name: 'request', description: 'Incoming query, optional workspace, exclusions, and budgets.' }],
+        returns: 'Ranked hits and packed progressive-disclosure preview text.',
+      },
+      {
+        signature: 'async routes(): Promise<WikiRoutesDocument>',
+        description: 'Read the declarative route table `<vaultRoot>/routes.yml`.',
+        parameters: [],
+        returns: 'Parsed rules and optimistic revision (null when absent).',
+      },
+      {
+        signature: 'async saveRoutes(rules: readonly WikiRouteRule[], expectedRevision?: string | null): Promise<WikiRoutesDocument>',
+        description: 'Validate and store `<vaultRoot>/routes.yml` with optimistic concurrency.',
+        parameters: [{ name: 'rules', description: 'Complete rule list to store.' }, { name: 'expectedRevision', description: 'Optional expected revision (`null` asserts file absence).' }],
+        returns: 'Stored rules and new revision.',
       },
       {
         signature: 'async read(path: WikiPagePath): Promise<WikiPageView>',
@@ -5419,6 +5472,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Create or replace one page, refreshing the catalog, the log, and the cache.',
         parameters: [{ name: 'draft', description: 'The page to store.' }],
         returns: 'The stored page.',
+      },
+      {
+        signature: 'async deletePage(path: WikiPagePath, expectedRevision?: string): Promise<void>',
+        description: 'Delete one wiki page, refreshing `index.md` and `log.md`.',
+        parameters: [{ name: 'path', description: 'Vault-relative page identity.' }, { name: 'expectedRevision', description: 'Optional revision the caller loaded.' }],
+        returns: 'nothing.',
+      },
+      {
+        signature: 'async renamePage(fromPath: WikiPagePath, toPath: WikiPagePath, expectedRevision?: string): Promise<WikiRenameResult>',
+        description: 'Rename or move one wiki page, updating incoming wikilinks and `contradicts` references.',
+        parameters: [{ name: 'fromPath', description: 'Existing vault-relative page path.' }, { name: 'toPath', description: 'Destination vault-relative page path.' }, { name: 'expectedRevision', description: 'Optional revision of `fromPath`.' }],
+        returns: 'The stored renamed page and updated referrer paths.',
       },
       {
         signature: 'async sources(): Promise<readonly WikiSourceView[]>',
@@ -5473,6 +5538,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'The vault schema as authored in the vault.',
         parameters: [],
         returns: 'The `AGENTS.md` text.',
+      },
+      {
+        signature: 'async schemaDocument(): Promise<WikiSchemaDocument>',
+        description: 'The vault schema paired with its optimistic concurrency revision.',
+        parameters: [],
+        returns: '`AGENTS.md` text and SHA-256 revision.',
+      },
+      {
+        signature: 'async saveSchema(text: string, expectedRevision?: string): Promise<WikiSchemaDocument>',
+        description: 'Replace `<vaultRoot>/AGENTS.md` atomically, enforcing `maxPageChars` and `expectedRevision`.',
+        parameters: [{ name: 'text', description: 'Replacement schema markdown.' }, { name: 'expectedRevision', description: 'Optional revision the caller loaded.' }],
+        returns: 'Updated schema document with its new revision.',
+      },
+      {
+        signature: 'async candidates(): Promise<readonly WikiReviewCandidate[]>',
+        description: 'List every review candidate awaiting or past operator approval, newest first.',
+        parameters: [],
+        returns: 'Stored candidate records.',
+      },
+      {
+        signature: 'progressWriteGate(): boolean',
+        description: 'Whether `wiki_write` refuses a page carrying transient-progress wording, per the `progressWriteGate` config.',
+        parameters: [],
+        returns: 'the gate state.',
+      },
+      {
+        signature: 'async addCandidate(input: { readonly title: string readonly summary: string readonly workspace?: string | null readonly sourceKind?: WikiCandidateSourceKind readonly sourceRef?: string | null }): Promise<WikiReviewCandidate>',
+        description: 'Queue one pending review candidate. Callers that file from the Knowledge page omit the origin fields and the entry lands as a standalone manual note; `wiki_flag` and the memory curator pass through prism-core pass their own origin and referent.',
+        parameters: [{ name: 'input', description: 'Title, summary text, optional workspace, and the caller\'s origin.' }],
+        returns: 'The stored pending candidate.',
+      },
+      {
+        signature: 'async dismissCandidate(id: string, note?: string | null): Promise<WikiReviewCandidate>',
+        description: 'Dismiss a pending review candidate without launching any agent.',
+        parameters: [{ name: 'id', description: 'Candidate identifier.' }, { name: 'note', description: 'Optional dismissal reason.' }],
+        returns: 'The updated `rejected` candidate.',
+      },
+      {
+        signature: 'async dispatchReview(request: WikiReviewDispatchRequest): Promise<WikiReviewDispatchResult>',
+        description: 'Launch an independent Review-Compiler Agent session after explicit user approval.',
+        parameters: [{ name: 'request', description: 'Target candidate, raw source, lint pass, or wiki query.' }],
+        returns: 'Created session id (and approved candidate id when applicable).',
       },
     ],
   },
@@ -9524,6 +9631,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PrincipalMap {\n    owner: {\n        readonly kind: \'owner\';\n    };\n}',
   },
   {
+    name: 'PrismFamilyEntry',
+    declaration: 'export interface PrismFamilyEntry extends PrismFamilyMember {\n    readonly loaded: boolean;\n}',
+  },
+  {
+    name: 'PrismFamilyMember',
+    declaration: 'export interface PrismFamilyMember {\n    readonly id: string;\n    readonly packageName: string;\n    readonly serviceKey: string;\n    readonly role: string;\n}',
+  },
+  {
     name: 'ProductEvent',
     declaration: 'export type ProductEvent = {\n    [K in keyof ProductEventMap]: {\n        eventName: K;\n        attributes: ProductEventMap[K];\n        timestamp: number;\n    };\n}[keyof ProductEventMap];',
   },
@@ -11969,7 +12084,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'VaultFiles',
-    declaration: 'export class VaultFiles {\n    constructor(readonly root: string);\n    async ensureLayout(): Promise<void>;\n    async listPageEntries(): Promise<readonly VaultPageEntry[]>;\n    async listUnreadablePages(): Promise<readonly WikiUnreadablePage[]>;\n    async readPage(path: WikiPagePath): Promise<WikiPage>;\n    async hasPage(path: WikiPagePath): Promise<boolean>;\n    async readSchema(): Promise<string>;\n    async addSource(path: WikiSourcePath, text: string): Promise<void>;\n    async readSource(path: WikiSourcePath, maxChars: number): Promise<{\n        text: string;\n        truncated: boolean;\n    }>;\n    async listSources(): Promise<readonly WikiSourcePath[]>;\n    async writePage(draft: WikiPageDraft, logKind: string): Promise<WikiPage>;\n    async rebuildIndex(): Promise<void>;\n    async appendLog(kind: string, summary: string): Promise<void>;\n    async logTail(limit: number): Promise<readonly string[]>;\n}',
+    declaration: 'export class VaultFiles {\n    constructor(readonly root: string);\n    async ensureLayout(): Promise<void>;\n    async listPageEntries(): Promise<readonly VaultPageEntry[]>;\n    async listUnreadablePages(): Promise<readonly WikiUnreadablePage[]>;\n    async readPage(path: WikiPagePath): Promise<WikiPage>;\n    async hasPage(path: WikiPagePath): Promise<boolean>;\n    async hasVault(): Promise<boolean>;\n    async readSchema(): Promise<string>;\n    async readSchemaWithRevision(): Promise<WikiSchemaDocument>;\n    async writeSchema(text: string, expectedRevision?: string): Promise<WikiSchemaDocument>;\n    async readRoutes(): Promise<WikiRoutesDocument>;\n    async writeRoutes(rules: readonly WikiRouteRule[], expectedRevision?: string | null): Promise<WikiRoutesDocument>;\n    async addSource(path: WikiSourcePath, text: string): Promise<void>;\n    async readSource(path: WikiSourcePath, maxChars: number): Promise<{\n        text: string;\n        truncated: boolean;\n    }>;\n    async listSources(): Promise<readonly WikiSourcePath[]>;\n    async writePage(draft: WikiPageDraft, logKind: string): Promise<WikiPage>;\n    async deletePage(path: WikiPagePath, expectedRevision?: string): Promise<void>;\n    async renamePage(fromPath: WikiPagePath, toPath: WikiPagePath, expectedRevision?: string): Promise<WikiRenameResult>;\n    async rebuildIndex(): Promise<void>;\n    async appendLog(kind: string, summary: string): Promise<void>;\n    async logTail(limit: number): Promise<readonly string[]>;\n}',
   },
   {
     name: 'VaultPageEntry',
@@ -12156,6 +12271,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'WikiCandidateSourceKind',
+    declaration: 'export type WikiCandidateSourceKind = \'turn\' | \'raw-source\' | \'manual\' | \'flag\' | \'memory\';',
+  },
+  {
+    name: 'WikiCandidateStatus',
+    declaration: 'export type WikiCandidateStatus = \'pending\' | \'dispatched\' | \'rejected\';',
+  },
+  {
     name: 'WikiFrontmatter',
     declaration: 'export interface WikiFrontmatter {\n    readonly title: string;\n    readonly type: WikiPageType;\n    readonly tags: readonly string[];\n    readonly updated: string;\n    readonly status: WikiPageStatus;\n    readonly sources: readonly string[];\n    readonly aliases: readonly string[];\n    readonly confidence: number | null;\n    readonly contradicts: readonly string[];\n}',
   },
@@ -12165,7 +12288,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WikiLintKind',
-    declaration: 'export type WikiLintKind = \'orphan-page\' | \'broken-link\' | \'missing-page\' | \'unintegrated-source\' | \'missing-source\' | \'frontmatter\' | \'contradiction\';',
+    declaration: 'export type WikiLintKind = \'orphan-page\' | \'broken-link\' | \'missing-page\' | \'unintegrated-source\' | \'missing-source\' | \'frontmatter\' | \'contradiction\' | \'stale-page\';',
   },
   {
     name: 'WikiLintReport',
@@ -12194,6 +12317,58 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WikiPageView',
     declaration: 'export interface WikiPageView {\n    readonly page: WikiPage;\n    readonly links: readonly WikiPagePath[];\n    readonly backlinks: readonly WikiPagePath[];\n    readonly sources: readonly string[];\n}',
+  },
+  {
+    name: 'WikiRenameResult',
+    declaration: 'export interface WikiRenameResult {\n    readonly page: WikiPage;\n    readonly updatedReferrers: readonly WikiPagePath[];\n}',
+  },
+  {
+    name: 'WikiReviewCandidate',
+    declaration: 'export interface WikiReviewCandidate {\n    readonly id: string;\n    readonly title: string;\n    readonly sourceKind: WikiCandidateSourceKind;\n    readonly sourceRef: string | null;\n    readonly workspace: string | null;\n    readonly summary: string;\n    readonly createdAt: string;\n    readonly status: WikiCandidateStatus;\n    readonly reviewSessionId: string | null;\n    readonly note: string | null;\n}',
+  },
+  {
+    name: 'WikiReviewDispatchRequest',
+    declaration: 'export type WikiReviewDispatchRequest = {\n    readonly kind: \'candidate\';\n    readonly candidateId: string;\n} | {\n    readonly kind: \'source\';\n    readonly path: WikiSourcePath;\n} | {\n    readonly kind: \'lint\';\n} | {\n    readonly kind: \'query\';\n    readonly query: string;\n    readonly pages?: readonly WikiPagePath[];\n};',
+  },
+  {
+    name: 'WikiReviewDispatchResult',
+    declaration: 'export interface WikiReviewDispatchResult {\n    readonly sessionId: string;\n    readonly candidateId?: string;\n}',
+  },
+  {
+    name: 'WikiRouteHit',
+    declaration: 'export interface WikiRouteHit {\n    readonly path: WikiPagePath;\n    readonly title: string;\n    readonly type: WikiPageType;\n    readonly status: WikiPageStatus;\n    readonly updated: string;\n    readonly tags: readonly string[];\n    readonly score: number;\n    readonly mode: WikiRouteMode;\n    readonly excerpt: string;\n    readonly reasons: readonly WikiRouteReason[];\n    readonly disputed: boolean;\n    readonly contradicts: readonly string[];\n}',
+  },
+  {
+    name: 'WikiRouteMode',
+    declaration: 'export type WikiRouteMode = \'full\' | \'summary\';',
+  },
+  {
+    name: 'WikiRouteReason',
+    declaration: 'export interface WikiRouteReason {\n    readonly kind: WikiRouteReasonKind;\n    readonly detail: string;\n    readonly ruleId?: string;\n    readonly from?: WikiPagePath;\n}',
+  },
+  {
+    name: 'WikiRouteReasonKind',
+    declaration: 'export type WikiRouteReasonKind = \'rule\' | \'title\' | \'alias\' | \'tag\' | \'slug\' | \'body\' | \'fts\' | \'link\';',
+  },
+  {
+    name: 'WikiRouteRequest',
+    declaration: 'export interface WikiRouteRequest {\n    readonly query: string;\n    readonly workspace?: string;\n    readonly excludePaths?: ReadonlySet<string>;\n    readonly maxPages?: number;\n    readonly maxChars?: number;\n}',
+  },
+  {
+    name: 'WikiRouteResult',
+    declaration: 'export interface WikiRouteResult {\n    readonly hits: readonly WikiRouteHit[];\n    readonly previewText: string;\n    readonly truncated: boolean;\n}',
+  },
+  {
+    name: 'WikiRouteRule',
+    declaration: 'export interface WikiRouteRule {\n    readonly id: string;\n    readonly description: string;\n    readonly enabled: boolean;\n    readonly workspace: readonly string[];\n    readonly keywords: readonly string[];\n    readonly tags: readonly string[];\n    readonly pages: readonly string[];\n    readonly mode: WikiRouteMode;\n    readonly priority: number;\n}',
+  },
+  {
+    name: 'WikiRoutesDocument',
+    declaration: 'export interface WikiRoutesDocument {\n    readonly rules: readonly WikiRouteRule[];\n    readonly revision: string | null;\n}',
+  },
+  {
+    name: 'WikiSchemaDocument',
+    declaration: 'export interface WikiSchemaDocument {\n    readonly text: string;\n    readonly revision: string;\n}',
   },
   {
     name: 'WikiSearchFilter',

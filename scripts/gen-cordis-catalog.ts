@@ -196,7 +196,9 @@ export const SERVICE_PAGE: Record<string, string> = {
  * to a model as `cordis_runtime_inspect what:"client"`).
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
-  // PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2). The projection discovers no host typert face for these fork services, so the walk exempts them with their documentation owners instead of rendering catalog rows.
+  // PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2). The projection
+  // discovers no host typert face for these fork services, so the walk exempts them with their
+  // documentation owners instead of rendering catalog rows.
   'connection.tokenLogin': 'login-URL minting for the reusable launch token and single-use pairing links — packages/host/authentication-token/README.md owns the contract',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
@@ -1265,12 +1267,23 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   WorkspaceFileStat: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileText: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileSearchRequest: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
-  WorkspaceFileSearchResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',  VaultFiles: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WorkspaceFileSearchResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
+  VaultFiles: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiCandidateSourceKind: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiLintReport: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiPage: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiPageDraft: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiPagePath: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiPageView: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiRenameResult: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiReviewCandidate: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiReviewDispatchRequest: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiReviewDispatchResult: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiRouteRequest: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiRouteResult: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiRouteRule: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiRoutesDocument: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
+  WikiSchemaDocument: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiSearchFilter: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiSearchHit: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',
   WikiSourcePath: 'Wiki vault API contract is owned by packages/prism/prism-wiki/README.md',

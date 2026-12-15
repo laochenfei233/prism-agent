@@ -20,20 +20,20 @@ Scheduling binds to the host schedule service structurally and stays off until `
 
 ## Cordis API
 
-Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md). This section is hand-projected while `pnpm run gen-cordis-catalog` fails on the thirteen pre-existing `ctx.wikiVault` type-link violations.
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
 <a id="ctxprismcore--prismcoreservice"></a>
 
 ### `ctx.prismCore` — `PrismCoreService`
 
-The Prism family's Host-side core service. It holds no durable state and issues no model request; it reports the family from the live context and owns the curator scheduling over the host schedule service.
+The Prism family's Host-side core service.
 
 ```ts cordis-catalog
 /**
  * The curator choices this deployment runs with.
- * @returns the configured hour (unset keeps scheduling off) and the wiki auto-review switch.
+ * @returns the enabled switch, the configured hour, and the wiki auto-review switch.
  */
-curatorSettings(): { readonly hour: number | undefined, readonly wikiAutoReview: boolean }
+curatorSettings(): { readonly enabled: boolean readonly hour: number readonly wikiAutoReview: boolean readonly wikiPromotion: boolean }
 
 /**
  * The known Prism members with their live presence on this context.
@@ -48,11 +48,16 @@ family(): PrismFamilyEntry[]
 curatorSessions(): readonly SessionId[]
 
 /**
- * Drive every sibling row to its configured state; a failure is logged and
- * otherwise dropped, because scheduling must never break the plugin. This is
- * the entry the `loader/volatile-update` event re-arms through.
+ * Drive every sibling row to its configured state; concurrent callers chain
+ * behind one in-flight ensure, so two overlapping reads can never both
+ * create an owned row. A failure is logged and otherwise dropped, because
+ * scheduling must never break the plugin. This is the entry the
+ * `loader/volatile-update` event re-arms through.
  */
 ensureCuratorRows(): Promise<void>
 ```
 
+Types: [SessionId](core.md)
+
+Source: [`packages/prism/prism-core/src/service.ts`](../../packages/prism/prism-core/src/service.ts)
 <!-- END GENERATED cordis-surface -->

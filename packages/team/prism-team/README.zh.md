@@ -13,17 +13,19 @@ kind: "package-bundle"
 
 ## 目录
 
-- [能力](#能力)
-- [要求](#要求)
-- [安装](#安装)
-- [配置](#配置)
-- [成员得到什么](#成员得到什么)
-- [会话头部入口](#会话头部入口)
-- [写入范围](#写入范围)
-- [worktree](#worktree)
-- [开发备注](#开发备注)
-- [模型体验](#模型体验)
-- [已知限制与延期工作](#已知限制与延期工作)
+- [能力](#capabilities)
+- [要求](#requirements)
+- [安装](#install)
+- [配置](#configuration)
+- [成员得到什么](#what-a-member-gets)
+- [会话头部入口](#the-header-entry)
+- [写入范围](#the-write-scope)
+- [worktree](#the-worktree)
+- [开发备注](#dev-note)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+
+<a id="capabilities"></a>
 
 ## 能力
 
@@ -38,11 +40,15 @@ Prism Team 在 Agent Teams 包之外补上四项能力，且不改动它们：
 
 它是出树 bundle：只在文档化的扩展点上注册，从不修改 `packages/**`，因此上游 resync 不必重放它。
 
+<a id="requirements"></a>
+
 ## 要求
 
 本 bundle 需要旁边挂载 Agent Teams 包——`dsh-agent-team`（共享任务板，`ctx.agentTeams`）与 `dsh-tool-agent-team`（任务工具），以及拥有这棵树的 subagent 运行时。缺了它们，这一行会加载失败，这是有意的响亮失败：没有团队可加入。
 
 一个 Team 就是一棵启用了 Team 模式的子代理树：根 Agent 是 Lead，每个可续谈（continuable）后代都是 teammate。树外的会话得不到任何工具、段落或写入检查。
+
+<a id="install"></a>
 
 ## 安装
 
@@ -59,6 +65,8 @@ The shipped Web/Desktop composition mounts the bundle by name (`@prism/prism-tea
         worktree: true
 ```
 
+<a id="configuration"></a>
+
 ## 配置
 
 每个键都可省略并在装载时校验；不可用的值会让插件加载失败，而不是悄悄停用某一部分。
@@ -70,11 +78,15 @@ The shipped Web/Desktop composition mounts the bundle by name (`@prism/prism-tea
 | `writeTools` | `write`、`edit`、`str_replace_editor` | 范围检查所要审视的写工具名 |
 | `maxReports` | `200` | 内存台账里每队保留的汇报条数 |
 
+<a id="what-a-member-gets"></a>
+
 ## 成员得到什么
 
 `team_report` 接收 `status`（`progress`、`waiting`、`ready`、`blocked`、`failed`、`dropped`）、`summary` 和可选的 `task_id`。teammate 的汇报以 `Report from <name> [<status>]: <summary>` 发给 Lead；Lead 在自己的收件箱里收到它，台账记下同一行。Lead 自己调用时只入台账，不发消息。
 
 成员的提示词段落写明汇报协议、先认领后写文件的规则，以及——对拿到 worktree 的 teammate——要工作的绝对路径与分支。
+
+<a id="the-header-entry"></a>
 
 ## 会话头部入口
 
@@ -83,6 +95,8 @@ The shipped Web/Desktop composition mounts the bundle by name (`@prism/prism-tea
 面板经一条 Host 只读路由读取：`POST /api/prism-team/panel`，注册在 Connection 的共享 `/api` 通道上。路由按所请求的会话解析它所属的团队，所以 teammate 的会话显示自己队里的内容，浏览器无需知道名册。该路由是可选的：没有 Web 服务器的 profile 保留 bundle 其余全部行为，因为服务是用 `ctx.get('connection')` 读的。
 
 面板只读。认领、完成、改派任务需要活的 Agent 与 Lead 权限，因此留在模型的工具里。
+
+<a id="the-write-scope"></a>
 
 ## 写入范围
 
@@ -101,11 +115,15 @@ teammate 通过被配置的写工具写文件时，会对照它**所拥有的**�
 
 teammate 自己 worktree 里的路径（`.worktrees/<checkout>/…`）与共享 checkout 里的同一路径按相同范围比较，所以在 worktree 里工作不会把每次写入都变成审批。
 
+<a id="the-worktree"></a>
+
 ## worktree
 
 teammate 创建时，bundle 会在 `<Lead cwd>/.worktrees/team-<team>-<name>` 准备一个 worktree，分支为 `team/<team>/<name>`；当 checkout 还没忽略该目录时，先把 `*` 写进 `.worktrees/.gitignore`。准备失败只会写进成员的段落，绝不打断成员——subagent 运行时已经把它创建出来了。one-shot 子代理是普通委托，不是 teammate，不建 worktree。
 
 没有任何自动删除：一个未评审的 worktree 可能就是成员的成果。`/team` 与成员段落都会带路径；清理靠手工 `git worktree remove <path>`。
+
+<a id="dev-note"></a>
 
 ## 开发备注
 
@@ -116,6 +134,8 @@ npm test    # vitest run --config vitest.config.ts
 ```
 
 测试套件用真实的工具、system-prompt、会话与命令注册表，对 Team 与 subagent 服务打桩，因此它检验的是本 bundle 自己的决策，而不是团队领域本身。
+
+<a id="model-experience"></a>
 
 ## 模型体验
 
@@ -160,6 +180,8 @@ teammate 写入其认领任务作用域之外的路径会失败，消息指明�
 #### KV Cache 影响
 
 拒绝追加进 teammate 的保留历史；没有任何东西重新发布更早的上下文。
+
+<a id="known-limitations-and-deferred-work"></a>
 
 ## 已知限制与延期工作
 

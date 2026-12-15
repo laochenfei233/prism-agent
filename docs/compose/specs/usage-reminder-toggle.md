@@ -10,8 +10,6 @@ commits: 38749f9739 (master)
 
 English | [中文](usage-reminder-toggle.zh.md)
 
-English | [中文](usage-reminder-toggle.zh.md)
-
 ## Report
 
 Delivered (2026-11-24, `plugins/prism-guardrails`):

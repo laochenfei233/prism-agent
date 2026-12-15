@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for master-gate-reds-2.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/master-gate-reds-2.md
+/:
+  en: bcc6c9c3e4733172
+  zh: bcc6c9c3e4733172
+/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master:
+  en: c637f16e1253e82f
+  zh: f2bd5b81c74fa0ea
+/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/report:
+  en: 09acd75d60e3d57d
+  zh: db413ba09bfeee3b

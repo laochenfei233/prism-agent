@@ -8,6 +8,8 @@ commits: 91924e9ea560e59562b6539eb5ff4637fe67fa68..866fa712
 
 # Prism Browser: Chrome MV3 Extension and Direct WebSocket Browser Provider
 
+English | [中文](prism-browser.zh.md)
+
 ## Report
 
 **What was built** — `plugins/prism-browser` (`@prism/prism-browser`), an out-of-tree Cordis plugin that lets Prism Agent Sessions operate tabs in the user's everyday Chrome/Edge browser while preserving existing logins, with zero native binaries, zero OS Native Messaging registration, zero MCP subprocesses, and zero edits to `packages/**`, `apps/**`, or `pnpm-workspace.yaml`.

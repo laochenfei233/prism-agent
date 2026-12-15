@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for context-recovery-map.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/context-recovery-map.md
+/:
+  en: 922ee8dd0d3783e2
+  zh: 922ee8dd0d3783e2
+/context-recovery-ledger-and-incremental-code-map:
+  en: 7a9d51b1ac0a0fb4
+  zh: d48b378c3a22ef23
+/context-recovery-ledger-and-incremental-code-map/report:
+  en: adb989af649f3b47
+  zh: c5f03ba15ddd13b5
+/context-recovery-ledger-and-incremental-code-map/s1-problem:
+  en: ebc49e7f94993006
+  zh: f9dbfe496e93afa0
+/context-recovery-ledger-and-incremental-code-map/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-1-layered-prompts:
+  en: 5ebc71d2e8619c54
+  zh: 2694dfa180f1cd4b
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-2-durable-recovery-ledger:
+  en: 255d5b940b5c15db
+  zh: e7d89ef1a7308525
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-3-project-level-incremental-code-map:
+  en: fd3a2423c9554446
+  zh: 25c6bf0e603ef4ff
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-4-compaction-and-recovery:
+  en: 11b58d42452ff4ba
+  zh: 2b2b094830dc76dc
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-5-compatibility-and-boundaries:
+  en: 97c8e34c2f9336a4
+  zh: 93132e0cbe0f81b7
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-6-context-budget-allocation:
+  en: 1519d9af31df2915
+  zh: d00cff82ab72f17d
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-7-tool-result-projections-and-reference-deduplication:
+  en: 39da5e8ac113df22
+  zh: 64aff188135a2b57
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-8-agent-handoff-packet:
+  en: 4be83100e3e5da20
+  zh: e606ef9fdd400c27
+/context-recovery-ledger-and-incremental-code-map/s2-design/s2-9-stable-prefix-and-dynamic-suffix:
+  en: 83e09f5b43536b14
+  zh: 2c80aadf1ab739ea
+/context-recovery-ledger-and-incremental-code-map/s3-scope:
+  en: c6d9f6214c01bc4f
+  zh: 93b7723bec0fdabe
+/context-recovery-ledger-and-incremental-code-map/tasks:
+  en: 6d843f9a79a93bd9
+  zh: ce4cb5e689973c6f
+/context-recovery-ledger-and-incremental-code-map/s4-acceptance:
+  en: 985bc69e5f94535e
+  zh: 88d66d05130b4cef

@@ -10,8 +10,6 @@ commits: 7abf808b6c (master)
 
 English | [中文](wait-time-reminder.zh.md)
 
-English | [中文](wait-time-reminder.zh.md)
-
 ## Report
 
 Delivered (2026-11-25, `plugins/prism-guardrails`):

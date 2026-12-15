@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for pocket-bot-upgrade.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/pocket-bot-upgrade.md
+/:
+  en: f4f71404f5b699bb
+  zh: f4f71404f5b699bb
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding:
+  en: f9b89dfaef6194b4
+  zh: 14d233bc6418291d
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/report:
+  en: ad8a761304a459a0
+  zh: a555319c88c8f37d
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s1-problem:
+  en: 990353bcd719a801
+  zh: 860ba66bdd4fb9db
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-1-bot-entry-model-multi-role-persona:
+  en: 6bb3e0324bea1246
+  zh: 5644e0be03856e4c
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-2-inbound-media:
+  en: d957d707d70fd6d7
+  zh: 06f51d996e075823
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-3-outbound-media-and-deliverable-return:
+  en: 53ffcce002d2f69a
+  zh: b66baed6cdfb2cbf
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-4-group-chats-and-mention:
+  en: 5a7b0285b51a97bb
+  zh: 0374d0eb832a8bd9
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-5-long-task-progress-reports:
+  en: 898c2abbc07b41d4
+  zh: 3c31519e3c2ee161
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-6-scheduled-patrols:
+  en: 2d3bcd82dc376cb4
+  zh: d99593d8f286a685
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-7-session-side-right-click-binding-both-directions:
+  en: 2a41ac47a6a0e80c
+  zh: f802214171e49925
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-8-storage-and-compatibility:
+  en: da1ea7a8189989d2
+  zh: 599ae66e0dd0408c
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s2-design/s2-9-configuration:
+  en: 050b3e3c215cbc9c
+  zh: 66861fd95c422d1f
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s3-scope:
+  en: 367fec192550303e
+  zh: b9230b1b048adc0d
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/tasks:
+  en: b3fe57027607472a
+  zh: 4093564137f88c25
+/pocket-bot-upgrade-rich-media-multi-bot-personas-proactive-service-and-session-side-binding/s4-acceptance:
+  en: 4cffd7eaa60bcb47
+  zh: 4585b8ee107c2c21
