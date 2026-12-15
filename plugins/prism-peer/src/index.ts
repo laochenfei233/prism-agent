@@ -10,16 +10,20 @@ import { DiscoveryService, type DiscoveredDevice } from './discovery.ts'
 import { IdentityStore, publicKeyOf } from './identity.ts'
 import { createAccept, createInvite, PairingStore, pairingCode, readAccept, readInvite } from './pairing.ts'
 import { PeerEndpoint } from './transport.ts'
+import { isConnectionBridgeLike, isGatewayBridgeLike, PeerBridge, type ConnectionBridgeLike, type GatewayBridgeLike } from './bridge.ts'
+import { injectViewerCarrier } from './viewer.ts'
 import type { DeviceIdentity, PeerCandidate, PeerPermission } from './types.ts'
 
 export { createInvite, readInvite, createAccept, readAccept, pairingCode, PairingStore, normalizeCandidates } from './pairing.ts'
 export { generateIdentity, fingerprint, IdentityStore } from './identity.ts'
 export { PeerEndpoint } from './transport.ts'
+export { PeerBridge, isAllowed } from './bridge.ts'
+export { injectViewerCarrier, VIEWER_CARRIER_SCRIPT } from './viewer.ts'
 export { DiscoveryService, DISCOVERY_GROUP, DISCOVERY_PORT } from './discovery.ts'
 export type * from './types.ts'
 
 export const name = 'prism-peer'
-export const inject = ['connection', 'dshHomePath']
+export const inject = ['connection', 'dshHomePath', 'webServer']
 
 /** The Host context subset this plugin uses; tests can provide it structurally. */
 export interface PeerHostContext {
@@ -47,6 +51,9 @@ const COMPLETE_PATH = '/api/peer/complete'
 const PERMISSION_PATH = '/api/peer/permission'
 const REVOKE_PATH = '/api/peer/revoke'
 const DISCOVERED_PATH = '/api/peer/discovered'
+const CONNECT_PATH = '/api/peer/connect'
+const FORWARD_PATH = '/api/peer/forward'
+const STREAM_PATH = '/api/peer/stream'
 
 interface ConnectionRoute {
   readonly fetch: {
@@ -57,6 +64,14 @@ interface ConnectionRoute {
       fetch(request: Request): Promise<Response>
     }): () => void
   }
+}
+
+interface WebServerLike {
+  tapIndex(transform: (html: string) => string): () => void
+}
+
+function isWebServerLike(value: unknown): value is WebServerLike {
+  return value !== null && typeof value === 'object' && typeof (value as { tapIndex?: unknown }).tapIndex === 'function'
 }
 
 interface PendingAccept {
@@ -73,11 +88,12 @@ class PeerRuntime {
   endpoint: PeerEndpoint | undefined
   discovery: DiscoveryService | undefined
   startupError: string | undefined
+  bridge: PeerBridge | undefined
   readonly store: PairingStore
   readonly identityStore: IdentityStore
   readonly pending = new Map<string, PendingAccept>()
 
-  constructor(home: string) {
+  constructor(home: string, private readonly connection: ConnectionBridgeLike | undefined, private readonly gateway: GatewayBridgeLike | undefined) {
     this.identityStore = new IdentityStore(join(home, 'prism-peer', 'identity.json'))
     this.store = new PairingStore(join(home, 'prism-peer', 'pairing.json'))
   }
@@ -85,10 +101,15 @@ class PeerRuntime {
   async start(config: Required<Pick<Config, 'name' | 'port' | 'discovery'>>): Promise<void> {
     await this.store.load()
     const identity = await this.identityStore.loadOrCreate(config.name)
-    const endpoint = new PeerEndpoint(identity, id => this.store.trustedById(id)?.key, () => undefined)
+    let bridge: PeerBridge | undefined
+    const endpoint = new PeerEndpoint(identity, id => this.store.trustedById(id)?.key, (peerId, data) => {
+      bridge?.handleMessage(peerId, data)
+    })
     await endpoint.listen(config.port, '0.0.0.0')
+    bridge = new PeerBridge(endpoint, this.connection, this.gateway, id => this.store.trustedById(id)?.permission)
     this.identity = identity
     this.endpoint = endpoint
+    this.bridge = bridge
     if (config.discovery) {
       const discovery = new DiscoveryService(identity, endpoint.port, device => { void this.onDiscovered(device) })
       await discovery.start()
@@ -112,12 +133,24 @@ class PeerRuntime {
       error: this.startupError,
       identity: this.identity === undefined ? undefined : publicKeyOf(this.identity),
       port: this.endpoint?.port ?? null,
-      devices: this.store.devices(),
+      devices: this.store.devices().map(device => ({
+        ...device,
+        connected: this.endpoint?.isConnected(device.key.id) === true,
+      })),
       discovered: this.discovery?.devices() ?? [],
     }
   }
 
+  async connect(id: string, candidates: readonly PeerCandidate[]): Promise<void> {
+    if (this.endpoint === undefined) throw new Error('peer endpoint is not enabled')
+    const record = this.store.trustedById(id)
+    if (record === undefined) throw new Error('device is not paired')
+    await this.endpoint.connect(record.key, candidates)
+  }
+
   dispose(): void {
+    this.bridge?.dispose()
+    this.bridge = undefined
     this.discovery?.stop()
     this.discovery = undefined
     this.endpoint?.dispose()
@@ -134,9 +167,18 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
   if (typeof homeProvider !== 'function') throw new Error('prism-peer: dshHomePath is required')
   const home: unknown = Reflect.apply(homeProvider, undefined, [])
   if (typeof home !== 'string' || home.length === 0) throw new Error('prism-peer: dshHomePath returned no path')
-  const runtime = new PeerRuntime(home)
+  const rawConnection = ctx.get('connection')
+  const bridgeConnection = isConnectionBridgeLike(rawConnection) ? rawConnection : undefined
+  const rawGateway = ctx.get('typertGateway')
+  const gateway = isGatewayBridgeLike(rawGateway) ? rawGateway : undefined
+  const webServer = isWebServerLike(ctx.get('webServer')) ? ctx.get('webServer') as WebServerLike : undefined
+  const runtime = new PeerRuntime(home, bridgeConnection, gateway)
 
   ctx.effect(() => () => runtime.dispose(), 'prism-peer: runtime')
+
+  if (resolved.enabled && webServer !== undefined) {
+    ctx.effect(() => webServer.tapIndex(html => injectViewerCarrier(html)), 'prism-peer: remote viewer carrier')
+  }
 
   if (resolved.enabled) {
     // Activation starts asynchronous work; routes answer "starting" until it
@@ -234,6 +276,83 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
     return json({ peer, permission: 'observe' })
   })
 
+  register(CONNECT_PATH, ['POST'], async request => {
+    const body = await bodyOf(request)
+    if (body === undefined) return json({ error: 'invalid JSON body' }, 400)
+    const id = stringOf(body.id)
+    if (id === undefined) return json({ error: 'id is required' }, 400)
+    const candidates = body.candidates === undefined ? [] : candidatesOf(body)
+    if (candidates === undefined) return json({ error: 'candidates must be a bounded host/port list' }, 400)
+    const record = runtime.store.trustedById(id)
+    if (record === undefined) return json({ error: 'device is not paired' }, 404)
+    if (runtime.endpoint === undefined) return json({ error: 'peer endpoint is not enabled' }, 409)
+    let selected = candidates
+    if (selected.length === 0) {
+      const discovered = runtime.discovery?.devices().find(device => device.id === id)
+      if (discovered === undefined) return json({ error: 'no candidate address is available' }, 400)
+      selected = [{ host: discovered.host, port: discovered.port }]
+    }
+    try {
+      await runtime.connect(id, selected)
+      return json({ id, connected: true })
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : 'connect failed' }, 502)
+    }
+  })
+
+  register(FORWARD_PATH, ['POST'], async request => {
+    const body = await bodyOf(request)
+    if (body === undefined) return json({ error: 'invalid JSON body' }, 400)
+    const deviceId = stringOf(body.deviceId)
+    const path = stringOf(body.path)
+    const method = stringOf(body.method) ?? 'GET'
+    if (deviceId === undefined || path === undefined) return json({ error: 'deviceId and path are required' }, 400)
+    if (runtime.store.trustedById(deviceId) === undefined) return json({ error: 'device is not paired' }, 403)
+    if (runtime.endpoint === undefined || runtime.bridge === undefined) return json({ error: 'peer endpoint is not enabled' }, 409)
+    if (!runtime.endpoint.isConnected(deviceId)) return json({ error: 'peer is not connected' }, 409)
+    const headers = headersOf(body.headers)
+    if (headers === undefined) return json({ error: 'headers must be a string map' }, 400)
+    const payload = typeof body.body === 'string' ? body.body : undefined
+    try {
+      const result = await runtime.bridge.call(deviceId, path, method, headers, payload)
+      const body = new Uint8Array(result.body.byteLength)
+      body.set(result.body)
+      return new Response(body, { status: result.status, headers: result.headers })
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : 'forward failed' }, 502)
+    }
+  })
+
+  register(STREAM_PATH, ['POST'], async request => {
+    const body = await bodyOf(request)
+    if (body === undefined) return json({ error: 'invalid JSON body' }, 400)
+    const deviceId = stringOf(body.deviceId)
+    const op = stringOf(body.op)
+    const streamId = stringOf(body.streamId)
+    if (deviceId === undefined || op === undefined || streamId === undefined) {
+      return json({ error: 'deviceId, op, and streamId are required' }, 400)
+    }
+    if (runtime.store.trustedById(deviceId) === undefined) return json({ error: 'device is not paired' }, 403)
+    if (runtime.endpoint === undefined || runtime.bridge === undefined) return json({ error: 'peer endpoint is not enabled' }, 409)
+    if (!runtime.endpoint.isConnected(deviceId)) return json({ error: 'peer is not connected' }, 409)
+    try {
+      if (op === 'open') {
+        const endpoint = stringOf(body.endpoint)
+        if (endpoint === undefined) return json({ error: 'endpoint is required for open' }, 400)
+        await runtime.bridge.open(deviceId, endpoint, body.payload, streamId)
+        return json({ ok: true })
+      }
+      if (op === 'next') return json(await runtime.bridge.next(deviceId, streamId))
+      if (op === 'cancel') {
+        runtime.bridge.cancel(deviceId, streamId)
+        return json({ ok: true })
+      }
+      return json({ error: 'op must be open, next, or cancel' }, 400)
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : 'stream request failed' }, 502)
+    }
+  })
+
   register(PERMISSION_PATH, ['POST'], async request => {
     const body = await bodyOf(request)
     const id = body === undefined ? undefined : stringOf(body.id)
@@ -312,6 +431,17 @@ function candidatesOf(body: Record<string, unknown>): readonly PeerCandidate[] |
     result.push({ host, port })
   }
   return result
+}
+
+function headersOf(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return {}
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const headers: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== 'string') return undefined
+    headers[key] = item
+  }
+  return headers
 }
 
 function json(value: unknown, status = 200): Response {

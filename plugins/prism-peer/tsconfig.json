@@ -14,6 +14,8 @@
     "lib": ["es2024", "dom", "dom.iterable"],
     "module": "esnext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
     "strict": true,
     "noImplicitAny": true,
     "noUnusedLocals": true,

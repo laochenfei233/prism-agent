@@ -3,7 +3,7 @@
 - insert:
     - id: prism-peer
       name: '@prism/prism-peer'
-      inject: [connection, dshHomePath]
+      inject: [connection, dshHomePath, webServer]
       disabled: true
       config:
-        enabled: false
+        enabled: true
