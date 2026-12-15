@@ -81,6 +81,9 @@ describe('PeerBridge', () => {
     const result = await bridgeA.call(b.id, '/api/peer/forward', 'POST', {}, '{}')
     expect(result.status).toBe(403)
     expect(isAllowed('observe', '$events/result')).toBe(false)
+    expect(isAllowed('observe', 'userQuestions/answer')).toBe(false)
+    expect(isAllowed('observe', 'fileUploads/upload')).toBe(false)
+    expect(isAllowed('control', 'userQuestions/answer')).toBe(true)
   })
 
   it('streams events and hides waterfall prompts from observation-only peers', async () => {

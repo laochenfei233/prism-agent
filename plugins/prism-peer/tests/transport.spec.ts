@@ -60,6 +60,24 @@ describe('PeerEndpoint', () => {
     expect(atB).toEqual([])
   })
 
+  it('lets the responder send back on the same authenticated channel', async () => {
+    const a = generateIdentity('A')
+    const b = generateIdentity('B')
+    const atA: Buffer[] = []
+    const aEndpoint = new PeerEndpoint(a, id => id === b.id ? publicKeyOf(b) : undefined, (_id, data) => atA.push(Buffer.from(data)))
+    let bEndpoint: PeerEndpoint | undefined
+    bEndpoint = new PeerEndpoint(b, id => id === a.id ? publicKeyOf(a) : undefined, (_id, data) => {
+      void bEndpoint?.send(a.id, Buffer.concat([Buffer.from('echo:'), Buffer.from(data)]))
+    })
+    endpoints.push(aEndpoint, bEndpoint)
+    await aEndpoint.listen()
+    await bEndpoint.listen()
+    await aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: bEndpoint.port }])
+    await aEndpoint.send(b.id, Buffer.from('ping'))
+    await waitFor(() => atA.length === 1)
+    expect(Buffer.from(atA[0]!).toString()).toBe('echo:ping')
+  })
+
   it('refuses an untrusted peer and a missing candidate', async () => {
     const { aEndpoint, b, bEndpoint } = makePair()
     const stranger = generateIdentity('stranger')

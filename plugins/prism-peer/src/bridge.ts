@@ -69,13 +69,10 @@ const OBSERVE_ACTIONS = new Set<string>([
   'session/state',
   'session/wait',
   'sessionReferenceResolver/candidates',
-  'userQuestions/answer',
-  'userQuestions/attachWait',
   'workspace/follow',
   'workspace/list',
   'workspace/read',
   'fileReferences/list',
-  'fileUploads/upload',
   'goals/get',
   'job/list',
   'job/follow',
@@ -99,6 +96,9 @@ const CONTROL_ACTIONS = new Set<string>([
   'session/prompt',
   'session/cancel',
   '$events/result',
+  'userQuestions/answer',
+  'userQuestions/attachWait',
+  'fileUploads/upload',
 ])
 
 /** Whether a role may invoke the endpoint. */
@@ -275,7 +275,7 @@ export class PeerBridge {
       const headers = new Headers()
       if (isRecord(message.headers)) {
         for (const [key, value] of Object.entries(message.headers)) {
-          if (typeof value === 'string' && key.toLowerCase() !== 'cookie' && key.toLowerCase() !== 'authorization') headers.set(key, value)
+          if (typeof value === 'string' && !FORBIDDEN_REQUEST_HEADERS.has(key.toLowerCase())) headers.set(key, value)
         }
       }
       const body = typeof message.body === 'string' ? message.body : undefined
@@ -520,9 +520,19 @@ async function* emptyIterable(): AsyncGenerator<never> {
   // No Client uplink is carried in this vertical slice.
 }
 
+const FORBIDDEN_REQUEST_HEADERS = new Set(['cookie', 'authorization', 'host', 'origin', 'content-length', 'connection', 'transfer-encoding'])
+
 function endpointOfPath(path: string): string | undefined {
-  if (!path.startsWith('/api/') || path.includes('?') || path.includes('#')) return undefined
-  const endpoint = path.slice('/api/'.length)
+  let pathname: string
+  try {
+    const url = new URL(path, 'http://prism-peer.local')
+    if (url.origin !== 'http://prism-peer.local') return undefined
+    pathname = url.pathname
+  } catch {
+    return undefined
+  }
+  if (!pathname.startsWith('/api/')) return undefined
+  const endpoint = pathname.slice('/api/'.length)
   if (endpoint === '$events/result' || endpoint === '$events') return endpoint
   return /^[A-Za-z0-9_$.-]+\/[A-Za-z0-9_$.-]+$/.test(endpoint) ? endpoint : undefined
 }

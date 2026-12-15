@@ -27,5 +27,5 @@
       "@deepseek-ai/cordis": ["../../vendor/cordis/lib/types/index.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "scripts/**/*.ts"]
 }

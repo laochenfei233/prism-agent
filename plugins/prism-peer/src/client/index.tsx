@@ -83,11 +83,15 @@ const PANEL_ID = 'prism-peer-devices'
 
 /** Register the sidebar action and its modal panel. */
 export function apply(ctx: ClientCtx): void {
-  ctx.effect(() => ctx.locale.register(NS, { en: EN, zh: ZH }), 'prism-peer: dictionaries')
+  ctx.effect(() => {
+    ctx.locale.register(NS, { en: EN, zh: ZH })
+  }, 'prism-peer: dictionaries')
   const t = ctx.locale.bind(NS)
-  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-    name: 'sidebar.footer.action', id: PANEL_ID, order: 900,
-  }, ({ wide }) => <DevicesButton t={t} wide={wide} />))
+  ctx.slots.inject('sidebar.footer.action', () => {
+    ctx.slots.register({
+      name: 'sidebar.footer.action', id: PANEL_ID, order: 900,
+    }, ({ wide }) => <DevicesButton t={t} wide={wide} />)
+  })
 }
 
 function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean }): JSX.Element | null {

@@ -58,3 +58,18 @@ Observe-only viewers do not receive interactive waterfall frames; the Host answe
 - File, terminal, credential, plugin management, and arbitrary Gateway endpoints are not in the allowlist.
 - The remote Host uses an owner Peer after its own endpoint and permission checks; Gateway's general remote-access policy is not the enforcement point for this plugin.
 - Device keys use an owner-readable JSON file under `prism-peer/identity.json`, not the system keychain.
+
+## Two-machine probe
+
+This development probe is not a packaged application entry point. Run it on two machines from `plugins/prism-peer` with Node's tsx available:
+
+```sh
+# Machine A (listener)
+tsx scripts/network-probe.ts listen --port 47654
+
+# Machine B (initiator), after copying A's INVITE token
+# use A's LAN/public IPv4 and UDP port as --host/--port
+tsx scripts/network-probe.ts connect --host <A-address> --port 47654 --invite <INVITE-token>
+```
+
+Copy B's ACCEPT token into A's prompt. Both sides print the same six-digit CODE; confirm it and press Enter on both. A sends `ping`, B replies `echo:ping`. For cross-network tests pass A's manually mapped public address and port as `--host/--port`; no STUN/TURN is used. On one machine, both processes were verified through invite/accept, matching codes, handshake and echo over loopback; a true two-machine NAT test has not been run in this environment.
