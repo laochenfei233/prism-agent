@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for menu-trigger-placement.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/menu-trigger-placement.md
+/:
+  en: bdcb28380d191f52
+  zh: bdcb28380d191f52
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests:
+  en: adc4eada3831acf2
+  zh: ca1b4f20a275bc7c
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/report:
+  en: 06ee8712d50de119
+  zh: d08fa6e26448cf62
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s1-problem:
+  en: 9ae28710265de790
+  zh: b46ed640ff81399f
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: 3c4e147edaa36f87
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s2-design/s2-1-keep-the-button-accessible-on-either-side:
+  en: 513ecedc56122d5f
+  zh: 3f8ddcdd766a0847
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s2-design/s2-2-check-each-workspace-trigger-separately:
+  en: 3c5dfa83d2ae527b
+  zh: 5d481e657b8b6191
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s2-design/s2-3-session-menus-and-cross-window-shortcuts:
+  en: b5b859b67abd2a7b
+  zh: e0463322959fcbe2
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s3-scope:
+  en: 0d040e51b9b9369c
+  zh: ffd987a119c87c39
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/tasks:
+  en: eafe667acfda72c8
+  zh: 02c75dc4d3c2a5dd
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/s4-acceptance:
+  en: dc9e5170c25e1c6b
+  zh: 9bc62396c368779d
