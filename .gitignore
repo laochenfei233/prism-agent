@@ -74,7 +74,7 @@ apps/desktop/.packaging/
 *.tgz
 
 # Generated company-signed CUA release record.
-/packages/experimental/cua-macos/cua-helper.json
+/packages/computer-use/cua-macos/cua-helper.json
 dist/
 .cargo-home/
 

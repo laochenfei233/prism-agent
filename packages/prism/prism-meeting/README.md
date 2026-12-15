@@ -88,7 +88,7 @@ No runtime invariant companion is published: the service owns the only independe
 - [Meetings subsystem](../../../docs/subsystems/meetings.md) — the record vocabulary, the recording lifecycle, the service semantics, and the browser interface.
 - [Speech-to-text](../../speech/speech-to-text-http/README.md) — the recognition seam `ctx.meetingMinutes` resolves.
 - [Generated tool catalog](../../../docs/tool-catalog.md#prismprism-meeting) — the exact schemas the model sees.
-- [Generated composition graph](../../../apps/cli/composition.md) — how a shipped profile resolves these rows.
+- Run `pnpm run gen-doc-graphs --print composition` to render how a shipped profile resolves these rows.
 - [Prism package group](../README.md) — the other Prism surfaces.
 
 -----

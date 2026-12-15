@@ -44,7 +44,7 @@ harness 只能在已经活着的会话中开始工作。[`@deepseek-ai/dsh-sched
 
 当「日」与「周」都被限定时，两者的匹配取并集，这是 POSIX crontab 规则；取交集的实现会静默丢掉运维者预期的运行。
 
-每个任务声明一个 IANA 时区，插件绝不读取浏览器时区、进程时区、会话头或模型 time-context。这让[显式的 schedule 时区边界](../../implemented/simplification/2026-08-09-explicit-schedule-time-zone.zh.md)在两个时间特性上保持一致，也让重放不依赖环境状态。不存在的本地时刻（春季缺口）被跳过，重复的本地时刻（秋季重叠）在较早的那个瞬时运行一次，与 `dsh-schedule` 已为其 `at` 规则交付的策略一致，从而使 harness 只有一套夏令时语义而不是两套。
+每个任务声明一个 IANA 时区，插件绝不读取浏览器时区、进程时区、会话头或模型 time-context。这让[显式的 schedule 时区边界](../../archived/simplification/2026-08-09-explicit-schedule-time-zone.md)在两个时间特性上保持一致，也让重放不依赖环境状态。不存在的本地时刻（春季缺口）被跳过，重复的本地时刻（秋季重叠）在较早的那个瞬时运行一次，与 `dsh-schedule` 已为其 `at` 规则交付的策略一致，从而使 harness 只有一套夏令时语义而不是两套。
 
 `nextOccurrence(parsed, timeZone, afterEpoch)` 是纯函数，不读取环境时钟。生产采样墙钟；测试提供显式样本。
 

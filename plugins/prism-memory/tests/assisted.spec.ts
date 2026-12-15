@@ -18,6 +18,7 @@ import type { Context as ContextType } from '@deepseek-ai/cordis'
 import TimerPlugin from '@deepseek-ai/cordis-plugin-timer'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -335,13 +336,38 @@ describe('the assisted configuration', () => {
     await expect(mountMemory({ config: { assistedDistillProvider: 'mock' } })).rejects.toThrow(/assistedDistillProvider/)
   })
 
-  it.skip('fails to load with the channel on but no llm service mounted', async () => {
-    // SKIP: rc.1's testkit mounts the llm runtime unconditionally, so the
-    // no-llm composition this gate protects is not constructible in tests;
-    // the load gate itself stays in [Service.init] (service.ts:948).nt none.
-    // The load fails: rc.1 fibers reject the failed plugin without a reason
-    // object, so assert the unmounted outcome rather than the message.
-    const outcome = await mountMemory({ config: { assistedDistill: true, assistedDistillProvider: 'mock', assistedDistillModel: 'mock' } }).then(() => 'mounted' as const, () => 'rejected' as const)
-    expect(outcome).toBe('rejected')
+  /** Mount the real storage, session, projection, and registry stack without an LLM runtime. */
+  async function stackWithoutLlm(): Promise<ContextType> {
+    const ctx = new Context()
+    await ctx.plugin(Storage)
+    await ctx.plugin(StorageSqlite, { path: ':memory:' })
+    await ctx.plugin(StorageDomain, { backend: 'sqlite' })
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(TimerPlugin)
+    return ctx
+  }
+
+  it('works without an llm service and fails to load with assisted distillation on', async () => {
+    const base = await stackWithoutLlm()
+    try {
+      await base.plugin(PrismMemory, { assistedDistill: false })
+      expect(base.get('llm')).toBeUndefined()
+      expect(base.prismMemory.all()).toEqual([])
+    } finally {
+      await base.fiber.dispose()
+    }
+
+    const failed = await stackWithoutLlm()
+    try {
+      await expect(failed.plugin(PrismMemory, {
+        assistedDistill: true, assistedDistillProvider: 'mock', assistedDistillModel: 'mock',
+      })).rejects.toThrow('assistedDistill is enabled but no llm service is mounted')
+    } finally {
+      await failed.fiber.dispose()
+    }
   })
 })

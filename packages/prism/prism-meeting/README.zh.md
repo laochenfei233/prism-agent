@@ -88,7 +88,7 @@ patch 条目会整体替换目标行的 `config` 而不是合并进去，后续 
 - [会议子系统](../../../docs/subsystems/meetings.zh.md) —— 记录词汇、录音生命周期、服务语义和浏览器接口。
 - [语音转文字](../../speech/speech-to-text-http/README.zh.md) —— `ctx.meetingMinutes` 解析的识别接缝。
 - [生成的工具目录](../../../docs/tool-catalog.zh.md#prismprism-meeting) —— 模型看到的精确 schema。
-- [生成的组合图](../../../apps/cli/composition.md) —— 随包发布的 profile 如何解析这些行。
+- 运行 `pnpm run gen-doc-graphs --print composition` 可渲染随包发布的 profile 如何解析这些行。
 - [Prism 包分组](../README.zh.md) —— 其他 Prism 能力面。
 
 -----

@@ -79,5 +79,8 @@
 | [otel.md](otel.zh.md) | 共享普通事件与 Session 日志 OTLP 通道 |
 | [product-telemetry.md](product-telemetry.zh.md) | 显式产品分析事件提交与 OTLP/HTTP 传输 |
 | [shared-texture.md](shared-texture.zh.md) | 抽象的 Host 共享纹理服务、Client 桥接插件及渲染器桥接类型 |
+| [meetings.md](meetings.zh.md) | 持久会议记录、录音转写、配置化摘要与回答，以及面向模型的纪要工具 |
+| [prism-core.md](prism-core.zh.md) | Prism 家族的 Host 侧核心：家族状态、定时 Curator pass，以及「关于」与品牌客户端面 |
+| [wiki.md](wiki.zh.md) | 每个 Workspace 的知识库：互链 Markdown 页面、原始资料摄取、生成的目录与日志，以及全文检索 |
 
 > 这些页面上的类型声明及其 JSDoc 与源码等价，并由 `pnpm run verify-type-equiv` 检查漂移（见 [development.md](../development.zh.md#documenting-types-verbatim-ts-type-equiv)）。普通块保留完整声明；`public-api` 块保留去除实现体的公开 class 声明。Cordis 服务与事件使用每页生成的 **Cordis API** 小节。

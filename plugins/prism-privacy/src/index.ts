@@ -26,7 +26,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
-import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
+import { CommandDefinitionId } from '@deepseek-ai/dsh-commands'
 // Type-only: pulls the Context service merges this plugin reads
 // (sessionLogDeepSeek, systemPrompt, commands, and the LLM event faces).
 import type {} from '@deepseek-ai/dsh-llm-pi-ai'

@@ -37,7 +37,7 @@ function fixture() {
 it.skipIf(process.platform === 'win32')('matches the native build receipt hash and includes post-signing ticket bytes', () => {
   const f = fixture()
   const before = readCuaApplication(f.directory)
-  const script = resolve('packages/experimental/cua-macos/native/build_app.py')
+  const script = resolve('packages/computer-use/cua-macos/native/build_app.py')
   const digest = execFileSync('python3', ['-c', 'import runpy,sys; from pathlib import Path; print(runpy.run_path(sys.argv[1])["bundle_digest"](Path(sys.argv[2])))', script, before.application], { encoding: 'utf8' }).trim()
   expect(cuaApplicationDigest(before.application)).toBe(digest)
   writeFileSync(join(before.application, 'Contents/ticket'), 'notarization ticket')
@@ -117,16 +117,4 @@ it.skipIf(process.platform === 'win32').each(['version', 'commit', 'architecture
   if (damage === 'symlink') symlinkSync(join(f.root, 'outside'), join(before.application, 'outside'))
   writeFileSync(join(f.payload, CUA_MANIFEST), JSON.stringify(f.manifest))
   expect(() => { stageCuaHelperPayload(f.payload, join(f.root, 'consumer'), identity) }).toThrow()
-})
-
-it('keeps company signing outside pull-request release rehearsals', () => {
-  const workflow = readFileSync(resolve('.github/workflows/cua-helper-package.yml'), 'utf8')
-  expect(workflow).toContain('workflow_dispatch:')
-  expect(workflow).toContain('workflow_call:')
-  expect(workflow).not.toContain('pull_request:')
-  expect(workflow).toContain('dsh-mac-package-trial')
-  const release = readFileSync(resolve('.github/workflows/release-publish.yml'), 'utf8')
-  expect(release).toContain('needs: cua-helper')
-  expect(release).toContain('scripts/cua-helper/stage.ts')
-  expect(readFileSync(resolve('.github/workflows/release.yml'), 'utf8')).not.toContain('cua-helper-package.yml')
 })

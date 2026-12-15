@@ -44,7 +44,7 @@ Status: implemented
 
 - 计划专用的协作状态 拥有计划模式的引导立场与被拒的白名单；本 bundle 在不改动该包的前提下加入一个可选启用的拒绝。
 - Skill 调用策略 拥有本 bundle 所读取的模型/用户两条调用轴。
-- [工具调用的三个阶段](2026-09-22-tool-call-three-phases.zh.md) 拥有这些 rail 所注册的 pre-execute 与 post-execute waterfall 所在的工具调用流水线。
+- [工具调用的三个阶段](../../archived/architecture/2026-09-22-tool-call-three-phases.md) 拥有这些 rail 所注册的 pre-execute 与 post-execute waterfall 所在的工具调用流水线。
 - `plugins/aegis` 处的 Aegis 方法包拥有路由契约的文本、它自己的宿主适配器、以及它拒绝运行时权威的 ADR；本 bundle 在不改动该包的前提下强制该契约。
 - [Bundle README](../../../../plugins/prism-guardrails/README.zh.md) 拥有配置面、每条 rail 的确切行为与已知限制。
 

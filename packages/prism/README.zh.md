@@ -26,6 +26,7 @@ prism 组拥有扩展 DeepSeek Harness 的产品包，但不占用上游 DSH 命
 | [`prism-meeting/`](prism-meeting/README.zh.md) | 存储会议和回答，转写完整录音，执行配置化摘要和回答，通过 `./tools` 注册模型工具，并通过 `./web` 与 `./client` 提供会议页面 | `ctx.meetingMinutes`；贡献会议工具与 `meeting-minutes` 主面板 |
 | [`prism-wiki/`](prism-wiki/README.zh.md) | 维护知识库：页面与来源操作、生成的目录与日志、全文检索、通过 `./tools` 提供的模型工具、通过 `./commands` 提供的 `/wiki` 命令，以及通过 `./web` 与 `./client` 提供的知识库页面 | `ctx.wikiVault`；贡献知识库工具、`wiki` 命令与 `wiki-vault` 主面板 |
 | [`prism-core/`](prism-core/README.zh.md) | 家族的 Host 侧核心：带 `/prism` 命令的家族状态面、面向 memory 与 wiki 的定时 Curator pass，以及「关于」与品牌的客户端面 | `ctx.prismCore`；贡献 `prism` 命令与客户端「关于」、品牌面 |
+| [`prism-microcompact/`](prism-microcompact/README.zh.md) | 免模型的上下文微压缩：在摘要压缩前清理过期工具结果，并报告与启动阈值的对比 | `ctx.microcompact` |
 
 -----
 

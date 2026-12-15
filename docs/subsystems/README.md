@@ -79,5 +79,8 @@ One page per subsystem of the DeepSeek Harness: what it is, the data structures 
 | [otel.md](otel.md) | Shared ordinary-event and Session-log OTLP channels |
 | [product-telemetry.md](product-telemetry.md) | Explicit product analytics submission and OTLP/HTTP transport |
 | [shared-texture.md](shared-texture.md) | Abstract Host shared-texture service, Client bridge plugin, and renderer bridge types |
+| [meetings.md](meetings.md) | durable meeting records, recording transcription, configured summaries and answers, and the model-facing minutes tools |
+| [prism-core.md](prism-core.md) | the Prism family's Host-side core: family status, scheduled curator passes, and the About and brand client faces |
+| [wiki.md](wiki.md) | the per-Workspace knowledge vault: interlinked markdown pages, source ingestion, generated catalog and log, and full-text retrieval |
 
 > Type declarations and their JSDoc on these pages are source-equivalent and drift-checked by `pnpm run verify-type-equiv` (see [development.md](../development.md#documenting-types-verbatim-ts-type-equiv)). Ordinary blocks preserve complete declarations; `public-api` blocks preserve body-stripped public class declarations. Cordis services and events use each page's generated **Cordis API** section.

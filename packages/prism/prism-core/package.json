@@ -1,7 +1,7 @@
 {
   "name": "@prism/prism-core",
   "description": "Prism core: the Prism family's Host-side core service with the family status surface, the scheduled curator passes for memory and wiki, the About settings section, and the official brand client",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -69,7 +69,8 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "link:../../../vendor/schemastery",
     "@deepseek-ai/dsh-llm": "workspace:*",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-brand": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"

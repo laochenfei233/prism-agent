@@ -12,8 +12,8 @@
  * the same artifact safe.
  */
 
-import { execFileSync } from 'node:child_process'
 import { verifyCuaHelperTarball } from '../cua-helper/verify-tarball.ts'
+import { verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -21,7 +21,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { valid, validRange } from 'semver'
 import { releaseFamily } from './families.ts'
-import { attempt, attemptEchoed, isEntry } from './process.ts'
+import { attempt, attemptEchoed, capture, isEntry } from './process.ts'
 import { packedIdentity, readPublishOrder, type PackedIdentity } from './tarball.ts'
 
 /**
@@ -170,6 +170,7 @@ async function publishTarball(
 
 /**
  * Publish packed artifacts, preserving occupied explicit channels and existing version integrity.
+ * DSH publication requires one Windows CUA provider built from the checked-out commit.
  * @param familyId - release family whose default channels apply when no override is supplied.
  * @param directory - packed artifact directory containing the publication order.
  * @param distTag - optional explicit npm channel, checked across the whole batch before uploading.
@@ -186,9 +187,15 @@ export async function publishRelease(familyId: string, directory: string, distTa
     const tarball = join(directory, filename)
     return { tarball, ...packedIdentity(tarball) }
   })
+  const root = resolve(import.meta.dirname, '../..')
+  if (family.id === 'dsh') {
+    const [windows, duplicate] = order.filter(member => member.name === '@deepseek-ai/dsh-cua-windows')
+    if (!windows || duplicate) throw new Error('DSH publication requires exactly one Windows CUA package in publish-order.txt')
+    verifyWindowsHelperTarball(windows.tarball, { commit: capture('git', ['rev-parse', 'HEAD'], { cwd: root }) })
+  }
   for (const member of order) {
-    if (member.name !== '@deepseek-ai/dsh-experimental-cua-macos') continue
-    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    if (member.name !== '@deepseek-ai/dsh-cua-macos') continue
+    const commit = capture('git', ['rev-parse', 'HEAD'], { cwd: root })
     await verifyCuaHelperTarball(member.tarball, { version: member.version, commit })
   }
   if (distTag !== undefined) {

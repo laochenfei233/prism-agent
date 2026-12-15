@@ -1,9 +1,0 @@
-{
-  "capturedAt": "2026-12-14T18:20:18.731Z",
-  "npm": "11.21.3",
-  "node": "24.24.0",
-  "platform": "win32",
-  "arch": "x64",
-  "registry": "https://registry.npmjs.org/",
-  "installStrategy": "hoisted"
-}

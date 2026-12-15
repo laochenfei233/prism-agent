@@ -35,7 +35,7 @@ import type { TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 // Type-only: activates the `ctx.connection` service these routes register on.
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
-import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
+import { CommandDefinitionId } from '@deepseek-ai/dsh-commands'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import type { SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'

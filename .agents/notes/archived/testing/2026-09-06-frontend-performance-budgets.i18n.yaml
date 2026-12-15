@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/testing/2026-09-06-frontend-performance-budgets.md
+2026-09-06-frontend-performance-budgets.md: 98eeebd79c5983bc4d1fed2ea82ed5c2ff0d761e
+2026-09-06-frontend-performance-budgets.zh.md: e3e3e280a8092d4ec940b9501c19e75d6648aaa8

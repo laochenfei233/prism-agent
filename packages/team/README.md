@@ -26,6 +26,7 @@ The Team packages let agents in a subagent tree share task ownership and depende
 |---|---|---|
 | [`agent-team/`](agent-team/README.md) | Shared task board and saved Team mode for a subagent tree | `ctx.agentTeams` |
 | [`tool-agent-team/`](tool-agent-team/README.md) | Exposes shared task tools while Team mode is enabled | registers on `ctx.tools` |
+| [`prism-team/`](prism-team/README.md) | Turns an enabled subagent tree into a managed team with per-teammate worktrees, structured reports, and enforced write scopes | — |
 
 <a id="related-documentation"></a>
 ## Related documentation

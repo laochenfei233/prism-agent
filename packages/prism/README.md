@@ -26,6 +26,7 @@ The prism group owns product packages that extend DeepSeek Harness without takin
 | [`prism-meeting/`](prism-meeting/README.md) | Stores meetings and answers, transcribes complete recordings, runs configured summaries and answers, registers model tools through `./tools`, and serves the Meetings page through `./web` and `./client` | `ctx.meetingMinutes`; contributes meeting tools and the `meeting-minutes` main panel |
 | [`prism-wiki/`](prism-wiki/README.md) | Maintains the knowledge vault: page and source operations, the generated catalog and log, full-text retrieval, model tools through `./tools`, the `/wiki` command through `./commands`, and the Knowledge page through `./web` and `./client` | `ctx.wikiVault`; contributes the vault tools, the `wiki` command, and the `wiki-vault` main panel |
 | [`prism-core/`](prism-core/README.md) | The family's Host-side core: the family status surface with the `/prism` command, the scheduled curator passes for memory and wiki, and the About and brand client faces | `ctx.prismCore`; contributes the `prism` command and the client About and brand surfaces |
+| [`prism-microcompact/`](prism-microcompact/README.md) | Model-free context compaction: clears stale tool results before summarization and reports pressure against its arming threshold | `ctx.microcompact` |
 
 -----
 

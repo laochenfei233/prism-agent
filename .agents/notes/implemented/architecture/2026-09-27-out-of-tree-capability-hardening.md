@@ -44,7 +44,7 @@ The bundle declares one peer dependency. Every harness import in `src/` is `impo
 
 - Plan-specific collaboration state owns plan mode's guidance stance and the rejected allowlist; this bundle adds an opt-in refusal without changing that package.
 - Skill invocation policy owns the model and user invocation axes this bundle reads.
-- [Tool call three phases](2026-09-22-tool-call-three-phases.md) owns the tool-call pipeline whose pre-execute and post-execute waterfalls these rails register on.
+- [Tool call three phases](../../archived/architecture/2026-09-22-tool-call-three-phases.md) owns the tool-call pipeline whose pre-execute and post-execute waterfalls these rails register on.
 - The Aegis method pack at `plugins/aegis` owns the routing contract's text, its own host adapters, and its ADR rejecting runtime authority; this bundle enforces the contract without changing that pack.
 - [Bundle README](../../../../plugins/prism-guardrails/README.md) owns the configuration surface, each rail's exact behavior, and the known limitations.
 

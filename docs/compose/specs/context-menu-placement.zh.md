@@ -12,7 +12,7 @@ commits: 0baab89c68..7bc1407641
 
 ## Report
 
-**What was built** — 指针锚定的右键弹窗在首次绘制前测量一次，按 [menu-placement.ts](../../../packages/client/ui-primitives/src/menu-placement.ts) 决定「下方 / 上方 / 整窗」并钉住（`data-menu-fixed-side` + 滚动上限）：打开后内容增长只在已选方向延伸、超高内部滚动，不再重新执行 CSS 翻转；水平越界仍只做最小漂移，视口尺寸变化按原触发点重算。组件实例复用时点位变化即重置决策。子菜单在触发行完全滚出父卡时关闭（退化矩形不误关）。聊天 HTTP(S) 链接的 url 菜单新增非交互主机名信息行（`URL.host` 含非默认端口，超长保留末尾）、「复制链接文字」（文字为空或与地址相同时省略）与「复制为 Markdown 链接」（空标签用地址作标签，括号转义、含分隔符的目标加角括号），聊天侧经 ChatView 的 target 转发可见文字，工具链接等无文字来源的目标保持三行原样。
+**What was built** — 指针锚定的右键弹窗在首次绘制前测量一次，按 [menu-placement.ts](../../../packages/client/ui-primitives/src/client/menu-placement.ts) 决定「下方 / 上方 / 整窗」并钉住（`data-menu-fixed-side` + 滚动上限）：打开后内容增长只在已选方向延伸、超高内部滚动，不再重新执行 CSS 翻转；水平越界仍只做最小漂移，视口尺寸变化按原触发点重算。组件实例复用时点位变化即重置决策。子菜单在触发行完全滚出父卡时关闭（退化矩形不误关）。聊天 HTTP(S) 链接的 url 菜单新增非交互主机名信息行（`URL.host` 含非默认端口，超长保留末尾）、「复制链接文字」（文字为空或与地址相同时省略）与「复制为 Markdown 链接」（空标签用地址作标签，括号转义、含分隔符的目标加角括号），聊天侧经 ChatView 的 target 转发可见文字，工具链接等无文字来源的目标保持三行原样。
 
 **Verification** — `pnpm run typecheck`、`pnpm run build:artifacts`、`pnpm run build:check` 均 exit 0；触碰文件的 oxlint 0 错误（仓库级 lint 与 doc-sync 在 prism-* 等文件上存在 0baab89c68 即有的失败，见 Journey）。单测：menu-placement 7、menu-submenu（含滚出关闭）、菜单其余 spec 28、ui-context-menu 24、ui-open-in-app 18（含剪贴板拒绝与 parseGfm 回解析）、ui-chat 1108、markdown DOM 奇偶 86，全部通过。浏览器 e2e `apps/web/tests/context-menus.e2e.ts`（3 平台各一遍）24 通过、9 失败，9 个失败恰为 3 个预存用例 × 3 平台，在 0baab89c68 基线工作树上签名完全一致；三个新用例（增长钉边、双侧不足钉较宽侧、链接目标与文字/Markdown 复制）全过。修复前的红跑记录到：菜单先贴触发点（top=392），注入行高增长后翻至窗口（top=12），即本稿要消除的跳位。
 
@@ -28,7 +28,7 @@ commits: 0baab89c68..7bc1407641
 
 用户右键后，菜单有时会移到预期位置之外，进入「打开方式」时也会发生。用户需要重新寻找目标，移动鼠标时还可能选错应用。聊天中的网页链接已有侧栏打开、外部打开和复制地址，但链接文字可能隐藏实际目的地，复制后也可能丢失原文。
 
-[根菜单定位](../../../packages/client/ui-primitives/src/Menu.module.css)允许空间不足时改为窗口对齐。[文件菜单](../../../packages/client/ui-open-in-app/src/client/context-menus.tsx)显示后仍可能更新应用列表，[子菜单](../../../packages/client/ui-primitives/src/useMenuSubmenu.ts)会在尺寸变化时重新测量。先记录实际跳位前后的触发点、布局视口、菜单矩形、触发行和条目变化，再判定是哪一步导致偏移。
+[根菜单定位](../../../packages/client/ui-primitives/src/client/Menu.module.css)允许空间不足时改为窗口对齐。[文件菜单](../../../packages/client/ui-open-in-app/src/client/context-menus.tsx)显示后仍可能更新应用列表，[子菜单](../../../packages/client/ui-primitives/src/client/useMenuSubmenu.ts)会在尺寸变化时重新测量。先记录实际跳位前后的触发点、布局视口、菜单矩形、触发行和条目变化，再判定是哪一步导致偏移。
 
 ## [S2] Design
 
@@ -48,7 +48,7 @@ commits: 0baab89c68..7bc1407641
 
 ### S2.3 聊天网页链接
 
-复用[聊天 Markdown 链接](../../../packages/client/ui-primitives/src/markdown/render.tsx)及[现有 URL 操作](../../../packages/client/ui-open-in-app/src/client/context-menus.tsx)。右键或键盘调用时仅打开一个链接菜单，不触发跳转或父消息菜单。首行用现有次级文字样式显示解析后的主机名和非默认端口，长主机名保留末尾，完整主机名可供辅助技术读取。该行不进入键盘操作序列，不显示用户信息、查询参数或片段，不请求网页。
+复用[聊天 Markdown 链接](../../../packages/client/ui-primitives/src/client/markdown/render.tsx)及[现有 URL 操作](../../../packages/client/ui-open-in-app/src/client/context-menus.tsx)。右键或键盘调用时仅打开一个链接菜单，不触发跳转或父消息菜单。首行用现有次级文字样式显示解析后的主机名和非默认端口，长主机名保留末尾，完整主机名可供辅助技术读取。该行不进入键盘操作序列，不显示用户信息、查询参数或片段，不请求网页。
 
 保留侧栏打开、外部打开和复制链接地址。增加「复制链接文字」和「复制为 Markdown 链接」。从触发链接获取可见文字，保留嵌套强调中的文本并排除图标。文字为空或与地址相同时省略重复的文字复制项，Markdown 标签为空时用地址。复制地址和 Markdown 目标均保留查询参数和片段。转义标签与目标中的特殊字符，重新解析后得到同一段文字和同一地址。沿用现有复制成功和失败提示，操作名称通过中英文词典提供。
 

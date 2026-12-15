@@ -44,7 +44,7 @@ A job carries a five-field expression (`minute`, `hour`, `day-of-month`, `month`
 
 When both day-of-month and day-of-week are restricted, the union of the two matches fires, which is the POSIX crontab rule; an implementation that intersects them silently drops the runs an operator expects.
 
-Every job declares an IANA zone and the plugin never reads the browser zone, the process zone, a Session header, or model time-context. This keeps the [explicit Schedule time-zone boundary](../../implemented/simplification/2026-08-09-explicit-schedule-time-zone.md) consistent across both time features and keeps replay independent of ambient state. A local time that does not exist (the spring gap) is skipped, and a repeated local time (the autumn overlap) runs once at the earlier instant, matching the policy `dsh-schedule` already ships for its `at` rule so the harness has one DST semantics rather than two.
+Every job declares an IANA zone and the plugin never reads the browser zone, the process zone, a Session header, or model time-context. This keeps the [explicit Schedule time-zone boundary](../../archived/simplification/2026-08-09-explicit-schedule-time-zone.md) consistent across both time features and keeps replay independent of ambient state. A local time that does not exist (the spring gap) is skipped, and a repeated local time (the autumn overlap) runs once at the earlier instant, matching the policy `dsh-schedule` already ships for its `at` rule so the harness has one DST semantics rather than two.
 
 `nextOccurrence(parsed, timeZone, afterEpoch)` is pure and reads no ambient clock. Production samples the wall clock; tests supply explicit samples.
 

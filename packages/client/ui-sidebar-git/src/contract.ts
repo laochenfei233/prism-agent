@@ -21,7 +21,7 @@ export const GIT_COMMIT_PATH = '/api/git.commit'
 
 /**
  * Browser-relative form of {@link GIT_STATUS_PATH}; see
- * .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md.
+ * .agents/notes/archived/architecture/2026-09-14-web-document-relative-app-routes.md.
  */
 export const GIT_STATUS_ROUTE = GIT_STATUS_PATH.slice(1)
 
