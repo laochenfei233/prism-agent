@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/memory-daily-patrol.md
 /:
-  en: eac83536042bcb6a
-  zh: eac83536042bcb6a
+  en: 60c493c397af96bd
+  zh: 60c493c397af96bd
 /daily-patrol-inside-the-memory-page:
   en: bbeac95273e5889b
   zh: 273f88b8510e9eec
 /daily-patrol-inside-the-memory-page/report:
-  en: 642b52f4d290e64c
-  zh: 0c7cf0512ebf2307
+  en: 3e70476323630fbf
+  zh: c04186d989e8ae3f
 /daily-patrol-inside-the-memory-page/s1-problem:
   en: e454e4bfb034b194
   zh: d1c395117540af1e
@@ -36,8 +36,8 @@
   en: b893de837e3c34bb
   zh: c3d09d8043e2ad3f
 /daily-patrol-inside-the-memory-page/tasks:
-  en: e45c5aa6d7f5791c
-  zh: babb87ceba346f74
+  en: 65e194a65664468f
+  zh: 9789b8cdc5f52e78
 /daily-patrol-inside-the-memory-page/s4-acceptance:
-  en: 66807370b1833846
-  zh: 93a9cf3fe2ef254d
+  en: 09deacd2118f47d5
+  zh: 713698d7d48d06ec

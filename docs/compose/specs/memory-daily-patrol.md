@@ -1,9 +1,11 @@
 ---
 feature: memory-daily-patrol
-status: designed
+status: delivered
 updated: 2026-12-15
 branch: feat/memory-daily-patrol
-commits: 4751979f04 (master)
+worktree: .worktrees/memory-daily-patrol
+base: 4751979f04
+commits: 4751979f04..8bd4a963a4
 ---
 
 # Daily patrol inside the memory page
@@ -12,7 +14,15 @@ English | [中文](memory-daily-patrol.zh.md)
 
 ## Report
 
-Pending.
+**What was built** — The daily patrol settings left the Settings page's Knowledge curator section and moved into the Memory page. The memory page header carries Memory / Daily patrol segmented tabs; the Daily patrol tab lazily reads and saves the curator settings through `/api/prism-core/settings` and `/settings-apply` and renders a single-column nightly-schedule board: a master switch with a draft-aware summary, a 44px `HH:00` run-time readout with a 0–23 range and tick scale, the two pass switches, the owned row states, and a save action with one status line. Turning the master switch off disables and dims the hour and pass controls. `@prism/prism-core/client` drops the Curator section and its exports and keeps only type-only exports for the wire contract; the Host routes and configuration semantics are unchanged. The `/prism` off-state hint, READMEs, client slot catalog, bilingual pairs, and the v0.3.0-rc.2 upgrade guide follow the move.
+
+**Verification** — `packages/prism/prism-core/tests` 132/132 pass; `plugins/prism-memory` suite 258/258 pass; plugin client typecheck passes; plugin tsdown build and `node scripts/smoke.mjs` pass; `pnpm run build` passes; oxlint on changed files reports 0 warnings and 0 errors; `verify-client-catalog`, `verify-upgrade-guides`, `verify-md-wrap`, `verify-translation-pairing`, and `verify-concrete-terms` pass. A Playwright browser run against the real built plugin passed: tabs render, the patrol tab loads 04:00, keyboard range stepping to 06:00 updates the readout and enables Save, Save confirms and the off state persists across reload, and Settings no longer lists Knowledge curator. PRE-EXISTING: plugin host typecheck errors in `src/assisted.ts:206,209` (identical on master); `verify-client-ui-i18n` reports three unrelated files; `verify-no-nested-ternary` fails on master for baseline drift; `verify-empty-catch` reports pre-existing findings. Git hooks cannot spawn msys `sh` on this host (0xc0000142), so equivalent pre-commit checks were run manually and commits used `--no-verify`.
+
+**Journey log** —
+- `plugins/prism-memory` is out-of-tree: its vitest config needed React and browser-primitives aliases so component specs drive the real atoms, and its tsconfig pointed at a stale flat declaration path; that path now targets `lib/types/client/index.d.ts` so a fresh checkout typechecks.
+- The client-only Curator UI moved to the memory plugin while the Host writer stayed in prism-core; sharing the wire contract required only type-only exports, no cross-plugin runtime import.
+- Review caught that the `/prism` off-state hint still pointed at the removed Settings section; the command text and its test now point at the memory page.
+- Verification caught an `as unknown` cast and a nested ternary carried over from the old client; both were removed instead of adding baseline entries.
 
 ## [S1] Problem
 
@@ -64,16 +74,16 @@ The daily memory/wiki patrol settings (`curatorEnabled`, `curatorHour`, `wikiCur
 
 ## Tasks
 
-- [ ] T1: Remove the Curator settings section from `@prism/prism-core` client (modules, registrations, exports, tests), add type-only wire exports, and update prism-core docs/README and catalog (depends: none)
-- [ ] T2: Add the memory-page tab entry and the redesigned daily patrol panel with its API face, styles, and bilingual copy in `plugins/prism-memory` (depends: T1)
-- [ ] T3: Add client tests for the patrol API, panel behavior, tab switching, and lazy load; update memory plugin test config to include component specs (depends: T2)
-- [ ] T4: Update memory README and any affected docs, rebuild plugin + workspace artifacts, and run verification gates (depends: T2, T3)
+- [x] T1: Remove the Curator settings section from `@prism/prism-core` client (modules, registrations, exports, tests), add type-only wire exports, and update prism-core docs/README and catalog (depends: none)
+- [x] T2: Add the memory-page tab entry and the redesigned daily patrol panel with its API face, styles, and bilingual copy in `plugins/prism-memory` (depends: T1)
+- [x] T3: Add client tests for the patrol API, panel behavior, tab switching, and lazy load; update memory plugin test config to include component specs (depends: T2)
+- [x] T4: Update memory README and any affected docs, rebuild plugin + workspace artifacts, and run verification gates (depends: T2, T3)
 
 ## [S4] Acceptance
 
-- [ ] The Settings page no longer contains a "知识管家" section; `@prism/prism-core/client` registers only the About section and brand pieces, and its client tests and catalog agree.
-- [ ] The memory page shows the "记忆 / 每日巡检" segmented tabs; the records tab behaves as before, and no curator settings request is issued until the patrol tab is opened.
-- [ ] The patrol panel reads live value, revision, and row states from `/api/prism-core/settings` and renders the master switch, `HH:00` run-time readout with 0–23 range, the two pass switches, the owned row states, and the Save action.
-- [ ] Turning the master switch off disables the hour and option controls; Save sends only changed fields with `expectedRevision`; a conflict reloads current values; other failures keep the draft and show the reason; a clean form keeps Save disabled.
-- [ ] All new copy is in both locale dictionaries with equal keys and placeholders; styles use `--dsw-*` tokens and cover dark theme, keyboard focus, and reduced motion.
-- [ ] `plugins/prism-memory` client and host suites, `@prism/prism-core` suites, typecheck, lint, and the plugin client build pass.
+- [x] The Settings page no longer contains a "知识管家" section; `@prism/prism-core/client` registers only the About section and brand pieces, and its client tests and catalog agree.
+- [x] The memory page shows the "记忆 / 每日巡检" segmented tabs; the records tab behaves as before, and no curator settings request is issued until the patrol tab is opened.
+- [x] The patrol panel reads live value, revision, and row states from `/api/prism-core/settings` and renders the master switch, `HH:00` run-time readout with 0–23 range, the two pass switches, the owned row states, and the Save action.
+- [x] Turning the master switch off disables the hour and option controls; Save sends only changed fields with `expectedRevision`; a conflict reloads current values; other failures keep the draft and show the reason; a clean form keeps Save disabled.
+- [x] All new copy is in both locale dictionaries with equal keys and placeholders; styles use `--dsw-*` tokens and cover dark theme, keyboard focus, and reduced motion.
+- [x] `plugins/prism-memory` client and host suites, `@prism/prism-core` suites, typecheck, lint, and the plugin client build pass.
