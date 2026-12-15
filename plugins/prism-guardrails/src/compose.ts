@@ -31,6 +31,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
+import { WORKFLOW_PHASES } from './ledger.ts'
 import type { RecoveryLedger, WorkflowPhase } from './ledger.ts'
 
 /** The modes a session can run in; `off` keeps the section and command mounted but silent. */
@@ -189,19 +190,14 @@ export function activeBlock(level: ComposeLevel, phase: WorkflowPhase | null): P
   const exact = phase === null ? undefined : blocks.find(block => block.phase === phase)
   if (exact !== undefined) return exact
   if (phase !== null) {
-    const position = WORKFLOW_PHASE_ORDER.indexOf(phase)
+    const position = WORKFLOW_PHASES.indexOf(phase)
     for (let index = position - 1; index > 0; index--) {
-      const earlier = blocks.find(block => block.phase === WORKFLOW_PHASE_ORDER[index])
+      const earlier = blocks.find(block => block.phase === WORKFLOW_PHASES[index])
       if (earlier !== undefined) return earlier
     }
   }
   return blocks[0]
 }
-
-/** The workflow phase order, mirrored from the ledger entry for the fallback walk. */
-const WORKFLOW_PHASE_ORDER: readonly WorkflowPhase[] = [
-  'orient', 'grill', 'spec', 'workspace', 'implement', 'verify', 'review', 'finalize', 'finish',
-]
 
 /**
  * The prompt section for one assembly.

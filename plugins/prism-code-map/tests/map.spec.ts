@@ -178,6 +178,28 @@ describe('code-map tools', () => {
     await expect(readFile(join(root, '.dsh', 'context', 'maps', 'escape.meta.json'))).rejects.toThrow()
   })
 
+  it('rejects a partition listing a missing file, writing nothing', async () => {
+    const root = await workspace()
+    const { ctx, agent } = await harness(root)
+    const result = await runTool(ctx, agent, 'code_map_update', {
+      target: 'partition',
+      name: 'absent',
+      content: '## absent',
+      files: ['src/absent.ts'],
+    })
+    expect(result.isError).toBe(true)
+    await expect(readFile(join(root, '.dsh', 'context', 'maps', 'absent.meta.json'))).rejects.toThrow()
+  })
+
+  it('fails loud when a meta sidecar exists but is corrupt', async () => {
+    const root = await workspace()
+    await mkdir(join(root, '.dsh', 'context', 'maps'), { recursive: true })
+    await writeFile(join(root, '.dsh', 'context', 'maps', 'broken.meta.json'), '{ not json')
+    const { ctx, agent } = await harness(root)
+    const result = await runTool(ctx, agent, 'code_map_verify', { name: 'broken' })
+    expect(result.isError).toBe(true)
+  })
+
   it('fails loud at load on an unusable bound', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)

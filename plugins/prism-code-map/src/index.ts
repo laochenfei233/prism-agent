@@ -87,7 +87,9 @@ function workspaceOf(agent: Agent | undefined): string {
 }
 
 /**
- * Wrap one map-layer rejection as a model-facing argument error.
+ * Rethrow one map-layer failure: the layer's own {@link map.CodeMapArgumentError}
+ * becomes a model-facing argument error; environment failures (permissions,
+ * disk) stay untouched so the pipeline reports them as execution failures.
  * @param run - the write or check to run.
  * @returns the run's value.
  */
@@ -95,8 +97,10 @@ async function asArgsError<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
-    if (error instanceof ToolArgsError) throw error
-    throw new ToolArgsError([error instanceof Error ? error.message : String(error)])
+    if (error instanceof map.CodeMapArgumentError) {
+      throw new ToolArgsError([error.message])
+    }
+    throw error
   }
 }
 

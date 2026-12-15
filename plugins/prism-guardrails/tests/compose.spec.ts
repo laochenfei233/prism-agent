@@ -20,7 +20,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as Compose from '../src/compose.ts'
-import LedgerLedger from '../src/ledger.ts'
+import LedgerLedger, { WORKFLOW_PHASES } from '../src/ledger.ts'
 import type * as Ledger from '../src/ledger.ts'
 
 /** A ledger fixture naming a mid-workflow phase. */
@@ -127,6 +127,23 @@ describe('compose mode section', () => {
 
   it('never re-renders the ledger snapshot the surface already carries', () => {
     expect(Compose.sectionText('lite', LEDGER)).not.toContain('Workflow ledger')
+  })
+
+  it('carries exactly one phase block, and the layered section is smaller than the unlayered list', () => {
+    const variants = WORKFLOW_PHASES.map(phase => Compose.sectionText('full', { ...LEDGER, phase }))
+    for (const text of variants) {
+      expect(text.match(/^\d+\. .+$/gmu)).toHaveLength(1)
+    }
+    const lines = variants[0]!.split('\n')
+    const blockAt = lines.findIndex(line => /^\d+\. /u.test(line))
+    const kernelLength = lines.filter((_, index) => index !== blockAt).join('\n').length
+    const blockLengths = variants.map(text => text.split('\n').find(line => /^\d+\. /u.test(line))!.length)
+    // What the unlayered rendering would have carried: the kernel plus every
+    // block, separated by the blank line between blocks.
+    const unlayered = kernelLength + blockLengths.reduce((sum, length) => sum + length, 0) + 8
+    const layered = variants[0]!.length
+    expect(layered).toBeLessThan(unlayered)
+    expect(unlayered - layered).toBeGreaterThan(1000)
   })
 
   it('refuses a level the mode cannot run', () => {

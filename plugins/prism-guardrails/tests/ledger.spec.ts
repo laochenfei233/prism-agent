@@ -67,6 +67,20 @@ describe('ledger service', () => {
     expect(ctx.get('prismGuardrailsLedger')!.snapshotOf(agent.session)).toBeNull()
   })
 
+  it('serves the same snapshot to a second agent attached to the session', async () => {
+    const { ctx, agent, session } = await harness()
+    await update(ctx, agent, { phase: 'verify', feature: 'f', verification: ['vitest: pass'], blockers: ['bash: exit 1'] })
+    const second = {
+      id: session.id,
+      session,
+      inject: () => undefined,
+      options: { provider: 'mock', model: 'mock' },
+    } as unknown as Agent
+    const ledger = ctx.get('prismGuardrailsLedger')!
+    expect(ledger.snapshotOf(second.session)).toEqual(ledger.snapshotOf(agent.session))
+    expect(ledger.snapshotOf(second.session)?.ledger.phase).toBe('verify')
+  })
+
   it('commits the first snapshot as one appended message and folds it', async () => {
     const { ctx, agent } = await harness()
     const result = await update(ctx, agent, {

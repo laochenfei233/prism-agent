@@ -46,10 +46,17 @@ export interface PartitionMeta {
 export function partitionName(name: string): string {
   const trimmed = name.trim()
   if (!PARTITION_NAME.test(trimmed)) {
-    throw new Error(`partition name must match ${String(PARTITION_NAME)} (lowercase letters, digits, hyphens), received ${JSON.stringify(name)}`)
+    throw new CodeMapArgumentError(`partition name must match ${String(PARTITION_NAME)} (lowercase letters, digits, hyphens), received ${JSON.stringify(name)}`)
   }
   return trimmed
 }
+
+/**
+ * One model-facing validation failure of the map layer. The tools rethrow it
+ * as a `ToolArgsError`; environment failures (permissions, disk) stay
+ * untouched so the tool pipeline reports them as execution failures.
+ */
+export class CodeMapArgumentError extends Error {}
 
 /**
  * Reject a path that escapes the session workspace or is absolute, so a map
@@ -58,13 +65,16 @@ export function partitionName(name: string): string {
  * @param relPath - the model-supplied workspace-relative path.
  */
 export function assertInsideWorkspace(cwd: string, relPath: string): void {
+  if (relPath === '' || relPath === '.') {
+    throw new CodeMapArgumentError(`path must name a file, received ${JSON.stringify(relPath)}`)
+  }
   if (isAbsolute(relPath)) {
-    throw new Error(`path must be workspace-relative, received ${JSON.stringify(relPath)}`)
+    throw new CodeMapArgumentError(`path must be workspace-relative, received ${JSON.stringify(relPath)}`)
   }
   const full = resolve(cwd, relPath)
   const prefix = cwd.endsWith(sep) ? cwd : cwd + sep
   if (full !== cwd && !full.startsWith(prefix)) {
-    throw new Error(`path escapes the workspace, received ${JSON.stringify(relPath)}`)
+    throw new CodeMapArgumentError(`path escapes the workspace, received ${JSON.stringify(relPath)}`)
   }
 }
 
@@ -145,7 +155,7 @@ async function writeAtomically(path: string, content: string): Promise<void> {
  */
 export async function writeRootIndex(cwd: string, content: string, bounds: CodeMapBounds): Promise<string> {
   if (content.length > bounds.rootMaxChars) {
-    throw new Error(`root index must be at most ${String(bounds.rootMaxChars)} characters (got ${String(content.length)}); keep summaries and reference partitions instead`)
+    throw new CodeMapArgumentError(`root index must be at most ${String(bounds.rootMaxChars)} characters (got ${String(content.length)}); keep summaries and reference partitions instead`)
   }
   const path = resolve(cwd, ROOT_INDEX_PATH)
   await writeAtomically(path, content)
@@ -160,7 +170,7 @@ export async function writeRootIndex(cwd: string, content: string, bounds: CodeM
  * @param relPaths - the workspace-relative files the partition covers.
  * @param bounds - the deployment's size bounds.
  * @returns the absolute markdown path written.
- * @throws when the content or file set exceeds the bounds, or a path escapes the workspace.
+ * @throws when the content or file set exceeds the bounds, a path escapes the workspace, or a listed file is missing.
  */
 export async function writePartition(
   cwd: string,
@@ -170,15 +180,23 @@ export async function writePartition(
   bounds: CodeMapBounds,
 ): Promise<string> {
   if (content.length > bounds.partitionMaxChars) {
-    throw new Error(`partition "${name}" must be at most ${String(bounds.partitionMaxChars)} characters (got ${String(content.length)})`)
+    throw new CodeMapArgumentError(`partition "${name}" must be at most ${String(bounds.partitionMaxChars)} characters (got ${String(content.length)})`)
   }
   if (relPaths.length > bounds.maxFilesPerPartition) {
-    throw new Error(`partition "${name}" covers more than ${String(bounds.maxFilesPerPartition)} files; split the partition`)
+    throw new CodeMapArgumentError(`partition "${name}" covers more than ${String(bounds.maxFilesPerPartition)} files; split the partition`)
   }
   const files: Record<string, string | null> = await hashFiles(cwd, relPaths)
+  for (const [relPath, digest] of Object.entries(files)) {
+    if (digest === null) {
+      // A partition covers real files; recording a hash for an absent one
+      // would make the sidecar lie about what the model surveyed.
+      throw new CodeMapArgumentError(`partition "${name}" lists missing file ${JSON.stringify(relPath)}`)
+    }
+  }
+  const recorded = files as Record<string, string>
   const markdownPath = resolve(cwd, join(MAP_DIR, `${name}.md`))
   await writeAtomically(markdownPath, content)
-  await writeAtomically(resolve(cwd, join(MAP_DIR, `${name}.meta.json`)), `${JSON.stringify({ files }, null, 2)}\n`)
+  await writeAtomically(resolve(cwd, join(MAP_DIR, `${name}.meta.json`)), `${JSON.stringify({ files: recorded }, null, 2)}\n`)
   return markdownPath
 }
 
@@ -187,15 +205,19 @@ export async function writePartition(
  * @param cwd - the session's canonical working directory.
  * @param name - the validated partition name.
  * @returns the recorded digests, or `null` when the partition has never been written.
+ * @throws when the sidecar exists but is unreadable or corrupt, so a broken map fails loud instead of reading as absent.
  */
 export async function readPartitionMeta(cwd: string, name: string): Promise<PartitionMeta | null> {
+  let text: string
   try {
-    const text = await readFile(resolve(cwd, join(MAP_DIR, `${name}.meta.json`)), 'utf8')
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null || typeof (parsed as PartitionMeta).files !== 'object') return null
-    return parsed as PartitionMeta
-  } catch {
-    // A partition that was never written has no meta sidecar.
-    return null
+    text = await readFile(resolve(cwd, join(MAP_DIR, `${name}.meta.json`)), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
   }
+  const parsed: unknown = JSON.parse(text)
+  if (typeof parsed !== 'object' || parsed === null || typeof (parsed as PartitionMeta).files !== 'object') {
+    throw new Error(`partition "${name}" meta is not a { files } record; rewrite it with code_map_update`)
+  }
+  return parsed as PartitionMeta
 }
