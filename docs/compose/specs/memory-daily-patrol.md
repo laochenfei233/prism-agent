@@ -31,7 +31,7 @@ The daily memory/wiki patrol settings (`curatorEnabled`, `curatorHour`, `wikiCur
 
 - The memory page header gains a two-segment `SegmentedTabs` control directly below the title and counts: "记忆" (`records`, default) and "每日巡检" (`patrol`). The existing records content (search, remember, review inbox, recent list) stays on the "记忆" tab exactly as today.
 - The patrol panel mounts only while its tab is selected; the curator settings are read when the panel first mounts, so opening the memory page performs no curator request. Switching away and back reads fresh values.
-- The page and patrol panel share one injected face (`MemoryPanelFace`): the face gains `readCuratorSettings(signal?)` and `applyCuratorSettings(request, signal?)` alongside the existing memory operations.
+- The page and patrol panel share one injected face (`MemoryPanelFace`): the face gains `readCurator(signal?)` and `applyCurator(request, signal?)` alongside the existing memory operations.
 
 ### S2.3 Patrol panel design
 

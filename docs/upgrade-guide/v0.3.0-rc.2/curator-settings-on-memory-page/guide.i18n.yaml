@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/curator-settings-on-memory-page/guide.md
+/:
+  en: b2a7e06058b3fb83
+  zh: 819c4181e21294c9
+/move-curator-settings-to-the-memory-page:
+  en: e061eb3d310fc1e9
+  zh: 0d365d0c1b8be203
+/move-curator-settings-to-the-memory-page/change:
+  en: 3914df0b433d9d2a
+  zh: 8b70448c0bc242c7
+/move-curator-settings-to-the-memory-page/migration:
+  en: 9753a85718bd36ac
+  zh: fd8c9b8d67c1b5d4

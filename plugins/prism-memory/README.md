@@ -84,6 +84,8 @@ Five tools is a deliberate bound: tool schemas sit in the cached prefix and are 
 
 `@prism/prism-memory/web` registers four exact Fetch routes under `/api/prism-memory` — `overview`, `search`, `remember`, and `review` — each answering one `{ ok, value }` envelope. The three that carry a body validate it with zod; `overview` reads none. The browser half renders them as one panel in the sidebar: counts over the store, a keyword search, an add form, the review inbox with approve and reject handed out oldest decision first, and the live claims.
 
+The page header carries two tabs: Memory, which shows the records above, and Daily patrol, which reads the curator settings through `@prism/prism-core`'s `/api/prism-core/settings` route and applies edits through `/settings-apply`. The patrol panel exposes the daily pass switch, the local run hour, the auto-review and promotion switches, the owned curator row states, and a save action; it issues no curator request until the tab is opened.
+
 A page has no calling session, so it reads and settles through the service's operator surface — `operatorRecords`, `operatorSearch`, `operatorApprove`, and `operatorReject`, none of them narrowed by scope. Every row renders its own scope, so the narrowing stays visible where the decision is made. Model-facing callers are unchanged: a tool passes the agent it runs in and `/memory` passes the one it was invoked from, and both are still filtered by them.
 
 A claim the page stores is `global`, because there is no session to derive a project or conversation scope from — so a `user` or `rule` claim added there is stated on every session's first turn. Retiring it is `/memory forget <id>`, the only human retraction for a live claim.

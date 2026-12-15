@@ -84,6 +84,8 @@ Prism 长期记忆：持久、按作用域与层过滤、带 supersede 追踪的
 
 `@prism/prism-memory/web` 在 `/api/prism-memory` 下注册四条精确 Fetch 路由 —— `overview`、`search`、`remember` 与 `review` —— 各回答一个 `{ ok, value }` 信封。带请求体的三条用 zod 校验请求体；`overview` 不读请求体。浏览器侧把它们渲染成侧边栏里的一个页面：整库计数、关键词搜索、新增表单、带通过与驳回且最早的决定在前的待审收件箱，以及仍生效的主张。
 
+页面头部带两个标签：「记忆」展示上面的记录，「每日巡检」经 `@prism/prism-core` 的 `/api/prism-core/settings` 路由读取巡检设置并经 `/settings-apply` 应用修改。巡检面板提供每日巡检开关、本地运行时刻、自动评审与晋升开关、自有巡检行状态以及保存操作；在标签打开之前不会发出任何巡检设置请求。
+
 页面没有调用会话，因此它通过服务的运维面来读写与结算 —— `operatorRecords`、`operatorSearch`、`operatorApprove` 与 `operatorReject`，它们都不按作用域收窄。每一行都渲染自己的作用域，让收窄在做决定的地方可见。面向模型的调用方不变：工具传自己运行所在的 agent，`/memory` 传被调用时所在的 agent，两者仍然被它们过滤。
 
 页面存下的主张是 `global`，因为没有会话可以用来推导 project 或 conversation 作用域 —— 因此在那里新增的一条 `user` 或 `rule` 主张会在每个会话的第一轮被声明。退役它是 `/memory forget <id>`，这也是退役一条仍生效主张的唯一人用路径。

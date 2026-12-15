@@ -31,7 +31,7 @@ commits: 4751979f04 (master)
 
 - 记忆页头部在标题与计数下方增加两段式 `SegmentedTabs`：「记忆」（`records`，默认）与「每日巡检」（`patrol`）。原有记录内容（查找、记住、待审收件箱、最近记忆）在「记忆」标签下与今天完全一致。
 - 巡检面板只在其标签选中时挂载；Curator 设置在面板首次挂载时读取，因此打开记忆页不会发出 Curator 请求。离开再回来会读取最新值。
-- 记忆页与巡检面板共用一份注入面（`MemoryPanelFace`）：在现有记忆操作之外增加 `readCuratorSettings(signal?)` 与 `applyCuratorSettings(request, signal?)`。
+- 记忆页与巡检面板共用一份注入面（`MemoryPanelFace`）：在现有记忆操作之外增加 `readCurator(signal?)` 与 `applyCurator(request, signal?)`。
 
 ### S2.3 巡检面板设计
 

@@ -32,7 +32,7 @@ Prism core is the Prism family's Host-side core package. The `ctx.prismCore` ser
 | `wikiCuratorAutoReview` | `false` | Whether a wiki curator pass that reports lint findings dispatches one lint review by itself. Candidates are never dispatched automatically. |
 | `wikiPromotion` | `true` | Whether the memory pass files each claim it promoted as one pending wiki review candidate with the `memory` origin, for the operator's usual hand approval. |
 
-Every field is volatile: a change re-arms the scheduling without a restart.
+Every field is volatile: a change re-arms the scheduling without a restart. The Daily patrol tab on the memory page reads and writes these fields through this package's `/api/prism-core` browser routes.
 
 <a id="the-prism-command"></a>
 ## The `/prism` command
