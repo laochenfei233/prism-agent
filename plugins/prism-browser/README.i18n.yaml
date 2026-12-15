@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write plugins/prism-browser/README.md
+/prism-prism-browser:
+  en: 61c14244d1090c99
+  zh: a52abff47d772b97
+/prism-prism-browser/architecture:
+  en: 04a56094ed7e1984
+  zh: 85ff2077e53e0545
+/prism-prism-browser/native-tools-11:
+  en: a319ea66b0427f53
+  zh: d7ca2af2a8bf800f
+/prism-prism-browser/build-and-setup:
+  en: cef168f1e3f8f40a
+  zh: b38dedff68af2425
+/prism-prism-browser/verification:
+  en: 80937328f4f7b240
+  zh: f938c8520078d8a6
+/prism-prism-browser/known-limitations:
+  en: 87d6e4f97d54aac6
+  zh: b3c35122ed570a16

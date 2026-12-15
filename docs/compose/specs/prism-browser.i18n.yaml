@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for prism-browser.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/prism-browser.md
+/:
+  en: c0d6675e724565af
+  zh: c0d6675e724565af
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider:
+  en: fa7760f5bbb2ac2c
+  zh: c8c84baf70ec89ac
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/report:
+  en: dd74d48b49af4b73
+  zh: b12106098f0f8f72
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s1-problem:
+  en: e493c64d213b4e52
+  zh: 848946abd274d0f2
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-1-out-of-tree-plugin-worktree-placement:
+  en: 20a6a592967d57cb
+  zh: 05967f729766c318
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-2-transport-authentication-and-trust-fence:
+  en: 028de351c5a3800c
+  zh: bfdc190a60e05fdd
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-3-wire-protocol-session-lease-semantics:
+  en: 9220168ac8f203b6
+  zh: fcaa70fd39c01f4a
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-4-dom-cua-coordinate-cua-screenshots-and-visual-layer-extension:
+  en: 970b8c386eb0b61b
+  zh: c222553582a6ce88
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-5-native-dsh-tool-surface-11-tools-guidance:
+  en: 3ffd01fd3b98a48d
+  zh: 61e0840fcc4d24e9
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s2-design/s2-6-prism-web-settings-section:
+  en: 307a242aed2d2450
+  zh: 5bf71ae84a789eeb
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s3-scope:
+  en: a3bfbad3801a6d84
+  zh: a28729081e83934b
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/tasks:
+  en: f84005dd2c4d4822
+  zh: d2802046c0b72981
+/prism-browser-chrome-mv3-extension-and-direct-websocket-browser-provider/s4-acceptance:
+  en: c7d69ab9defc3b4d
+  zh: 08ff4e5475837a27

@@ -16,7 +16,7 @@
 **Prism Agent** 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的开箱即用发行版——这是一套构建于 [Cordis](https://github.com/cordiverse/cordis) 之上、「一切皆插件」的智能体框架：框架内核仍是上游的，而 Prism 把它做成了成品——原生桌面壳、一组预装并即插即用的插件、以及与机器上任何其他 harness 构建相互隔离的安装身份。
 
 <p align="center">
-  <img src="./design-assets/readme/demo-getting-started.gif" width="49%" alt="首次启动：预览说明、空会话、模型选择器与设置页。">
+  <img src="./design-assets/readme/demo-getting-started.gif" width="49%" alt="首次启动：欢迎说明、空会话、模型选择器与设置页。">
   <img src="./design-assets/readme/demo-in-use.gif" width="49%" alt="日常使用：会话列表、打开的会话，以及一轮实时读文件的智能体任务。">
 </p>
 

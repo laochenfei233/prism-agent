@@ -6,116 +6,118 @@ branch: feat/pocket-bot-upgrade
 commits: 0a16e81464..330a8be5f5
 ---
 
-# Pocket Bot 升级:富媒体、多 Bot 角色化、主动服务与会话侧绑定
+# Pocket Bot upgrade: rich media, multi-bot personas, proactive service, and session-side binding
+
+English | [中文](pocket-bot-upgrade.zh.md)
 
 ## Report
 
-**What was built** — Pocket 的 IM bot 从"每通道一条纯文本绑定"升级为 QBot/OpenClaw 形态:渠道级凭据之上承载多个**角色条目**(persona 经 `system-prompt/assemble` waterfall 注入绑定会话、独立认领码、会话绑定),v1 `bots.json` 自动迁移;六通道(Telegram/Discord/Slack/QQ/微信公众号/WhatsApp)双向**富媒体**(图片/文件/语音惰性下载——权威通过后才拉字节,出站按平台媒体 API 上传、不支持或超限降级文本)与**群聊 @ 门控**(私聊全收、群聊仅 @/回复,前导 @ 剥离);**长任务定时回报**(超 90s 按 120s 回报最近工具)与基于宿主调度的**定时巡检**(标题前缀圈定,`/patrol`、`/patrol off` 管理);**右键绑定向导**(会话行右键预设会话、设置页「接入会话」带选择步,通道→角色→人设+巡检四步),双向绑定。
+**What was built** — The Pocket IM bot upgrades from "one plain-text binding per channel" to the QBot/OpenClaw shape: multiple **role entries** above channel-level credentials (each persona injects into its bound session through the `system-prompt/assemble` waterfall, with an independent claim code and session binding), with automatic migration of the v1 `bots.json`; six channels (Telegram/Discord/Slack/QQ/WeChat official account/WhatsApp) gain two-way **rich media** (images/files/voice download lazily — bytes are fetched only after authority passes, outbound media uploads through each platform's media API with text degradation when unsupported or oversized) and **group @ gating** (direct chats accept everything, group chats only @/replies, with leading @ stripped); **long-task progress reports** (beyond 90s, report the latest tool every 120s) and host-schedule-based **scheduled patrols** (title-prefix scoping, managed via `/patrol` and `/patrol off`); a **right-click binding wizard** (session-row right-click presets the session, the settings page's "bind session" flow with a picker step, four steps across channel → entry → persona + patrol), binding in both directions.
 
-**Verification** — 插件测试 29 文件/273 用例全绿;`tsc -p plugins/prism-pocket/tsconfig.json --noEmit` 0 错误;`build:artifacts` 401 产物 ✓;`verify-upgrade-guides`、`verify-translation-pairing`(README 重录)✓;独立复审 PASS-with-notes,critical(Telegram 去重键缺 chatId)与 M3/M5/M7/M8 已修复复验(330a8be5f5)。PRE-EXISTING:build:check host/client 聚合各 6 错(prism-wiki 测试,主 checkout 复现)、doc-sync 六门禁(主 checkout 复现)。
+**Verification** — Plugin tests 29 files/273 cases all green; `tsc -p plugins/prism-pocket/tsconfig.json --noEmit` 0 errors; `build:artifacts` 401 artifacts ✓; `verify-upgrade-guides`, `verify-translation-pairing` (README re-recorded) ✓; independent review PASS-with-notes, with the critical finding (Telegram dedup key missing chatId) and M3/M5/M7/M8 fixed and re-verified (330a8be5f5). PRE-EXISTING: build:check host/client aggregates 6 errors each (prism-wiki tests, reproduced on the main checkout), doc-sync six gates (reproduced on the main checkout).
 
-**待装机实测**(无真实账号环境):各通道真实收发图片/文件/语音、群聊 @ 实机触发、Telegram privacy mode 关闭操作、绑定向导在真实浏览器中的端到端操作。
+**Pending real-account testing** (no real-account environment): real image/file/voice exchange per channel, live group @ triggering, the Telegram privacy-mode toggle, and end-to-end wizard operation in a real browser.
 
 **Journey log** —
-- 绑定冲突告警(BINDING_TAKEN)在 store 层前置拒绝后不可达,改为 `bindRole` fail-loud 抛错并删分支——防御代码在调用方不可达时删掉,而不是留分支等覆盖率。
-- `ImageAttachmentRef` 是结构对象而非 branded string,三处调用点(outbox 提取/index 结构签名/测试伪造)初版全部按 branded string 写——接新服务前先读类型定义,别按名字猜。
-- `@deepseek-ai/dsh-schedule` 无 npm 发布包,离线/在线安装都失败——seam 改为结构式 facade + 本地镜像 timing 判别式,服务端仍全量校验。
-- 已记录偏差:向导绑定复用 `/api/pocket/bots` 动作而非新增 `/bindings` 路由(S2.7 已勘误);进度摘要仅取 `tool/call`(窄于 S2.5 的 `step/*`);四通道仅剥**前导** @ 段;角色无独立启停;微信/WhatsApp 出站语音(QQ/微信文件)按平台限制抛错降级;出站语音合成(TTS)与语音转写 provider 接入留作收尾。
-- 聊天头部第二入口未做:`conversation.session.header` 是 single 槽(注入即整体替换),需上游新增列表槽位;以设置页入口覆盖反向,后续小改可补。
+- The binding-conflict warning (BINDING_TAKEN) was unreachable once the store rejected early, so `bindRole` throws fail-loud and the branch was deleted — when defensive code is unreachable at the caller, delete it rather than keep a branch waiting for coverage.
+- `ImageAttachmentRef` is a structural object, not a branded string; three call sites (outbox extraction/index structural signature/test fakes) were all first written as branded strings — read the type definitions before adopting a new service; do not guess from the name.
+- `@deepseek-ai/dsh-schedule` has no npm package; offline and online installs both fail — the seam became a structural facade with a locally mirrored timing discriminant, while the server still validates fully.
+- Recorded deviations: the wizard binds through the existing `/api/pocket/bots` actions instead of a new `/bindings` route (S2.7 amended); progress summaries take only `tool/call` (narrower than S2.5's `step/*`); four channels strip only the **leading** @ segment; entries have no individual enable/disable; WeChat/WhatsApp outbound voice (QQ/WeChat files) throws and degrades per platform limits; outbound speech synthesis (TTS) and speech-to-text provider adoption remain finish-up work.
+- The chat-header second entry was not built: `conversation.session.header` is a single slot (injection replaces the whole area) and needs an upstream list slot; the settings-page entry covers the reverse direction and a small later change can add it.
 
 ## [S1] Problem
 
-pocket 的 IM bot(`plugins/prism-pocket`)目前只能收发纯文本、每通道单会话、无人设、无定时能力,绑定只能靠配对码在设置页发起。对标市场 bot(Qoder QBot、OpenClaw、AstrBot/Coze)缺失四块:富媒体收发、群聊 @ 触发、角色化多 Bot(persona)、长任务进度回报与定时巡检;且用户无法从会话侧一键把某个会话接入 bot 模式。
+Pocket's IM bot (`plugins/prism-pocket`) currently exchanges plain text only, binds one session per channel, has no personas, and no scheduling; binding can only start from a pairing code in the settings page. Against market bots (Qoder QBot, OpenClaw, AstrBot/Coze) it misses four blocks: rich-media exchange, group @ triggering, persona-based multi-bot, long-task progress reports and scheduled patrols; and users cannot put a session into bot mode from the session side with one click.
 
 ## [S2] Design
 
-### S2.1 Bot 条目模型(多角色 + persona)
+### S2.1 Bot entry model (multi-role + persona)
 
-- 凭据保持**通道级**(每通道一条连接,与现状一致);通道下新增多个**条目(entry)**,每条目 = `{ id, name?, persona?, binding? }`,binding = `{ sessionId, chatId, senderId }`。
-- `bots.json` 升 v2:载入 v1 时单向迁移为该通道的默认条目(`id: <channel>-default`,继承原 sessionId/chatId/senderId);写只写 v2,不保留双格式;文件权限 0600 不变。
-- 入站路由:按 `chatId → 条目` 绑定匹配;未绑定聊天落到该通道**默认条目**(第一个条目,可指定)。命令(`/start /new /stop /help`)解析在条目上下文中执行,`operatorAuthorized` 语义不变(条目级 senderId)。
-- persona 注入:pocket 注册一个 `ctx.systemPrompt.section`(order 紧邻 preset/persona 的 PERSONA 段),`text` 为函数:按 `context.session?.id` 反查绑定该会话的条目 persona,无绑定返回空串。persona 文本随 `system/message` 事件持久化,满足"模型可见 ⟺ 已记录";修改 persona 不需要新会话事件类型。
-- 设置页:通道卡片下渲染条目列表(名称、persona 输入、绑定会话显示、认领码、默认标记;启停保持在通道级);凭据表单保持在通道级。
+- Credentials stay **channel-level** (one connection per channel, as today); a channel gains multiple **entries**, each `{ id, name?, persona?, binding? }`, binding = `{ sessionId, chatId, senderId }`.
+- `bots.json` advances to v2: loading v1 migrates one-way into that channel's default entry (`id: <channel>-default`, inheriting sessionId/chatId/senderId); writes produce v2 only, no dual format; the 0600 file mode is unchanged.
+- Inbound routing: matches `chatId → entry` bindings; unbound chats fall to the channel's **default entry** (the first entry, selectable). Commands (`/start /new /stop /help`) resolve in the entry context and `operatorAuthorized` semantics are unchanged (entry-level senderId).
+- Persona injection: pocket registers one `ctx.systemPrompt.section` (order adjacent to the preset/persona PERSONA section) whose `text` is a function: it looks up the entry persona bound to `context.session?.id`, returning an empty string without a binding. The persona text persists with the `system/message` event, satisfying "model-visible ⟺ logged"; changing a persona needs no new session event type.
+- Settings page: the channel card renders the entry list (name, persona input, bound-session display, claim code, default mark; enable/disable stays channel-level); the credential form stays channel-level.
 
-### S2.2 入站媒体
+### S2.2 Inbound media
 
-- `BotInbound` 增加可选 `media?: InboundMedia[]`,`InboundMedia = { kind: 'image' | 'file' | 'voice', url?, mediaId?, mime?, filename? }`;下载动作由适配器完成。
-- 六通道解析扩展:Telegram(`getFile` → 下载)、Discord(`attachments`)、Slack(`files.info` 下载 URL)、QQ(官方支持的富媒体消息)、微信公众号(临时素材接口,图片/语音)、WhatsApp(media id → Graph 媒体下载)。平台不支持的类型维持丢弃并 warn 计数。
-- 投递链路:下载字节 → `ctx.attachments.saveImages/saveFile` → `createUserMessage` content = 文本块 + `ImageBlock`/`FileBlock` → `agent.followup`(source 保持 `pocket-bot`)。文件依赖既有"句柄文本 + `fileHostPath`"投影,由模型用 fs 工具读取。
-- 语音:优先经 `ctx.speechToText` provider 链转写,转写文本以 `[语音] <text>` 并入消息文本;无可用 provider 或格式不受支持时降级为 `FileBlock` 原样入库。上限沿用 SpeechController Config(`maxAudioBytes`/`maxDurationSeconds`);通道音频格式(OGG/M4A 等)与 provider 的兼容性在实现时钉死,不兼容一律走降级。
-- 大小守门:下载前检查 Content-Length/平台字节数,超限丢弃并向聊天回一句提示。
+- `BotInbound` gains optional `media?: InboundMedia[]`, `InboundMedia = { kind: 'image' | 'file' | 'voice', url?, mediaId?, mime?, filename? }`; the adapter performs downloads.
+- Six-channel parsing extends: Telegram (`getFile` → download), Discord (`attachments`), Slack (`files.info` download URL), QQ (officially supported rich-media messages), WeChat official account (temporary material API, images/voice), WhatsApp (media id → Graph media download). Unsupported types keep dropping with a warn count.
+- Delivery chain: download bytes → `ctx.attachments.saveImages/saveFile` → `createUserMessage` content = text block + `ImageBlock`/`FileBlock` → `agent.followup` (source stays `pocket-bot`). Files rely on the existing "handle text + `fileHostPath`" projection, read by the model with fs tools.
+- Voice: transcribe through the `ctx.speechToText` provider chain first; the transcript joins the message text as `[Voice] <text>`; without an available provider or with an unsupported format, degrade to a `FileBlock` stored as-is. Limits follow the SpeechController Config (`maxAudioBytes`/`maxDurationSeconds`); channel audio formats (OGG/M4A etc.) versus provider compatibility is pinned at implementation time, incompatible always degrades.
+- Size gate: check Content-Length/platform byte counts before download; drop oversized items and reply with one notice to the chat.
 
-### S2.3 出站媒体与产物回传
+### S2.3 Outbound media and deliverable return
 
-- `BotHandle` 新增可选 `sendMedia?(chatId, media)`;`OutboundMedia = { kind: 'image' | 'file', bytes, filename, mime, caption? }`。未实现 `sendMedia` 的适配器由 outbox 降级为文本(文件名 + 说明)。
-- `bots/shared/http.ts` 增加 multipart/form-data 助手(Telegram/Discord 必需)。
-- 通道实现与每类大小上限:Telegram `sendPhoto`/`sendDocument`;Discord multipart attachment;Slack `filesUploadV2`;QQ 官方富媒体(图片/语音;文件按平台支持度降级);微信公众号 素材上传 + 客服消息(图片/语音;文件不支持 → 文本降级,受 48h 素材窗口约束);WhatsApp `/media` 上传 + 图片/文档消息。超限或不支持 → 降级文本。
-- outbox 信号面扩展:① `assistant/message` 中的 `ImageBlock` → sendPhoto;② `deliverables/presented` 事件的 `files[]` → 按扩展名/mime 判 kind,相对路径按会话 cwd 解析,读文件 → sendMedia,`description` 作 caption。串行投递、按 chat 排队沿用 `BotOutbox`。
+- `BotHandle` gains optional `sendMedia?(chatId, media)`; `OutboundMedia = { kind: 'image' | 'file', bytes, filename, mime, caption? }`. Adapters without `sendMedia` degrade in the outbox to text (filename + description).
+- `bots/shared/http.ts` adds a multipart/form-data helper (required by Telegram/Discord).
+- Channel implementations and per-type size limits: Telegram `sendPhoto`/`sendDocument`; Discord multipart attachment; Slack `filesUploadV2`; QQ official rich media (images/voice; files degrade per platform support); WeChat official account material upload + customer-service message (images/voice; files unsupported → text degradation, bounded by the 48h material window); WhatsApp `/media` upload + image/document messages. Oversized or unsupported → text degradation.
+- Outbox signal surface extends: ① `ImageBlock` in `assistant/message` → sendPhoto; ② the `deliverables/presented` event's `files[]` → kind decided by extension/mime, relative paths resolved against the session cwd, read the file → sendMedia, `description` as caption. Serial delivery and per-chat queueing follow the existing `BotOutbox`.
 
-### S2.4 群聊与 @mention
+### S2.4 Group chats and @mention
 
-- 统一触发规则:私聊/C2C → 全部消息;群聊 → 仅 @机器人 或回复机器人消息。
-- Telegram:解析 `entities` 的 `mention`/`text_mention` 与 `reply_to_message.from.id`;README 注明需关闭 privacy mode 或将 bot 设为群管理员,否则收不到群消息。
-- WhatsApp:群消息且 `mentioned 们的 jid` 含机器人号码。
-- QQ:维持 `GROUP_AT_MESSAGE_CREATE`(平台保证仅 @ 派发)。
-- Discord/Slack:维持频道级行为,补充 mention 判定用于 S2.1 的条目路由。
-- 投给 agent 前剥离 @ 段文本。微信公众号无群聊,不适用。
+- Unified trigger rule: direct/C2C chats → every message; group chats → only @bot or replies to the bot.
+- Telegram: parse `entities` `mention`/`text_mention` and `reply_to_message.from.id`; the README documents closing privacy mode or promoting the bot to group admin, otherwise group messages never arrive.
+- WhatsApp: group message whose `mentioned jids` include the bot number.
+- QQ: keep `GROUP_AT_MESSAGE_CREATE` (the platform dispatches only @).
+- Discord/Slack: keep channel-level behavior, adding mention detection for S2.1's entry routing.
+- Strip the @ segment before handing text to the agent. WeChat official accounts have no group chats; not applicable.
 
-### S2.5 长任务定时回报
+### S2.5 Long-task progress reports
 
-- 新 Config 节 `progressUpdates: { enabled(默认 true), startAfterMs(默认 90000), intervalMs(默认 120000) }`。
-- 投递 followup 后挂监听:turn 未结束时每 `intervalMs` 从最近 `tool/call` 事件取一行摘要("仍在执行:<最近工具>"),经 outbox 发往绑定聊天;turn 结束即取消。与既有 Web Push/Bark 完成推送互补,互不替代。
+- New Config node `progressUpdates: { enabled (default true), startAfterMs (default 90000), intervalMs (default 120000) }`.
+- After delivering a followup, attach a listener: while the turn has not ended, every `intervalMs` take one line from the latest `tool/call` events ("Still running: <latest tool>") and send it through the outbox to the bound chat; cancel when the turn ends. Complements the existing Web Push/Bark completion pushes; neither replaces the other.
 
-### S2.6 定时巡检
+### S2.6 Scheduled patrols
 
-- 复用 `ctx.schedule.create`:timing 支持 daily/weekly/cron/every;target 用 `'session'`(绑定会话)或 `'new_once'`;prompt 由向导生成。巡检产出的 assistant 消息经既有 outbox 自动回传聊天,无新通道代码。
-- 入口:① 绑定向导中可选"定时巡检"(频率 + 提示词);② bot 条目卡片列出该条目会话上的 schedule 并可删除;③ 新 bot 命令 `/patrol` 查看、`/patrol off` 清除(作用于绑定会话)。
+- Reuse `ctx.schedule.create`: timing supports daily/weekly/cron/every; target is `'session'` (the bound session) or `'new_once'`; the wizard generates the prompt. Patrol assistant messages return to the chat through the existing outbox — no new channel code.
+- Entries: ① optional "scheduled patrol" in the binding wizard (frequency + prompt); ② the bot entry card lists the schedules on that entry's session and can delete them; ③ a new bot command `/patrol` to view and `/patrol off` to clear (acting on the bound session).
 
-### S2.7 会话侧右键绑定(双向)
+### S2.7 Session-side right-click binding (both directions)
 
-- 会话列表行:经既有 `sidebar.workspaces.session.menu.item` 列表槽位注册「接入口袋 Bot」(仿 prism-transfer 的槽位贡献方式)。
-- 聊天窗口头部:新增右键入口;若该处无现成槽位,在 ui-chat/会话头部新增一个列表槽位供插件贡献(不改 agent-loop)。
-- 向导固定三步:① 选通道(仅列已配置凭据且启用的)→ ② 选条目(已有条目或"新建角色")→ ③ persona 文本(可空)+ 可选定时巡检。确认即按序调用 `/api/pocket/bots` 的既有动作(`roleAdd`/`roleUpdate`/`bindSession`,可含 `patrolCreate`)完成绑定。
-- 反向绑定:设置页 bot 条目卡片「选择会话」→ 会话选择器(读 sessionController 列表)→ 绑定/换绑。
-- 菜单复用 `ui-primitives` 的 `ContextMenu`;遵守已知陷阱:关闭时渲染 nothing、open wrapper `display: contents`、composer 场景按 `editable` 门控。
-- 客户端文案全部走 locale-owned 字典 + `t`;英文 sentence case。
+- Session list row: register "Connect Pocket Bot" through the existing `sidebar.workspaces.session.menu.item` list slot (following prism-transfer's slot contribution approach).
+- Chat window header: a new right-click entry; if no slot exists there, add a list slot in ui-chat's session header for plugin contributions (no agent-loop change).
+- The wizard fixes three steps: ① pick a channel (only configured, enabled ones) → ② pick an entry (existing or "new persona") → ③ persona text (optional) + optional scheduled patrol. Confirming calls the existing `/api/pocket/bots` actions in order (`roleAdd`/`roleUpdate`/`bindSession`, optionally `patrolCreate`) to complete the binding.
+- Reverse binding: the settings page's bot entry card "choose session" → session picker (reads the sessionController list) → bind or rebind.
+- Menus reuse `ui-primitives`' `ContextMenu`; honoring the known traps: render nothing when closed, the open wrapper's `display: contents`, and `editable` gating in the composer scene.
+- All client copy goes through locale-owned dictionaries + `t`; English sentence case.
 
-### S2.8 存储与兼容
+### S2.8 Storage and compatibility
 
-- 不新增 `SessionEventMap` 事件(入站媒体走既有 `user/message` 内容块,persona 走 `system/message`),`SESSION_FORMAT_VERSION` 不动。
-- `/api/pocket/bots` 按条目列表扩展(旧字段语义保留为通道级);新增 bindings 路由。
-- 升级指南记录:bot 条目模型、API 形状变化(对外可感知)。
+- No new `SessionEventMap` events (inbound media rides the existing `user/message` content blocks, persona rides `system/message`); `SESSION_FORMAT_VERSION` stays.
+- `/api/pocket/bots` extends to the entry list (old fields keep channel-level semantics); a bindings route is added.
+- The upgrade guide records: the bot entry model and API shape changes (externally perceptible).
 
-### S2.9 配置
+### S2.9 Configuration
 
-- `cordis.yml` `pocket:` 节新增 `progressUpdates`;巡检时区沿用会话时区,不新增配置。
+- `cordis.yml`'s `pocket:` node gains `progressUpdates`; patrols reuse the session timezone, no new configuration.
 
 ## [S3] Scope
 
-- In scope:S2.1–S2.9 全部;六通道(Telegram/Discord/Slack/QQ/微信公众号/WhatsApp)媒体与群聊;测试与双语/升级指南收口。
-- Out of scope:云电脑/云端执行、跨 bot 协作派发与互审、邮箱通道、语音合成(TTS)出站、媒体缓存/代理、非官方协议逆向、PWA 专属移动端向导(向导以桌面 web 体验为准,PWA 可用即可)。
+- In scope: all of S2.1–S2.9; six channels (Telegram/Discord/Slack/QQ/WeChat official account/WhatsApp) media and group chats; tests and bilingual/upgrade-guide closure.
+- Out of scope: cloud desktops/cloud execution, cross-bot collaboration dispatch and cross-review, email channels, outbound speech synthesis (TTS), media caches/proxies, unofficial protocol reverse engineering, a PWA-specific mobile wizard (the wizard targets the desktop web experience; PWA only needs to work).
 
 ## Tasks
 
-- [x] T1: bots.json v2 条目模型 + v1 迁移 + supervisor 连接复用与 chat→条目路由 (covers: S2.1, S2.8) (depends: none)
-- [x] T2: persona `systemPrompt` 注入 + 设置页条目/persona 编辑 (covers: S2.1) (depends: T1)
-- [x] T3: multipart 助手 + `BotHandle.sendMedia` + outbox 媒体队列与 `deliverables/presented` 接线 (covers: S2.3) (depends: none)
-- [x] T4: 六通道出站媒体实现与降级矩阵 (covers: S2.3) (depends: T3)
-- [x] T5: 入站媒体解析 + attachments 链路 + 语音转写与降级 (covers: S2.2) (depends: T1)
-- [x] T6: 群聊 @mention 判定与统一触发规则 (covers: S2.4) (depends: T1)
-- [x] T7: 长任务定时回报 (covers: S2.5) (depends: T1)
-- [x] T8: 定时巡检(向导选项 + 条目卡片管理 + `/patrol` 命令) (covers: S2.6) (depends: T1, T2)
-- [x] T9: 右键绑定向导(会话行 + 聊天头部)+ 反向绑定 + bindings 路由 (covers: S2.7) (depends: T1, T2)
-- [x] T10: 双语文档/升级指南/README + 快照与覆盖收口 (depends: T1–T9)
+- [x] T1: bots.json v2 entry model + v1 migration + supervisor connection reuse and chat→entry routing (covers: S2.1, S2.8) (depends: none)
+- [x] T2: persona `systemPrompt` injection + settings-page entry/persona editing (covers: S2.1) (depends: T1)
+- [x] T3: multipart helper + `BotHandle.sendMedia` + outbox media queue and `deliverables/presented` wiring (covers: S2.3) (depends: none)
+- [x] T4: six-channel outbound media implementations and the degradation matrix (covers: S2.3) (depends: T3)
+- [x] T5: inbound media parsing + attachments chain + voice transcription and degradation (covers: S2.2) (depends: T1)
+- [x] T6: group @mention detection and the unified trigger rule (covers: S2.4) (depends: T1)
+- [x] T7: long-task progress reports (covers: S2.5) (depends: T1)
+- [x] T8: scheduled patrols (wizard option + entry-card management + `/patrol` command) (covers: S2.6) (depends: T1, T2)
+- [x] T9: right-click binding wizard (session row + chat header) + reverse binding + bindings route (covers: S2.7) (depends: T1, T2)
+- [x] T10: bilingual docs/upgrade guide/README + snapshot and coverage closure (depends: T1–T9)
 
 ## [S4] Acceptance
 
-- v1 `bots.json` 载入自动迁移为默认条目;既有配对/命令/发送行为聚焦测试不回归。
-- 同一通道两个条目配置不同 persona:两个绑定会话的 system prompt 各含各自 persona,互不串扰(断言 prompt 文本)。
-- Telegram、Discord、WhatsApp 各实测:收一张图 + 一个文件 → 会话出现对应 ref 的 `user/message`(模型可见);语音在无 provider 时降级为文件入库。
-- agent present 一个文件后,对应聊天收到文件消息;不支持该媒体类型的通道收到降级文本。
-- WhatsApp 群里非 @ 消息不触发;@ 后触发且 @ 段不进入 agent 文本。
-- 超过 `startAfterMs` 的回合按 `intervalMs` 收到进度消息,turn 结束后停止。
-- 向导三步完成绑定;设置页反向换绑生效;右键菜单关闭态不占布局(既有 Menu 陷阱回归点)。
-- `pnpm run typecheck`、聚焦测试、`test:coverage`(per-file 100%)、`doc-sync` 通过;新增 UI 文案在 locale 字典内。
-- 升级指南包含 bot 条目模型与 API 变更条目。
+- Loading a v1 `bots.json` migrates to the default entry automatically; focused tests for existing pairing/commands/sending do not regress.
+- Two entries on one channel with different personas: the two bound sessions' system prompts each contain their own persona without cross-talk (assert the prompt text).
+- Telegram, Discord, WhatsApp each verified live: receive one image + one file → the session shows a `user/message` with the matching ref (model-visible); voice degrades to file storage without a provider.
+- After the agent presents a file, the chat receives a file message; channels not supporting that media type receive degraded text.
+- In a WhatsApp group, non-@ messages do not trigger; @ triggers and the @ segment stays out of the agent text.
+- Turns exceeding `startAfterMs` receive progress messages every `intervalMs`, stopping when the turn ends.
+- The wizard completes binding in three steps; the settings page rebinds in reverse; the closed right-click menu occupies no layout (the existing Menu trap regression point).
+- `pnpm run typecheck`, focused tests, `test:coverage` (per-file 100%), `doc-sync` pass; new UI copy lives in the locale dictionaries.
+- The upgrade guide contains the bot entry model and API change entries.
