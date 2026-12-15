@@ -124,7 +124,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     // must leave the trigger's box uncovered for the toggle click below.
     const trigger = (await background.getByRole('button', { name: /actions/i }).boundingBox())!
     const card = (await menu.boundingBox())!
-    expect(card.bottom).toBeLessThanOrEqual(trigger.top + 1)
+    expect(card.y + card.height).toBeLessThanOrEqual(trigger.y + 1)
     expect(await menuLabels(menu)).toEqual(names)
     await alignedSeparators()
     await background.getByRole('button', { name: /actions/i }).click()
