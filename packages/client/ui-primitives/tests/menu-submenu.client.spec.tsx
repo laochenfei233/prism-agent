@@ -289,6 +289,23 @@ describe('Menu submenus', () => {
     expect(menu.style.getPropertyValue('--dsh-submenu-row-offset')).toBe('30px')
   })
 
+  it('closes the child when parent scrolling takes its row fully outside the card', () => {
+    render(<Fixture />)
+    openMenu()
+    const parent = screen.getByRole('menuitem', { name: 'Applications' })
+    fireEvent.click(parent)
+    expect(screen.getByRole('menuitem', { name: 'First app' })).toBeDefined()
+    row = new DOMRect(104, 60, 192, 34)
+    const root = parent.closest<HTMLElement>('[role="menu"]')!
+    fireEvent.scroll(root.querySelector('[role="presentation"]')!)
+    expect(screen.queryByRole('menuitem', { name: 'First app' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Applications' })).toBeDefined()
+    // A row back inside the card does not reopen on its own; hover does.
+    row = new DOMRect(104, 140, 192, 34)
+    fireEvent.scroll(root.querySelector('[role="presentation"]')!)
+    expect(screen.queryByRole('menuitem', { name: 'First app' })).toBeNull()
+  })
+
   it('re-measures the row offset on observed size changes and stops observing on close', () => {
     const observers: { callback: ResizeObserverCallback; observed: Element[]; disconnect: ReturnType<typeof vi.fn> }[] = []
     vi.stubGlobal('ResizeObserver', class {

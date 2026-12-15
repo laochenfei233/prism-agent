@@ -392,7 +392,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'link':
       return renderAnchor(
         node.url, renderChildren(node.children, { ...context, inLink: true }), key,
-        !anchorWrapsOnlyImages(node.children), context.streaming,
+        !anchorWrapsOnlyImages(node.children), context.streaming, linkText(node.children),
       )
     case 'linkReference':
       return renderLinkReference(node, key, context)
@@ -592,16 +592,31 @@ function anchorWrapsOnlyImages(children: Md.PhrasingContent[]): boolean {
   return children.length > 0 && children.every(child => child.type === 'image' || child.type === 'imageReference')
 }
 
-/** Anchor over a safe absolute href, with optional owner navigation for HTTP(S). */
-function renderSafeLink(href: string, children: ReactNode[], key: Key, glyph = true): ReactNode {
-  const safeHref = sanitizeUrl(href)
-  if (safeHref === '') return <Fragment key={key}>{children}</Fragment>
-  return <MarkdownAnchor key={key} href={safeHref} glyph={glyph}>{children}</MarkdownAnchor>
+/** The link's visible text: nested phrasing flattens, icons and footnote markers contribute nothing. */
+function linkText(children: readonly Md.PhrasingContent[]): string {
+  let text = ''
+  const walk = (nodes: readonly Md.PhrasingContent[]): void => {
+    for (const node of nodes) {
+      if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'html') text += node.value
+      else if (node.type === 'image' || node.type === 'imageReference') text += node.alt ?? ''
+      else if ('children' in node) walk(node.children)
+    }
+  }
+  walk(children)
+  return text
 }
 
-function MarkdownAnchor({ href, glyph, children }: {
+/** Anchor over a safe absolute href, with optional owner navigation for HTTP(S). */
+function renderSafeLink(href: string, children: ReactNode[], key: Key, glyph = true, text?: string): ReactNode {
+  const safeHref = sanitizeUrl(href)
+  if (safeHref === '') return <Fragment key={key}>{children}</Fragment>
+  return <MarkdownAnchor key={key} href={safeHref} glyph={glyph} text={text}>{children}</MarkdownAnchor>
+}
+
+function MarkdownAnchor({ href, glyph, text, children }: {
   readonly href: string
   readonly glyph: boolean
+  readonly text: string | undefined
   readonly children: ReactNode[]
 }): ReactNode {
   const { openExternalLink, getTriggerProps } = useMarkdownDelegate()
@@ -610,7 +625,7 @@ function MarkdownAnchor({ href, glyph, children }: {
   return (
     <a
       href={href}
-      {...external ? getTriggerProps?.({ kind: 'url', url: href }) : {}}
+      {...external ? getTriggerProps?.({ kind: 'url', url: href, ...(text === undefined || text === '' ? {} : { text }) }) : {}}
       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       onClick={open === undefined ? undefined : (event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -625,13 +640,13 @@ function MarkdownAnchor({ href, glyph, children }: {
 }
 
 /** Local destinations use the scoped file delegate after settlement. */
-function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false): ReactNode {
+function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false, text?: string): ReactNode {
   const file = parseFileLink(url)
   if (file !== undefined) {
     if (streaming) return <Fragment key={key}>{children}</Fragment>
     return <MarkdownFileLink key={key} file={file} glyph={glyph}>{children}</MarkdownFileLink>
   }
-  return renderSafeLink(normalizeUri(url), children, key, glyph)
+  return renderSafeLink(normalizeUri(url), children, key, glyph, text)
 }
 
 function MarkdownFileLink({ file, glyph, children }: {
@@ -757,7 +772,7 @@ function renderLinkReference(
     return <Fragment key={key}>{'['}{renderChildren(node.children, context)}{referenceSuffix(node)}</Fragment>
   }
   const rendered = renderChildren(node.children, { ...context, inLink: true })
-  return renderAnchor(definition.url, rendered, key, !anchorWrapsOnlyImages(node.children), context.streaming)
+  return renderAnchor(definition.url, rendered, key, !anchorWrapsOnlyImages(node.children), context.streaming, linkText(node.children))
 }
 
 function renderImageReference(

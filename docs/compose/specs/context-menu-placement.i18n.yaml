@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for context-menu-placement.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/context-menu-placement.md
+/:
+  en: 84b51d3c5c4214ba
+  zh: 84b51d3c5c4214ba
+/context-menu-placement-open-with-and-web-link-actions:
+  en: 5e7bdbc985768886
+  zh: dc4d6bb1483c2819
+/context-menu-placement-open-with-and-web-link-actions/report:
+  en: 94807610d63bc35c
+  zh: 6d5f795b8dcab225
+/context-menu-placement-open-with-and-web-link-actions/s1-problem:
+  en: ca597bfb6eb066d4
+  zh: 1f374a06eec3b4b2
+/context-menu-placement-open-with-and-web-link-actions/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/context-menu-placement-open-with-and-web-link-actions/s2-design/s2-1-the-context-menu-hugs-its-trigger-point:
+  en: d069ca37160ea4ed
+  zh: 4e4b454fcb7ff0fe
+/context-menu-placement-open-with-and-web-link-actions/s2-design/s2-2-the-two-open-with-entries:
+  en: 1ee0b19f3e2cb7b8
+  zh: 3e24e1570742ddc8
+/context-menu-placement-open-with-and-web-link-actions/s2-design/s2-3-chat-web-links:
+  en: 433bcbd9086347cd
+  zh: b1b4b9c194d91f8f
+/context-menu-placement-open-with-and-web-link-actions/s3-scope:
+  en: 60cf178791036771
+  zh: 370d1332883667bf
+/context-menu-placement-open-with-and-web-link-actions/tasks:
+  en: 207851c05b6a6997
+  zh: 3c62c0a519b9af11
+/context-menu-placement-open-with-and-web-link-actions/s4-acceptance:
+  en: 70eb3f82744201f0
+  zh: 9d430bdbdd1772a2
