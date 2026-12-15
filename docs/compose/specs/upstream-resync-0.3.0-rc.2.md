@@ -1,6 +1,6 @@
 ---
 feature: upstream-resync-0.3.0-rc.2
-status: in-progress
+status: delivered
 updated: 2026-12-15
 branch: resync/upstream-0.3.0-rc.2
 worktree: .worktrees/upstream-resync-0.3.0-rc.2
@@ -8,6 +8,7 @@ base: 8977ef740848c7270fd812d4642e414981c6214a
 upstream_base: bb6cdc38265d7e445b9ae6e18ff025cc918a9b87
 upstream: 3c8592f5417a5cb74e52832ac656260f3a3b58ee
 upstream_tree: 9b84a48b023148cdd088045346d0829b2f43b9cd
+commits: 8977ef740848c7270fd812d4642e414981c6214a..387a4ee272
 ---
 
 # Prism Agent upgrade to dsh-v0.3.0-rc.2
@@ -51,7 +52,7 @@ Conflict paths are grouped by the smallest subsystem set sharing one decision. A
 | `apps/desktop` | 26 | 22 Electron-file restorations stay deleted; README pair/sidecar keep the Tauri README; `package.json` keeps Tauri scripts/identity with version `0.3.0-rc.2`. |
 | `apps/desktop-host`, `apps/desktop-publisher`, `apps/web` | 3 | `package.json` and `desktop-channel.e2e.ts` restorations stay deleted with the Electron tree. |
 | `docs/` | 12 | 6 content conflicts: `development` pair and generated capability-seams/persistence sidecars/schema reconciled by merge and `gen-persistence-catalog`; 6 upstream-deleted outputs (`dependency-catalog.json`, `event-producer-consumer.*`, `module-graph` pair) deleted. |
-| `.agents/notes` | 67 | 24 archived desktop-note restorations stay deleted; 18 restores (5 implemented triplets + proposed desktop-update triplet) stay deleted; 18 old sidecars deleted after upstream archive moves; 2 note triplets content-merged to archived-target links with sidecars re-recorded; manifest re-sealed adding 1152 artifacts while keeping all 2789 existing archived blobs intact. |
+| `.agents/notes` | 67 | 24 archived desktop-note restorations stay deleted; 18 restores (5 implemented triplets + proposed desktop-update triplet) stay deleted; 18 old sidecars deleted after upstream archive moves; 2 note triplets content-merged to archived-target links with sidecars re-recorded; manifest re-sealed adding 1152 artifacts while keeping all 2,787 existing sealed note artifacts intact. |
 | `packages/` | 29 | README/sidecar pairs merged (`packages`, `client`, `client/connection`, `experimental`, `frame-forwarding`); `web-app/package.json` dependency union; `prism-data/package.json` keeps Prism manifest with version `0.3.0-rc.2` (upstream `ui-brand-official` rename-detection artifact stays retired); 8 frame-forwarding desktop/Kit e2e restorations stay deleted; moved/sidecar conflicts resolved in place. |
 | `scripts/` | 19 | 12 content conflicts reconciled (Prism CUA helper kept on new package paths with Windows helper verification adopted, generators/docs gates merged, upstream dependency-catalog retiral adopted, baseline/budget/project-doc-site expectations updated); 2 dependency-catalog records deleted; 5 workflow/CUA build-input restorations stay deleted. |
 | Root files | 5 | `.gitignore` combines CUA path and Prism entries; `AGENTS.md` takes upstream condensation with Prism Tauri wording; `pnpm-lock.yaml` takes rc.2 lock and is reconciled by `pnpm install`; `tsconfig.base.json` combines Prism aliases with moved package paths; `tsconfig.host.json` takes upstream globs, keeps `jsx`, restores Prism-only references and drops missing Electron references plus `prism-team` test exclusion. |

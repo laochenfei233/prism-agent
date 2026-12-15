@@ -1,6 +1,6 @@
 ---
 feature: upstream-resync-0.3.0-rc.2
-status: in-progress
+status: delivered
 updated: 2026-12-15
 branch: resync/upstream-0.3.0-rc.2
 worktree: .worktrees/upstream-resync-0.3.0-rc.2
@@ -8,6 +8,7 @@ base: 8977ef740848c7270fd812d4642e414981c6214a
 upstream_base: bb6cdc38265d7e445b9ae6e18ff025cc918a9b87
 upstream: 3c8592f5417a5cb74e52832ac656260f3a3b58ee
 upstream_tree: 9b84a48b023148cdd088045346d0829b2f43b9cd
+commits: 8977ef740848c7270fd812d4642e414981c6214a..387a4ee272
 ---
 
 # Prism Agent 升级至 dsh-v0.3.0-rc.2
@@ -51,7 +52,7 @@ Git 2.55.0.windows.3 执行 `git merge-tree --write-tree --name-only --merge-bas
 | `apps/desktop` | 26 | 22 个 Electron 文件恢复保持删除；README 对与 sidecar 保留 Tauri README；`package.json` 保留 Tauri 脚本与标识，版本为 `0.3.0-rc.2`。 |
 | `apps/desktop-host`、`apps/desktop-publisher`、`apps/web` | 3 | `package.json` 与 `desktop-channel.e2e.ts` 恢复随 Electron 树保持删除。 |
 | `docs/` | 12 | 6 个内容冲突：`development` 对与生成的 capability-seams/persistence sidecar/schema 通过合并和 `gen-persistence-catalog` 协调；6 个上游删除产物（`dependency-catalog.json`、`event-producer-consumer.*`、`module-graph` 对）删除。 |
-| `.agents/notes` | 67 | 24 个归档桌面笔记恢复保持删除；18 个恢复路径（5 组 implemented 三元组 + proposed 桌面更新三元组）保持删除；18 个旧 sidecar 在上游归档迁移后删除；2 组笔记三元组内容合并为指向归档目标的链接并重录 sidecar；manifest 重新封存新增 1152 个产物，同时保持全部 2789 个既有归档 blob 不变。 |
+| `.agents/notes` | 67 | 24 个归档桌面笔记恢复保持删除；18 个恢复路径（5 组 implemented 三元组 + proposed 桌面更新三元组）保持删除；18 个旧 sidecar 在上游归档迁移后删除；2 组笔记三元组内容合并为指向归档目标的链接并重录 sidecar；manifest 重新封存新增 1152 个产物，同时保持全部 2,787 个既有封存笔记产物不变。 |
 | `packages/` | 29 | README/sidecar 对合并（`packages`、`client`、`client/connection`、`experimental`、`frame-forwarding`）；`web-app/package.json` 依赖并集；`prism-data/package.json` 保留 Prism 清单并升到 `0.3.0-rc.2`（上游 `ui-brand-official` 重命名检测副产物保持退役）；8 个 frame-forwarding 桌面/Kit e2e 恢复保持删除；移动包与 sidecar 冲突就地解决。 |
 | `scripts/` | 19 | 12 个内容冲突协调（Prism CUA helper 按新包路径保留并采纳 Windows helper 校验，生成器/文档门禁合并，采纳上游 dependency-catalog 退役，更新 baseline/budget/project-doc-site 期望）；2 个 dependency-catalog 记录删除；5 个工作流/CUA 构建输入恢复保持删除。 |
 | 根文件 | 5 | `.gitignore` 合并 CUA 路径与 Prism 条目；`AGENTS.md` 采用上游精简并保留 Prism Tauri 措辞；`pnpm-lock.yaml` 采用 rc.2 锁文件并由 `pnpm install` 协调；`tsconfig.base.json` 合并 Prism 别名与移动包路径；`tsconfig.host.json` 采用上游 glob、保留 `jsx`、恢复 Prism 专用引用并移除缺失的 Electron 引用与排除 `prism-team` 测试。 |

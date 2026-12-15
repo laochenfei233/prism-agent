@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/upstream-resync-0.3.0-rc.2.md
 /:
-  en: 26f38aebdfd47891
-  zh: 26f38aebdfd47891
+  en: 313ff8a813c5657b
+  zh: 313ff8a813c5657b
 /prism-agent-upgrade-to-dsh-v0-3-0-rc-2:
   en: 181cf8704bb7c20c
   zh: de4880d72bc7d78e
@@ -27,8 +27,8 @@
   en: 9843c6fff2a431d3
   zh: c442ccd90507eaad
 /prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-4-disposition-record:
-  en: 81bd03e35488b61d
-  zh: 5b9bf2fb2ce5fa74
+  en: 2fa69c12195c4188
+  zh: 7b32ad3285b7ff96
 /prism-agent-upgrade-to-dsh-v0-3-0-rc-2/s2-design/s2-5-verification-record:
   en: e5bdd37496b65472
   zh: 5f79e1a0f1563064
