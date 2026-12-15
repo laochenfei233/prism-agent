@@ -95,7 +95,12 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
     clearTimeout(closeTimer)
     if (instance.getSnapshot().target === null) return
     instance.actions.exit(replacing)
-    closeTimer = setTimeout(() => { instance.actions.close() }, replacing ? MENU_TRANSITION_MS.replace : MENU_TRANSITION_MS.dismiss)
+    closeTimer = setTimeout(() => {
+      instance.actions.close()
+      // The fade has ended; the trigger element's reference is released here
+      // unless a newer opening already replaced it.
+      triggerElement.set(null)
+    }, replacing ? MENU_TRANSITION_MS.replace : MENU_TRANSITION_MS.dismiss)
   }
   const close = (): void => { dismiss(false) }
   const contextMenus: ContextMenus = {
