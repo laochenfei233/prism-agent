@@ -49,7 +49,7 @@ Set up the cross-window case independently. Verify that changing shortcuts in an
 
 ## Tasks
 
-- [ ] T1 Check each trigger independently, update the Session snapshot and record browser baselines for button overlap and project row coordinates. No dependencies.
+- [x] T1 Check each trigger independently, update the Session snapshot and record browser baselines for button overlap and project row coordinates. No dependencies.
 - [ ] T2 Implement element placement for buttons and cover geometry, focus and unmount in tests and component documentation. Depends on T1.
 - [ ] T3 Isolate cross-window test state and address project row displacement according to T1 measurements. Depends on T1.
 - [ ] T4 Run focused unit tests, the full menu browser suite, type checks and build, then complete independent review. Depends on T2 and T3.
