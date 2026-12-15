@@ -24,13 +24,30 @@ const checkoutRequire = createRequire(
   fileURLToPath(new URL('../../packages/storage/storage-domain/package.json', import.meta.url)),
 )
 const zodRoot = dirname(checkoutRequire.resolve('zod/package.json'))
+// The out-of-tree plugin has no dependency tree of its own, so React resolves
+// through the workspace package that declares it, matching the browser face.
+const checkoutReactRequire = createRequire(
+  fileURLToPath(new URL('../../packages/prism/prism-core/package.json', import.meta.url)),
+)
+const reactRoot = dirname(checkoutReactRequire.resolve('react/package.json'))
+const reactDomRoot = dirname(checkoutReactRequire.resolve('react-dom/package.json'))
+// The browser module table resolves the package root to the client exports, not
+// the Host entry the base paths map it to.
+const primitivesClient = fileURLToPath(new URL('../../packages/client/ui-primitives/src/client/index.ts', import.meta.url))
 
 export default defineConfig({
   plugins: [tsconfigPaths({ projects: ['../../tsconfig.base.json'] }), standardDecoratorPlugin()],
-  resolve: { alias: { zod: zodRoot } },
+  resolve: {
+    alias: {
+      zod: zodRoot,
+      react: reactRoot,
+      'react-dom': reactDomRoot,
+      '@deepseek-ai/dsh-client-ui-primitives': primitivesClient,
+    },
+  },
   test: {
     name: 'prism-memory',
-    include: ['tests/**/*.spec.ts'],
+    include: ['tests/**/*.spec.{ts,tsx}'],
     // These suites drive real Cordis services in one process; forks keep Node's
     // CJS lexer away from worker threads, matching the repository runner.
     pool: 'forks',

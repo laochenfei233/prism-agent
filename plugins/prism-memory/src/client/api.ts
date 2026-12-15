@@ -23,6 +23,7 @@ import type {
   MemoryRowsValue,
   MemoryRememberValue,
 } from '../web-contract.ts'
+import { createCuratorApi, type CuratorApi } from './curator-api.ts'
 
 /** Capabilities the page's apply closure provides. */
 export interface MemoryPanelFace {
@@ -38,6 +39,10 @@ export interface MemoryPanelFace {
   readonly edit: (id: string, text: string) => Promise<MemoryRow>
   /** Retire one stored claim so it stops being recalled. */
   readonly retire: (id: string) => Promise<MemoryRow>
+  /** Read the daily patrol settings the Host routes own. */
+  readonly readCurator: CuratorApi['read']
+  /** Apply one daily patrol settings edit. */
+  readonly applyCurator: CuratorApi['apply']
 }
 
 /** One memory operation failed; `code` names the failing layer. */
@@ -158,6 +163,7 @@ async function post<T>(route: string, body: unknown, decode: (value: unknown) =>
  * @returns one callback per operation the page performs.
  */
 export function createMemoryApi(): MemoryPanelFace {
+  const curator = createCuratorApi()
   return {
     load: () => post(MEMORY_OVERVIEW_PATH, {}, value => isOverview(value) ? value : null),
     search: query => post(MEMORY_SEARCH_PATH, { query }, value => isRows(value) ? value.rows : null),
@@ -174,5 +180,7 @@ export function createMemoryApi(): MemoryPanelFace {
       const retired = await post(MEMORY_RETIRE_PATH, { id }, value => isReviewValue(value) ? value : null)
       return retired.row
     },
+    readCurator: curator.read,
+    applyCurator: curator.apply,
   }
 }
