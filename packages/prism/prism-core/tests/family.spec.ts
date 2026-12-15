@@ -136,7 +136,7 @@ describe('the /prism command', () => {
     expect(text).toContain('loaded')
     expect(text).toContain('memory')
     expect(text).toContain('absent')
-    expect(text).toContain('Curator: off (enable it on the settings page to schedule the daily passes)')
+    expect(text).toContain("Curator: off (enable it on the memory page's Daily patrol tab to schedule the daily passes)")
   })
 
   it('prints the daily hour and the auto-review switch once the curator is configured', async () => {

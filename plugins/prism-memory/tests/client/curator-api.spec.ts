@@ -109,6 +109,9 @@ describe('the curator settings client', () => {
 
     const absent = apiAnswering(okEnvelope({ enabled: 'yes', hour: 'late', rows: 'none' })).api
     expect((await absent.read()).rows).toEqual([])
+
+    const outOfRange = apiAnswering(okEnvelope({ hour: 99, rows: [null] })).api
+    expect(await outOfRange.read()).toMatchObject({ hour: 0, rows: [{ title: '', state: '' }] })
   })
 
   it('refuses an answer whose envelope is not an object', async () => {

@@ -46,7 +46,7 @@ export async function execute(ctx: Context, core: PrismCoreService, _invocation:
   const settings = core.curatorSettings()
   const hourLine = settings.enabled
     ? `Curator: daily at ${String(settings.hour).padStart(2, '0')}:00 (wiki auto-review ${settings.wikiAutoReview ? 'on' : 'off'}, promotion ${settings.wikiPromotion ? 'on' : 'off'})`
-    : 'Curator: off (enable it on the settings page to schedule the daily passes)'
+    : "Curator: off (enable it on the memory page's Daily patrol tab to schedule the daily passes)"
   const rows = await curatorRowStates(ctx)
   const rowLines = rows.map(row => `  ${row.title}: ${row.state}`)
   return { kind: 'success', text: [renderFamilyReport(core.family()), hourLine, ...rowLines].join('\n') }

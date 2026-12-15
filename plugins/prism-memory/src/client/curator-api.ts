@@ -58,17 +58,18 @@ function isEnvelope(value: unknown): value is CuratorEnvelope {
 function readValue(value: unknown): CuratorSettingsValue {
   if (typeof value !== 'object' || value === null) throw new CuratorRequestError('prism-core/invalid-response', 'the host answered with an invalid settings value')
   const record = value as Record<string, unknown>
-  const hour = record.hour
+  const rawHour = record.hour
+  const hour = typeof rawHour === 'number' && Number.isInteger(rawHour) && rawHour >= 0 && rawHour <= 23 ? rawHour : 0
   const rows = record.rows
   return {
     enabled: record.enabled === true,
-    hour: typeof hour === 'number' ? hour : 0,
+    hour,
     wikiAutoReview: record.wikiAutoReview === true,
     wikiPromotion: record.wikiPromotion === true,
     revision: typeof record.revision === 'number' ? record.revision : 0,
     rows: Array.isArray(rows)
       ? rows.map((row) => {
-        const entry = row as Record<string, unknown>
+        const entry = typeof row === 'object' && row !== null ? row as Record<string, unknown> : {}
         return {
           title: typeof entry.title === 'string' ? entry.title : '',
           state: typeof entry.state === 'string' ? entry.state : '',

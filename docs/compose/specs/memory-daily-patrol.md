@@ -40,9 +40,9 @@ The daily memory/wiki patrol settings (`curatorEnabled`, `curatorHour`, `wikiCur
   1. **Master card** — the "每日巡检" heading, a draft-aware one-line summary ("每天 04:00 自动巡检记忆与 wiki；保存后下一次调度即生效" when enabled, a "已关闭，保存后删除两条巡检行" sentence when disabled), and the master `Switch` on the trailing edge.
   2. **Run-time card** — an uppercase-free eyebrow "运行时刻", a large tabular `HH:00` readout (44px, tight tracking, tabular numerals), and a native range input over 0–23 with the tick labels 00 / 06 / 12 / 18 / 23 underneath and a localized "本地时间" hint. Dragging or keyboard-stepping the range updates the readout on the same frame. Disabled while the master switch is off.
   3. **Pass options** — two rows (auto lint review, memory claim promotion), each with label, hint, and a trailing `Switch`; a hairline divider separates rows. Both disabled while the master switch is off.
-  4. **Owned rows** — the two curator row titles with a state chip; the active state carries a success-toned dot, any other state stays neutral.
+  4. **Owned rows** — the two curator row titles with a state label; the active state carries a success-toned dot and label, any other state stays neutral.
   5. **Action bar** — the primary Save button, disabled while clean or saving, with one status line beside it: the dirty hint, the saved confirmation, or the failure message.
-- Motion: reuse the house `Switch` and `SegmentedTabs` primitives (their own 120–180ms transitions and reduced-motion rules). No additional animation beyond a reduced-motion-safe panel entrance.
+- Motion: reuse the house `Switch` and `SegmentedTabs` primitives (their own 120–180ms transitions and reduced-motion rules), add a reduced-motion-safe panel entrance and an opacity transition on the controls disabled by the master switch.
 - Responsive: the board stays single-column at narrow widths, the range and switches stay reachable, and focus-visible outlines use the shell focus tokens.
 
 ### S2.4 Wire behavior and failure states
