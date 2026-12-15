@@ -80,6 +80,8 @@
 
 这条规则与 skill 自己的入口门槛相悖——后者要求只在显式请求时进入，绝不从任务的体量推断。本行默认启用自动规则，因为长任务正是为它准备的：没有它，一个 30 步的回合没有任何工作流。代价真实存在——长回合会开始产出没人要的 spec 文档——想要回 skill 门槛的部署把 `autoLongTaskSteps` 设为 `0`。段落只陈述阶段，不搬 skill 全文；人工调用的运行仍以 skill 为准。
 
+段落是分层的，让长工作流保持便宜：内核——阶段顺序、账本纪律、停止条件、反漂移规则——始终在场，详细规则只带当前激活阶段的那一份。第四行（`prism-guardrails-ledger`，name 为 `prism-guardrails/ledger`）持有恢复账本：一条可自替换的 `workflow_update` 快照消息之上的 host-only 投影，表面始终只有一份当前账本，压缩之后段落仍从投影重渲染激活阶段，恢复从快照开始而不是重新勘测仓库。没有账本行时，段落退回第一阶段规则。Implement 阶段规则要求每个被委派的子 agent 返回固定交接包——任务、状态、修改文件、验证、未决项、下一步、地图更新——记入账本的 `agents` 字段；内核的恢复指针在项目存在代码地图（`plugins/prism-code-map`）时指向它。
+
 ## 配置
 
 每条 rail 在对应键给出取值之前都是**关闭**的，而**存在但不可用**的键会让插件**加载即失败**。因此省略键是关闭该 rail 的唯一方式，拼错的键无法冒充有意的省略。四个例外：卡住提醒与等待时长提醒随插件出厂开启——它们什么都不拒绝（卡住提醒的裁判只在失败重复时才被调用），`stuckNudgeAfterFailures: 0` 与 `waitReminderAfterMs: 0` 分别关闭它们；用量提醒的**空数组**就是它的关闭开关而不是加载失败，因为该 rail 出厂即关，`[]` 就是它的默认值；报错文案改进（`skillInvocationGuidance`、`toolNameSuggestions`）随插件开启，因为它们只是改善一条消息。
@@ -455,7 +457,7 @@ node --import tsx/esm apps/cli/src/bin.ts --profile headless \
 npm run typecheck   # tsc against the checkout's built declarations: exit 0
 npm run build       # lib/index.js with two external harness imports
 npm run smoke       # artifact: imports, exports, fail-loud config
-npm test            # 152 composed unit tests
+npm test            # 191 composed unit tests
 npm run test:e2e    # 4 end-to-end capability runs against the shipped headless profile
 ```
 
