@@ -8,7 +8,7 @@ import { SubmenuPanel } from './SubmenuPanel.tsx'
 import { usePointerGrace } from './pointer-grace.ts'
 import { isBehindModal } from './useModalLayer.ts'
 import { observeComposition } from './keyboard-composition.ts'
-import { decideMenuPlacement, type MenuPlacement } from './menu-placement.ts'
+import { decideMenuPlacement, decideMenuElementPlacement, type MenuPlacement } from './menu-placement.ts'
 import { focusWithoutRing } from './focus.ts'
 import { touchModality } from './input-modality.ts'
 import { MenuSurface } from './MenuSurface.tsx'
@@ -297,10 +297,15 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   const openRef = useRef(open)
   openRef.current = open
   const submenu = useMenuSubmenu({ open: open && exiting === undefined, items, footer, listRef, searchRowsRef, refocusAnchor })
-  // One sticky side per pointer-anchored opening: CSS fallbacks re-run whenever
-  // the card grows (rows arriving after opening, taller rows), which moves an
+  // A trigger element supplied through `anchorRef` becomes the CSS anchor once
+  // committed; its commits participate in the sticky-placement reset below.
+  const [externalAnchor, setExternalAnchor] = useState<HTMLElement | null>(null)
+  // One sticky side per anchored opening: CSS fallbacks re-run whenever the
+  // card grows (rows arriving after opening, taller rows), which moves an
   // already-visible menu. The side is decided once against the first visible
   // height and pinned with a scroll cap, so growth extends in place instead.
+  // A trigger element anchors the card to its own box; a captured point
+  // anchors it to a coordinate.
   const [placement, setPlacement] = useState<MenuPlacement | null>(null)
   // The first visibility's uncapped card height: later re-fits must not read
   // the height the previous opening's cap clamped.
@@ -310,15 +315,21 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   useLayoutEffect(() => {
     setPlacement(null)
     naturalHeightRef.current = null
-  }, [pointX, pointY])
+  }, [pointX, pointY, externalAnchor])
   const measurePlacement = (): MenuPlacement | null => {
-    if (point === undefined || !portal || !open || exiting !== undefined) return null
+    if (!portal || !open || exiting !== undefined) return null
     const list = listRef.current
     if (list === null || list.querySelector('[role="menuitem"]') === null) return null
     const rowHeight = Number.parseFloat(getComputedStyle(list).getPropertyValue('--dsh-menu-row-height'))
     const windowTop = Number.parseFloat(getComputedStyle(list).getPropertyValue('--dsh-menu-window-top'))
-    return decideMenuPlacement(point, naturalHeightRef.current ?? list.offsetHeight,
-      Number.isFinite(rowHeight) ? rowHeight : 34, window.innerHeight, Number.isFinite(windowTop) ? windowTop : 12)
+    const height = naturalHeightRef.current ?? list.offsetHeight
+    const rows = Number.isFinite(rowHeight) ? rowHeight : 34
+    const top = Number.isFinite(windowTop) ? windowTop : 12
+    if (externalAnchor !== null) {
+      return decideMenuElementPlacement(externalAnchor.getBoundingClientRect(), height, rows, window.innerHeight, top)
+    }
+    if (point === undefined) return null
+    return decideMenuPlacement(point, height, rows, window.innerHeight, top)
   }
   // Runs after every render until rows first become visible; the pinned side
   // then stays until the viewport resizes.
@@ -331,17 +342,17 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     }
   })
   useLayoutEffect(() => {
-    if (!open || exiting !== undefined || point === undefined || !portal) return
+    if (!open || exiting !== undefined || !portal) return
+    if (point === undefined && externalAnchor === null) return
     const redecide = (): void => { setPlacement(measurePlacement()) }
     window.addEventListener('resize', redecide)
     return () => { window.removeEventListener('resize', redecide) }
-  }, [open, exiting, point, portal])
+  }, [open, exiting, point, portal, externalAnchor])
   const submenuEvents = useRef<Pick<typeof submenu, 'contains' | 'activeList' | 'returnToParent'>>(submenu)
   submenuEvents.current = submenu
   const close = useRef(onClose)
   close.current = onClose
   const anchorName = `--dsh-menu-trigger-${menuId.replaceAll(':', '')}`
-  const [externalAnchor, setExternalAnchor] = useState<HTMLElement | null>(null)
   const positioned = !portal || anchorRef === undefined || externalAnchor !== null
   // External refs can attach after this component or replace their element
   // without changing ref identity. Publish the anchor after all refs commit.
@@ -627,7 +638,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       style={cardStyle}
       data-anchor-side={portal ? side : undefined}
       data-anchor-align={portal ? align : undefined}
-      data-menu-fixed-side={point !== undefined && portal && placement !== null ? placement.side : undefined}
+      data-menu-fixed-side={(point !== undefined || externalAnchor !== null) && portal && placement !== null ? placement.side : undefined}
       data-match-anchor-width={portal && minWidthFromAnchor ? '' : undefined}
       data-menu-popup={visible && hasSearch ? '' : undefined}
       role={visible && !hasSearch ? 'menu' : undefined}

@@ -2,7 +2,7 @@
 /** A portalled menu follows its anchor's interactive lifetime. */
 import { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { Menu } from '../src/Menu.tsx'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -38,6 +38,18 @@ it('closes when an external anchor leaves the document', async () => {
   expect(screen.getByRole('menu')).toBeTruthy()
   await act(async () => { anchor.remove(); await Promise.resolve() })
   expect(screen.queryByRole('menu')).toBeNull()
+})
+
+it('pins one placement side for an element-anchored opening like a point opening', () => {
+  const anchor = document.createElement('button')
+  onTestFinished(() => { anchor.remove() })
+  document.body.append(anchor)
+  function Fixture() {
+    return <Menu open portal anchor={null} anchorRef={{ current: anchor }}
+      onClose={vi.fn()} items={[{ id: 'copy', label: 'Copy' }]} />
+  }
+  render(<Fixture />)
+  expect(screen.getByRole('menu').getAttribute('data-menu-fixed-side')).toBe('below')
 })
 
 it.each(['hidden', 'inert'])('tracks %s on an external anchor that mounts after opening', async (attribute) => {

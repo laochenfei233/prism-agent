@@ -132,9 +132,10 @@ export interface ContextMenus {
    * Open the single shared popup; a repeated gesture on the same target within 4 CSS pixels closes it instead.
    * @param target - captured object.
    * @param point - viewport position.
-   * @param options - set by the shared `contextMenu.button`: its instance id replaces the repeated-gesture check.
+   * @param options - set by the shared `contextMenu.button`: its instance id replaces the repeated-gesture check,
+   * and its trigger element anchors the popup to the control's box so no side of the card covers the button.
    */
-  open(target: ContextMenuTarget, point: MenuPoint, options?: { readonly button: string }): void
+  open(target: ContextMenuTarget, point: MenuPoint, options?: { readonly button: string; readonly element?: HTMLElement }): void
   /**
    * Resolve an embedded menu without opening the shared popup.
    * @param target - captured object.

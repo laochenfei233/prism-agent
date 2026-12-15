@@ -24,7 +24,7 @@ it('renders legacy Session actions before data contributions and restores More f
   const useStore = bindSnapshotSelector(store)
   const view = render(<>
     <button onClick={() => { store.actions.open({ kind: 'session', value: { sessionId: brandString<SessionId>('clicked'), displayTitle: 'Clicked' } }, { x: 20, y: 30 }) }}>More</button>
-    <MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useCatalog={select => select([])} useStore={useStore} actions={store.actions} close={close} select={run}
+    <MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useCatalog={select => select([])} useAnchor={select => select(null)} useStore={useStore} actions={store.actions} close={close} select={run}
       renderSlot={(_key, owner: object) => {
         const { target, dismiss } = owner as { target: ContextMenuTarget; dismiss: () => void }
         return <MenuItemButton onSelect={() => {
@@ -58,7 +58,7 @@ it('renders disabled, grouped and nested data actions and keeps feedback after m
     { id: 'parent', label: 'Export', children: [{ id: 'child', label: 'Original' }, { id: 'other', label: 'Other', separatorBefore: true }] },
     { id: 'footer', label: 'Folder', afterContent: true },
   ])
-  const view = render(<MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useCatalog={select => select([])} useStore={bindSnapshotSelector(store)} actions={store.actions}
+  const view = render(<MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useCatalog={select => select([])} useAnchor={select => select(null)} useStore={bindSnapshotSelector(store)} actions={store.actions}
     close={() => { store.actions.close() }} select={select} renderSlot={() => null} />)
   expect(view.getByRole('menuitem', { name: 'Unavailable' }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(view.getByRole('menuitem', { name: 'Open' }))
@@ -149,7 +149,7 @@ it('tracks configured shortcuts for nested and footer actions without invoking c
   ])
   const select = vi.fn()
   const view = render(<MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useStore={bindSnapshotSelector(store)} actions={store.actions}
-    useCatalog={bindSnapshotSelector(shortcuts.catalog)} close={vi.fn()} select={select} renderSlot={() => null} />)
+    useCatalog={bindSnapshotSelector(shortcuts.catalog)} useAnchor={select => select(null)} close={vi.fn()} select={select} renderSlot={() => null} />)
   const item = view.getByRole('menuitem', { name: 'Rename' })
   expect(item.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+G')
   expect(view.getByRole('menuitem', { name: 'Unknown command' }).getAttribute('aria-keyshortcuts')).toBeNull()

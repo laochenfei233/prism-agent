@@ -1,8 +1,10 @@
 /** Shared Web renderer for Client menu contributions. */
+import { useMemo } from 'react'
 import { Menu, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsStore, PropsRenderSlots, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Shortcuts, ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { createMenuStore } from './store.ts'
 import type { MenuActionView } from './types.ts'
 import { isContextMenuTrigger } from './external-trigger.ts'
@@ -35,7 +37,8 @@ export function menuEntries(
 
 /** Shared overlay callbacks. */
 export interface MenuOverlayInjected {
-  hooks: { catalog: Shortcuts['catalog'] }
+  /** `catalog` - effective user shortcuts. `anchor` - the trigger element a shared button opened with, else null. */
+  hooks: { catalog: Shortcuts['catalog']; anchor: ObservableSnapshot<HTMLElement | null> }
   close: () => void
   returnFocus?: () => HTMLElement | null
   select: (id: string) => void
@@ -44,14 +47,18 @@ type Props = PropsStore<ReturnType<typeof createMenuStore>>
   & PropsRenderSlots<'contextMenu.content' | 'contextMenu.icon'> & InjectFace<MenuOverlayInjected> & PropsLocale<'contextMenu'>
 
 /** @param props - registered state, target-specific legacy rows, and actions. @returns one menu and persistent feedback. */
-export function MenuOverlay({ useStore, actions, renderSlot, close, select, returnFocus, useCatalog, t }: Props) {
+export function MenuOverlay({ useStore, actions, renderSlot, close, select, returnFocus, useCatalog, useAnchor, t }: Props) {
   const catalog = useCatalog(value => value)
+  const triggerElement = useAnchor(value => value)
   const { target, point, items, notice, occurrence, closing, replacing } = useStore(s => s)
+  // A shared button anchors the card to its live control so no side covers it;
+  // pointer and keyboard gestures keep the captured point.
+  const anchorRef = useMemo(() => triggerElement === null ? undefined : { current: triggerElement }, [triggerElement])
   return <>
     <Menu key={occurrence} open={target !== null} anchor={null} portal autoFocus contextual returnFocus={returnFocus}
       submenuBackLabel={t('back')} isExternalTrigger={isContextMenuTrigger}
       exiting={closing ? replacing ? 'replace' : 'dismiss' : undefined}
-      anchorPoint={point}
+      {...anchorRef === undefined ? { anchorPoint: point } : { anchorRef }}
       items={menuEntries(items.filter(item => !item.afterContent), catalog, renderSlot)}
       footer={menuEntries(items.filter(item => item.afterContent), catalog, renderSlot)} onClose={close} onSelect={select}>
       {target !== null && renderSlot('contextMenu.content', { target, dismiss: close }, { entryKey: target.kind })}
