@@ -1,10 +1,10 @@
 ---
 feature: master-gate-reds-2
-status: designed
+status: delivered
 updated: 2026-12-15
 branch: fix/master-gate-reds-2 (worktree .worktrees/master-gate-reds-2)
 base: 72abba1540
-commits: null
+commits: 72abba1540..cad1ace00f
 ---
 
 # Repair the stale link-target unit test and the documentation gates on master
@@ -13,43 +13,14 @@ English | [中文](master-gate-reds-2.zh.md)
 
 ## Report
 
-Design draft. Return the stale link-target unit test and three documentation gates (markdown links, translation pairing, module-graph freshness) to green without changing product behavior.
+**What was built** — The `markdown-file-links` unit test again expects the fork's url menu target with the link's visible text (`text: 'web'`), undoing the upstream sync's overwrite. The translation-pairing corpus is whole: records exist for `context-recovery-map`, `prism-browser`'s plugin README, `ui-open-in-app`, `apps/desktop`, the root README, both reminder specs, `prism-autonomy`, and the two previously counterpart-less specs — `pocket-bot-upgrade` gained an English source beside its Chinese content, and `prism-browser` gained a full Chinese counterpart. The drifted pairs are reconciled: `ui-settings-models` Chinese carries the `settings.models.tab` seat sentence, `prism-autonomy` Chinese shows the `AutonomyConfig` interface block, the reminder specs dropped their duplicated language-switcher lines, the root README's Chinese alt text says welcome notice, and `prism-team`'s Chinese table of contents links English slugs backed by explicit `<a id>` anchors.
 
-## [S1] Problem
+**What was built (continued)** — The cordis catalog generator classifies the eleven `prism-wiki` service types under the package README owner (plus a wrapped pre-existing long comment), so it runs again; the regenerated `prism-core` and `wiki` subsystem pages (both languages) and the `tool-cordis` API catalog drop the retired `ui-brand-official` references, and `module-graph.md`/`.zh.md` no longer link the retired package.
 
-- Four `markdown-file-links` failures: the upstream sync commit `65bf643996` overwrote the test with the upstream copy, dropping the fork's expectation that url menu targets carry the link's visible text. The `web` link's target is now `{ kind: 'url', url, text: 'web' }`.
-- Two layers of translation-pairing gaps: the `context-recovery-map` spec and `prism-browser` README landed without `.i18n.yaml` records; once those exist, the checker surfaces the divergence they masked — the `ui-settings-models` README was edited per language by different commits (English gained the `settings.models.tab` seat sentence, Chinese renamed the preview notice to the welcome notice), and the `prism-team` Chinese table of contents links to a Chinese anchor `#能力` although the repository convention gives in-page links English slugs.
-- `module-graph.md` and `.zh.md`: the committed generated reference is stale and still references the retired `packages/client/ui-brand-official`. An untracked leftover directory of the same name masks the broken link in the main checkout; a clean checkout (new worktree, CI) fails.
+**Verification** — `pnpm vitest run packages/client/ui-primitives/tests/markdown-file-links.client.spec.tsx`: 107/107. `pnpm run gen-module-graph` then `pnpm run verify-module-graph`: up to date. `pnpm run verify-translation-pairing`: corpus-wide exit 0. `pnpm run verify-md-links`: exit 0. `pnpm run test:docs`: 21 passed, 0 failed. `pnpm exec oxlint scripts/gen-cordis-catalog.ts`: 0 errors. The gates were each rerun after the last edit to the files they check.
 
-## [S2] Design
-
-### S2.1 Align the test expectation with the current contract
-
-The url target expectation in `markdown-file-links.client.spec.tsx` gains `text: 'web'`, matching the visible text the renderer passes. Image targets carry no text and stay unchanged.
-
-### S2.2 Pairing records and bilingual alignment
-
-Write the pairing records for `context-recovery-map.md` and `prism-browser/README.md`. Bring the `ui-settings-models` README to one set of facts in both languages: English adopts the welcome-notice wording if it still names the old preview notice, and Chinese gains a translation of the `settings.models.tab` seat sentence; the `prism-team` Chinese table of contents switches its in-page anchors to English slugs. Re-record all three pairs with `verify-translation-pairing --write`.
-
-### S2.3 Regenerate the module graph
-
-Run `pnpm run gen-module-graph` for both language files: it drops the retired package's node and edges and catches up the content the sync commits left out. Commit the generated files.
-
-## [S3] Scope
-
-- Include the repairs above and their gate re-runs.
-- Exclude deleting the untracked `ui-brand-official` leftover directory in the main checkout (the user decides), the README pairing warning under the `apps/desktop/src-tauri/target` build output, and any product behavior.
-
-## Tasks
-
-- [ ] T1 Fix the url target expectation and run the spec. No dependencies.
-- [ ] T2 Regenerate the module graph and pass `verify-module-graph`. No dependencies.
-- [ ] T3 Write the two records, align the ui-settings-models pair, fix the prism-team anchors, and re-record. No dependencies.
-- [ ] T4 Run `verify-md-links`, `verify-translation-pairing`, and `test:docs`, then commit. Depends on T1–T3.
-
-## [S4] Acceptance
-
-- [ ] `markdown-file-links.client.spec.tsx` passes 107/107.
-- [ ] `pnpm run verify-module-graph` exits 0; neither module-graph file references `ui-brand-official`.
-- [ ] `pnpm run verify-translation-pairing` exits 0 corpus-wide inside the worktree.
-- [ ] `pnpm run verify-md-links` and `pnpm run test:docs` exit 0.
+**Journey log** —
+- The pairing gate reports one layer at a time: fixing the two named sidecar gaps unmasked six more drifted or unrecorded pairs and two specs without counterparts; only the corpus-level exit-0 run proves the end state.
+- Two gates disagree on in-page anchors — pairing parity wants English slugs in the Chinese documents, `verify-md-links` wants the anchor to exist. The repository's resolution is an explicit `<a id="english-slug"></a>` element above each Chinese heading; blind line-numbered insertion into a shifting file corrupts paragraphs and splits tables, so text-matched insertion is the safe form.
+- The cordis catalog generator's type-link coverage refuses to run while fork service types are unclassified; the eleven `prism-wiki` types needed owner exemptions before the subsystem pages could regenerate.
+- `English | [中文]` appearing twice in a spec head means one duplicated switcher survives as a compared link — dedupe before recording.

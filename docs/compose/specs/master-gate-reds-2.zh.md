@@ -1,10 +1,10 @@
 ---
 feature: master-gate-reds-2
-status: designed
+status: delivered
 updated: 2026-12-15
 branch: fix/master-gate-reds-2 (worktree .worktrees/master-gate-reds-2)
 base: 72abba1540
-commits: null
+commits: 72abba1540..cad1ace00f
 ---
 
 # 修复 master 的链接目标单测与文档门禁
@@ -13,43 +13,14 @@ commits: null
 
 ## 报告
 
-设计稿。让 master 上过时的链接目标单测和三类文档门禁（markdown 链接、翻译配对、module-graph 新鲜度）回到绿色，不改变任何产品行为。
+**构建内容** — `markdown-file-links` 单测恢复 fork 对 url 菜单目标携带链接可见文字（`text: 'web'`）的期望，撤销上游同步的覆盖。翻译配对语料恢复完整：`context-recovery-map`、`prism-browser` 插件 README、`ui-open-in-app`、`apps/desktop`、根 README、两份提醒 spec、`prism-autonomy`，以及此前没有对手方的两份 spec——`pocket-bot-upgrade` 在中文内容之外补写了英文源，`prism-browser` 补写了完整中文对。分叉的对已对齐：`ui-settings-models` 中文补上 `settings.models.tab` 席位句，`prism-autonomy` 中文改用 `AutonomyConfig` 接口代码块，两份提醒 spec 去掉重复的语言切换行，根 README 的中文 alt 文案改为欢迎说明，`prism-team` 中文目录链接英文 slug 并由显式 `<a id>` 锚点支撑。
 
-## [S1] 问题
+**构建内容（续）** — cordis 目录生成器把 `prism-wiki` 的 11 个服务类型归类到包 README 拥有者（顺带换行一个既有超长注释），得以重新运行；重生成的 `prism-core` 与 `wiki` 子系统页（双语）与 `tool-cordis` API 目录移除了已退役包的引用，`module-graph.md`/`.zh.md` 不再链接已退役的包。
 
-- `markdown-file-links` 规格 4 个失败：上游同步提交 `65bf643996` 用上游版本覆盖了测试文件，冲掉了 fork 给 url 菜单目标传递可见文字的期望。链接 `web` 的目标现在是 `{ kind: 'url', url, text: 'web' }`。
-- 翻译配对缺口两层：`context-recovery-map` 规格与 `prism-browser` README 落地时没有写 `.i18n.yaml` 记录；补上记录后，检查器继续暴露被它挡住的既有分叉——`ui-settings-models` README 的两种语言各自被不同提交单独修改（英文新增 `settings.models.tab` 席位句，中文把"预览版说明"改为"欢迎说明"），互缺对方的更新；`prism-team` 中文目录用了中文锚点 `#能力`，而仓库约定中文页内链接使用英文 slug。
-- `module-graph.md` 与 `.zh.md`：提交的生成文件过期，仍引用已退役的 `packages/client/ui-brand-official`。主检出一个未跟踪的同名残留目录掩盖了坏链接，干净检出（新工作树、CI）会失败。
+**验证** — `pnpm vitest run packages/client/ui-primitives/tests/markdown-file-links.client.spec.tsx`：107/107。`pnpm run gen-module-graph` 后 `pnpm run verify-module-graph`：已是最新。`pnpm run verify-translation-pairing`：语料级退出码 0。`pnpm run verify-md-links`：退出码 0。`pnpm run test:docs`：21 通过、0 失败。`pnpm exec oxlint scripts/gen-cordis-catalog.ts`：0 错误。每个门禁都在其检查文件的最后一次编辑后复跑。
 
-## [S2] 设计
-
-### S2.1 测试期望对齐当前契约
-
-`markdown-file-links.client.spec.tsx` 的 url 目标期望补上 `text: 'web'`，与渲染层传递的可见文字一致。图片目标不带文字，保持不变。
-
-### S2.2 配对记录与双语对齐
-
-为 `context-recovery-map.md` 和 `prism-browser/README.md` 写入配对记录。`ui-settings-models` README 把两种语言对齐到同一组事实：英文补上欢迎说明的新措辞（若仍是旧称），中文补上 `settings.models.tab` 席位句的翻译；`prism-team` 中文目录的页内锚点改为英文 slug。改动后用 `verify-translation-pairing --write` 重录三对。
-
-### S2.3 重生成 module-graph
-
-运行 `pnpm run gen-module-graph` 产出中英两份：移除退役包的节点与连线，并补齐同步提交遗漏的漂移内容。生成文件直接提交。
-
-## [S3] 范围
-
-- 包含上述修复和门禁复验。
-- 排除：删除主检出里未跟踪的 `ui-brand-official` 残留目录（由用户决定）、`apps/desktop/src-tauri/target` 构建产物中的 README 配对告警、其他产品行为。
-
-## 任务
-
-- [ ] T1 修复 url 目标期望并运行该规格。无依赖。
-- [ ] T2 重生成 module-graph 并通过 `verify-module-graph`。无依赖。
-- [ ] T3 写入两对记录、对齐 ui-settings-models 双语、修 prism-team 锚点并重录。无依赖。
-- [ ] T4 运行 `verify-md-links`、`verify-translation-pairing`、`test:docs`，提交。依赖 T1–T3。
-
-## [S4] 验收
-
-- [ ] `markdown-file-links.client.spec.tsx` 107/107 通过。
-- [ ] `pnpm run verify-module-graph` 退出码 0；两份 module-graph 不再引用 `ui-brand-official`。
-- [ ] 工作树内 `pnpm run verify-translation-pairing` 语料级退出码 0。
-- [ ] `pnpm run verify-md-links` 与 `pnpm run test:docs` 退出码 0。
+**历程记录** —
+- 配对门禁逐层报告：修掉点名的两个 sidecar 缺口后，又暴露六对漂移或未重录的文件和两份没有对手方的 spec；只有语料级 exit-0 的运行才能证明最终状态。
+- 两道门禁对页内锚点的要求不同——配对对齐要求中文文档用英文 slug，`verify-md-links` 要求锚点存在。仓库的解法是在每个中文标题上方放显式 `<a id="english-slug"></a>` 元素；对行号漂移的文件按行号盲插会破坏段落、拆散表格，按文本匹配插入才是安全形式。
+- cordis 目录生成器的类型链接覆盖检查在 fork 服务类型未归类时拒绝运行；`prism-wiki` 的 11 个类型先补上拥有者豁免，子系统页才能重生成。
+- spec 头部出现两次 `English | [中文]` 意味着有一行重复的切换器会进入链接比对——录制前先去重。

@@ -3,35 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/master-gate-reds-2.md
 /:
-  en: 21b1b90dabe6c5f7
-  zh: 21b1b90dabe6c5f7
+  en: bcc6c9c3e4733172
+  zh: bcc6c9c3e4733172
 /repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master:
   en: c637f16e1253e82f
   zh: f2bd5b81c74fa0ea
 /repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/report:
-  en: b53360dcac0828ae
-  zh: 77dcb4c88524584e
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s1-problem:
-  en: be54a48b7f621269
-  zh: e659da26e926c87e
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s2-design:
-  en: ecbb0dbfa14686f0
-  zh: 3c4e147edaa36f87
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s2-design/s2-1-align-the-test-expectation-with-the-current-contract:
-  en: f25799597aaa0546
-  zh: f1ef2fbbad984d64
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s2-design/s2-2-pairing-records-and-bilingual-alignment:
-  en: 5bfd526d93cc9c31
-  zh: 45793ea5c7226d2f
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s2-design/s2-3-regenerate-the-module-graph:
-  en: 6fbf6180f01994c3
-  zh: 34550bd8a6deb60b
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s3-scope:
-  en: d07d3749e8ef2fca
-  zh: ddce91ec863182dc
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/tasks:
-  en: 55b0acd2ece0fd1f
-  zh: e4c2d34731468a5b
-/repair-the-stale-link-target-unit-test-and-the-documentation-gates-on-master/s4-acceptance:
-  en: b953828bbe6adfa4
-  zh: 2d90d1388e5d12bf
+  en: 09acd75d60e3d57d
+  zh: db413ba09bfeee3b
