@@ -1,0 +1,17 @@
+# The prism-code-map bundle patch: one row over the profile root.
+#
+# `name` is the bundle's package name — the form a profile resolves once the
+# bundle is installed or published. A checkout that has not installed it points
+# the row at the built entry instead:
+#   name: 'file:///absolute/path/to/plugins/prism-code-map/lib/index.js'
+#
+# The size bounds are deployment-owned: a larger project raises them from
+# cordis.yml; a value that is present but unusable fails plugin load rather
+# than silently shrinking the map.
+- insert:
+    - id: prism-code-map
+      name: 'prism-code-map'
+      config:
+        rootMaxChars: 12000
+        partitionMaxChars: 24000
+        maxFilesPerPartition: 100
