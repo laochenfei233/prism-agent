@@ -18,8 +18,9 @@ export interface ContextMenuButtonInjected {
    * @param button - instance id of the activated button.
    * @param target - captured object.
    * @param point - viewport anchor below the button.
+   * @param element - the activated control; the popup anchors to its box.
    */
-  toggle: (button: string, target: ContextMenuTarget, point: MenuPoint) => void
+  toggle: (button: string, target: ContextMenuTarget, point: MenuPoint, element: HTMLElement) => void
 }
 
 /**
@@ -43,7 +44,7 @@ export function ContextMenuButton({ target, label, className, size, useOpener, u
       event.stopPropagation()
       event.currentTarget.focus({ preventScroll: true })
       const rect = event.currentTarget.getBoundingClientRect()
-      toggle(id, target, { x: rect.left, y: rect.bottom })
+      toggle(id, target, { x: rect.left, y: rect.bottom }, event.currentTarget)
     },
   }
   if (size !== 'sm') return <button {...attributes} type="button"><IconEllipsisOutlineRegular /></button>

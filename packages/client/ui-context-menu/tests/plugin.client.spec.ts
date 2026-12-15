@@ -203,6 +203,6 @@ it('leaves unbound keyboard gestures native', async () => {
     document.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(false)
   } finally { await fiber.dispose() }
-  button.toggle('retired-button', { kind: 'pluginDocument', value: { id: 'retired' } }, { x: 1, y: 2 })
+  button.toggle('retired-button', { kind: 'pluginDocument', value: { id: 'retired' } }, { x: 1, y: 2 }, document.createElement('button'))
   expect(button.hooks.opener.getSnapshot()).toBeNull()
 })

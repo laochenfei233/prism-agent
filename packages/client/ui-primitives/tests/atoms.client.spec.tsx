@@ -727,7 +727,9 @@ describe('Menu', () => {
       view.rerender(<Fixture present margin={80} />)
       expect(screen.getByRole('menu').style.positionAnchor).toBe(name)
       expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Gamma' }))
-      expect(geometry).not.toHaveBeenCalled()
+      // One geometry read decides the sticky side per opening; anchor moves
+      // and rerenders never re-read.
+      expect(geometry).toHaveBeenCalledTimes(1)
     } finally { geometry.mockRestore() }
   })
 

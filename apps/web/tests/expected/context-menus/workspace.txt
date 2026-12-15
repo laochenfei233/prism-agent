@@ -1,3 +1,7 @@
+New session
+Move to top
+Move to bottom
+Reveal in file manager
 Rename
-Show in folder
 Delete workspace
+Export project

@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for menu-trigger-placement.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/menu-trigger-placement.md
+/:
+  en: 5c156a8538c69437
+  zh: 5c156a8538c69437
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests:
+  en: adc4eada3831acf2
+  zh: ca1b4f20a275bc7c
+/ellipsis-menu-placement-and-sidebar-menu-regression-tests/report:
+  en: d502c7c892a105ea
+  zh: 6de14ddcebf75201

@@ -186,6 +186,44 @@ it('keeps an open button expanded after its owner updates display metadata in th
   expect(button.getAttribute('aria-expanded')).toBe('false')
 })
 
+it('anchors a button popup to its trigger element while gestures keep the captured point', async () => {
+  vi.useFakeTimers()
+  const runtime = await SlotTestRuntime.create()
+  onTestFinished(() => runtime.dispose())
+  runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) } as never)
+  const locale = new LocaleRuntime(runtime.ctx)
+  runtime.ctx.provide('locale', locale)
+  runtime.slots.installLocale(locale)
+  await runtime.root.declare({ 'shell.overlay': { kind: 'list', scope: 'root' } }, ({ renderFactorySlot, renderSlot, useContextMenu }) => {
+    const { getTriggerProps } = useContextMenu()
+    return <>
+      {renderFactorySlot('contextMenu.button', { target: target('one'), label: 'First menu' })}
+      <div {...getTriggerProps(target('one'))}>Right-click target</div>
+      {renderSlot('shell.overlay', {})}
+    </>
+  })
+  await runtime.mount({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+  await runtime.mount({ inject: ['contextMenus'], apply: (ctx: Context) => { ctx.effect(() => ctx.contextMenus.register({
+    id: 'header', target: 'header', order: 0, resolve: () => [{ id: 'open', label: 'Open' }],
+  })) } })
+  const view = runtime.renderRoot()
+  const first = view.getByRole('button', { name: 'First menu' })
+  first.getBoundingClientRect = () => new DOMRect(20, 30, 28, 28)
+  fireEvent.click(first)
+  await act(() => vi.advanceTimersByTimeAsync(40))
+  expect(view.getByRole('menuitem', { name: 'Open' })).toBeTruthy()
+  expect(first.style.getPropertyValue('anchor-name')).not.toBe('')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  expect(view.queryByRole('menu')).toBeNull()
+  expect(first.style.getPropertyValue('anchor-name')).toBe('')
+  const region = view.getByText('Right-click target')
+  fireEvent.contextMenu(region, { clientX: 10, clientY: 10 })
+  await act(() => vi.advanceTimersByTimeAsync(40))
+  expect(view.getByRole('menuitem', { name: 'Open' })).toBeTruthy()
+  expect(region.style.getPropertyValue('anchor-name')).toBe('')
+})
+
 it('recognizes marked elements, SVG descendants and text without treating unrelated or detached nodes as triggers', () => {
   const button = document.createElement('button')
   button.setAttribute('data-context-menu-trigger', '')

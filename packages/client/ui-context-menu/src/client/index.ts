@@ -60,6 +60,10 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
   const targetSource = createSnapshotStore<ContextMenuTarget | null>(null)
   // Instance id of the shared button whose activation opened the current popup.
   const opener = createSnapshotStore<string | null>(null)
+  // Trigger element of the current popup when a shared button opened it, else
+  // null. It survives the dismiss and replace fades so the card keeps its
+  // anchor geometry until the next opening publishes.
+  const triggerElement = createSnapshotStore<HTMLElement | null>(null)
   let sequence = 0
   let active: { resolution: MenuResolution; unsubscribe: () => void; target: ContextMenuTarget; point: MenuPoint } | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
@@ -91,7 +95,12 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
     clearTimeout(closeTimer)
     if (instance.getSnapshot().target === null) return
     instance.actions.exit(replacing)
-    closeTimer = setTimeout(() => { instance.actions.close() }, replacing ? MENU_TRANSITION_MS.replace : MENU_TRANSITION_MS.dismiss)
+    closeTimer = setTimeout(() => {
+      instance.actions.close()
+      // The fade has ended; the trigger element's reference is released here
+      // unless a newer opening already replaced it.
+      triggerElement.set(null)
+    }, replacing ? MENU_TRANSITION_MS.replace : MENU_TRANSITION_MS.dismiss)
   }
   const close = (): void => { dismiss(false) }
   const contextMenus: ContextMenus = {
@@ -103,11 +112,11 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
       if (options === undefined && previous !== undefined
         && Math.hypot(previous.point.x - point.x, previous.point.y - point.y) <= 4
         && menuTargetKey(previous.target) === menuTargetKey(target)) { close(); return }
-      show(target, point)
+      show(target, point, options?.element)
       if (options !== undefined) opener.set(options.button)
     },
   }
-  function show(target: ContextMenuTarget, point: MenuPoint): void {
+  function show(target: ContextMenuTarget, point: MenuPoint, element?: HTMLElement): void {
     const focused = document.activeElement
     if (!(focused instanceof Element) || focused.closest('[data-context-menu]') === null) {
       returnFocus = focused instanceof HTMLElement ? focused : null
@@ -125,6 +134,7 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
     void Promise.all([resolution.ready, delay]).then(() => {
       if (active !== occurrence) return
       clearTimeout(closeTimer)
+      triggerElement.set(element ?? null)
       instance.actions.open(target, point)
       displayed = true
       publish()
@@ -135,10 +145,10 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
     name: 'contextMenu.button', scope: 'root',
     inject: () => ({
       hooks: { opener, registeredKinds: registry.registeredKinds },
-      toggle: (button: string, target: ContextMenuTarget, point: MenuPoint) => {
+      toggle: (button: string, target: ContextMenuTarget, point: MenuPoint, element: HTMLElement) => {
         if (disposed) return
         if (opener.getSnapshot() === button) { close(); return }
-        contextMenus.open(target, point, { button })
+        contextMenus.open(target, point, { button, element })
       },
     }),
   }, ContextMenuButton)
@@ -161,6 +171,7 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
     window.addEventListener('keydown', escape, true)
     return () => {
       disposed = true; cancelOpening(); clearTimeout(closeTimer); registry.dispose(); instance.actions.close()
+      triggerElement.set(null)
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('contextmenu', context)
       window.removeEventListener('keydown', escape, true)
@@ -172,10 +183,12 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
       'contextMenu.content': { kind: 'keyed', scope: 'root' },
       'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
     },
-    inject: () => ({ hooks: { catalog: ctx.shortcuts.catalog }, close, returnFocus: () => returnFocus, select: (id: string) => {
-      const selected = active?.resolution
-      active?.unsubscribe(); active = undefined
-      targetSource.set(null); opener.set(null); dismiss(false)
-      selected?.select(id); selected?.dispose() } }),
+    inject: () => ({
+      hooks: { catalog: ctx.shortcuts.catalog, anchor: triggerElement },
+      close, returnFocus: () => returnFocus, select: (id: string) => {
+        const selected = active?.resolution
+        active?.unsubscribe(); active = undefined
+        targetSource.set(null); opener.set(null); dismiss(false)
+        selected?.select(id); selected?.dispose() } }),
   }, MenuOverlay))
 }
