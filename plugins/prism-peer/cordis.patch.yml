@@ -1,0 +1,9 @@
+# Prism Peer: disabled by default. Enable it in the profile to start LAN
+# discovery and the authenticated peer endpoint; no central service is used.
+- insert:
+    - id: prism-peer
+      name: '@prism/prism-peer'
+      inject: [connection, dshHomePath]
+      disabled: true
+      config:
+        enabled: false
