@@ -13,7 +13,11 @@ export interface MenuPlacement {
   readonly maxHeight: number | undefined
 }
 
-/** Shared decision: a fully fitting side wins (below preferred), otherwise the roomier side pins with a scroll cap — equal space keeps below — and only a window too short for one row uses the full frame. */
+/**
+ * Shared decision: a fully fitting side wins (below preferred), otherwise the
+ * roomier side pins with a scroll cap — equal space keeps below — and only a
+ * window too short for one row uses the full frame.
+ */
 function decide(below: number, above: number, naturalHeight: number, rowHeight: number): MenuPlacement {
   if (below < rowHeight && above < rowHeight) return { side: 'window', maxHeight: undefined }
   if (naturalHeight <= below) return { side: 'below', maxHeight: below }

@@ -178,10 +178,12 @@ export function apply(ctx: Context, config: SyncedConfig<ContextMenuConfig>): vo
       'contextMenu.content': { kind: 'keyed', scope: 'root' },
       'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
     },
-    inject: () => ({ hooks: { catalog: ctx.shortcuts.catalog, anchor: triggerElement }, close, returnFocus: () => returnFocus, select: (id: string) => {
-      const selected = active?.resolution
-      active?.unsubscribe(); active = undefined
-      targetSource.set(null); opener.set(null); dismiss(false)
-      selected?.select(id); selected?.dispose() } }),
+    inject: () => ({
+      hooks: { catalog: ctx.shortcuts.catalog, anchor: triggerElement },
+      close, returnFocus: () => returnFocus, select: (id: string) => {
+        const selected = active?.resolution
+        active?.unsubscribe(); active = undefined
+        targetSource.set(null); opener.set(null); dismiss(false)
+        selected?.select(id); selected?.dispose() } }),
   }, MenuOverlay))
 }
