@@ -80,6 +80,8 @@ A session reaches `lite` on its own after `autoLongTaskSteps` cumulative steps (
 
 This rule goes against the skill's own entry gate, which says to enter only on an explicit request and never to infer it from how large a task looks. The row defaults to the automatic rule because that is what a long task is for here: without it, a 30-step turn has no workflow at all. The cost is real — a long turn starts producing a spec document nobody asked for — so a deployment that wants the skill's gate back sets `autoLongTaskSteps: 0`. The section states the phases, not the skill's full text; the skill stays the authority for a human-invoked run.
 
+The section is layered to keep long workflows cheap: the kernel — the phase order, the ledger discipline, the stop conditions, and the anti-drift rule — is always present, and the detailed rules of the active phase only. A fourth row (`prism-guardrails-ledger`, name `prism-guardrails/ledger`) owns the recovery ledger: one host-only projection over a self-replacing `workflow_update` snapshot message, so the surface always carries exactly one current ledger, the section re-renders the active phase from it after a compaction, and recovery starts from the snapshot instead of re-surveying the repository. Without the ledger row the section falls back to the first phase's rules. The Implement phase's rules require a fixed handoff packet from every delegated subagent — task, status, changed files, verification, open items, next action, and map updates — recorded in the ledger's `agents` field, and the kernel's recovery pointer names the project code map (`plugins/prism-code-map`) when one exists.
+
 ## Configuration
 
 Every rail is **off** until its key names a value, and a key that is present but unusable **fails plugin load**. Omitting a key is therefore the only way to disable its rail, so a misspelled key cannot pass as an intentional omission. Four exceptions: the stuck nudge and the wait-time reminder ship on because they refuse nothing (the stuck nudge's judge is called only while failures repeat; `stuckNudgeAfterFailures: 0` and `waitReminderAfterMs: 0` turn them off), the usage reminder's empty array is its off switch rather than a load failure, because that rail ships off and `[]` is its default, and the error-text improvements (`skillInvocationGuidance`, `toolNameSuggestions`) ship on because they only improve a message.
@@ -455,7 +457,7 @@ The bundle borrows the checkout's packages instead of declaring workspace depend
 npm run typecheck   # tsc against the checkout's built declarations: exit 0
 npm run build       # lib/index.js with two external harness imports
 npm run smoke       # artifact: imports, exports, fail-loud config
-npm test            # 152 composed unit tests
+npm test            # 191 composed unit tests
 npm run test:e2e    # 4 end-to-end capability runs against the shipped headless profile
 ```
 
