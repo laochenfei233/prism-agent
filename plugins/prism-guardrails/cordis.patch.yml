@@ -86,3 +86,11 @@
       config:
         level: off
         autoLongTaskSteps: 20
+
+    # The workflow recovery ledger behind the compose section: one host-only
+    # projection plus the `workflow_update` tool. The compose section reads the
+    # ledger through this service when it is mounted and falls back to the
+    # kernel-only rendering when it is not, so the two rows are independently
+    # optional.
+    - id: prism-guardrails-ledger
+      name: 'prism-guardrails/ledger'
