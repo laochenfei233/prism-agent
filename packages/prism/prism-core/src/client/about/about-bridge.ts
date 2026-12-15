@@ -73,7 +73,10 @@ export interface DesktopUpdateCarrier {
   setSources?(endpoints: readonly string[]): Promise<AboutUpdateSources>
 }
 
-/** Reads the shell-injected carrier; null outside the desktop shell. */
+/**
+ * Reads the shell-injected carrier; null outside the desktop shell.
+ * @returns the protocol-1 update carrier, or null when the shell does not expose one.
+ */
 export function readCarrier(): DesktopUpdateCarrier | null {
   const global = globalThis as {
     dshDesktop?: { protocolVersion?: number; updates?: Partial<DesktopUpdateCarrier> }
@@ -100,6 +103,9 @@ export type ButtonState = 'idle' | 'checking' | 'upToDate' | 'available' | 'erro
  * state. `progress` means the phase owns the button's place (the progress
  * area renders instead) — a successful install ends with the shell exiting,
  * so there is no action to offer during download and install.
+ * @param phase - the current update phase.
+ * @param checked - whether a manual check has completed.
+ * @returns the primary button state for the phase.
  */
 export function deriveButtonState(phase: UpdatePhase, checked: boolean): ButtonState {
   if (phase === 'checking') return 'checking'
@@ -142,7 +148,11 @@ export function deriveSourceView(source: AboutUpdateState['source'] | undefined)
   return { badgeKey: 'sourceGitHub', href: '', label: '' }
 }
 
-/** Whether one endpoint string is an absolute http(s) URL with a host. */
+/**
+ * Whether one endpoint string is an absolute http(s) URL with a host.
+ * @param value - the endpoint string to validate.
+ * @returns true when the value is an absolute http(s) URL with a nonempty host.
+ */
 export function isValidEndpoint(value: string): boolean {
   try {
     const url = new URL(value)
@@ -207,7 +217,11 @@ export function endpointsForMode(
   return [...customEndpoints.filter(endpoint => classifyEndpoint(endpoint) === 'custom'), github]
 }
 
-/** The custom endpoints of an active list, in their check order. */
+/**
+ * The custom endpoints of an active list, in their check order.
+ * @param endpoints - the active endpoint list.
+ * @returns the custom endpoint URLs in order.
+ */
 export function customEndpointsOf(endpoints: readonly string[]): string[] {
   return endpoints.filter(endpoint => classifyEndpoint(endpoint) === 'custom')
 }

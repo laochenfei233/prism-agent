@@ -33,7 +33,7 @@ When the model misspells a tool name, prism's error is only `unknown tool "X"` (
 
 ### S2.3 Return shape: no rethrow — return the enhanced error result
 
-```ts
+```ts ignore-check
 { content: [{ type: 'text', text: `Error: ${enhanced}` }], isError: true,
   error: { message: enhanced, ...originalInfo } }   // preserves reachableFrom etc.
 ```

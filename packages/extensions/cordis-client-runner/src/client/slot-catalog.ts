@@ -6304,7 +6304,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: '',
     declaredBy: 'an entry in \'settings.data.page\' (@prism/prism-session-import), so it exists while that entry is mounted',
-    occupants: [],
+    occupants: [
+      'deepseek-chat-import DeepseekImportSource id \'deepseek-export\'',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.sessionImport.source\', () => ctx.slots.register(\n      { name: \'settings.sessionImport.source\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/session-query/session-import/src/client/index.ts:34',

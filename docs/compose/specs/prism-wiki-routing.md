@@ -137,7 +137,7 @@ All product copy lives in `src/client/locales.ts` (`en` and `zh`); no hardcoded 
 - Update `packages/prism/prism-wiki/cordis.patch.yml` with the new config defaults.
 - Maintain 100% per-file statement/branch/function/line coverage on every gated `packages/prism/prism-wiki/src/` file (`src/client/index.tsx` remains the sole existing exemption in `vitest.config.ts`).
 - Build both faces (`tsc -b`, `tsdown` host + client), run `node scripts/smoke.mjs`, and mirror the built package (`lib/`, `cordis.patch.yml`, `package.json`, `LICENSE`, `README.{md,zh.md}`, `README.i18n.yaml`) into `plugins/prism-wiki` so desktop builds ship the latest `0.2.3-alpha.2` bundle.
-- Update bilingual docs (`packages/prism/prism-wiki/README.{md,zh.md}`, `plugins/prism-wiki/README.{md,zh.md}`, and this spec pair) and record translation pairing.
+- Update bilingual docs (`packages/prism/prism-wiki/README.md`, `plugins/prism-wiki/README.md`, and this spec pair) and record translation pairing.
 
 ## [S3] Scope
 

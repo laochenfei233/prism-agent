@@ -137,7 +137,7 @@ commits: 9c633368be..ae1d486437
 - 更新 `packages/prism/prism-wiki/cordis.patch.yml` 补充新配置默认值。
 - 维持 `packages/prism/prism-wiki/src/` 全部受管源文件 100% 逐文件语句/分支/函数/行覆盖率（`vitest.config.ts` 中仍仅豁免 `src/client/index.tsx`）。
 - 构建 host 与 client 双面产物（`tsc -b`、`tsdown`），执行 `node scripts/smoke.mjs`，并将最新构建产物（`lib/`、`cordis.patch.yml`、`package.json`、`LICENSE`、`README.{md,zh.md}`、`README.i18n.yaml`）镜像到 `plugins/prism-wiki`，同步拉齐桌面端版本至 `0.2.3-alpha.2`。
-- 更新双语文档（`packages/prism/prism-wiki/README.{md,zh.md}`、`plugins/prism-wiki/README.{md,zh.md}` 与本规格双语对）并重新记录翻译配对。
+- 更新双语文档（`packages/prism/prism-wiki/README.md`、`plugins/prism-wiki/README.md` 与本规格双语对）并重新记录翻译配对。
 
 ## [S3] Scope
 

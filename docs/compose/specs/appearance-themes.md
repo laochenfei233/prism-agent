@@ -43,7 +43,7 @@ Design was approved in plan mode (user confirmed scope: full custom theme, all f
 - `packages/client/ui-theme/src/client/index.ts` drops both `settings.general.item` registrations (`appearance`, `font-size`) and registers one `settings.section` entry: `{ id: 'appearance', order: 5 }` (between General 0 and Models 10), `label: () => t('appearance.title')`, `locale: SETTINGS_NS`.
 - New `AppearanceSection.tsx` composes the theme gallery group, the custom theme group (S2.2), and the existing `FontSettingsGroup`.
 - The two row stores (`createAppearanceRowStore`, `createFontRowStore`) merge into one `createAppearanceSectionStore` holding `{ preference, entries, revision, fontSizes, fontFamilies }` — a section is one slot surface, and a slot registration carries a single store.
-- `SettingsRoot.navIcon` gains an `appearance` case rendering a new `IconThemeOutlineMedium` (hand-written 16x16 SVG in `packages/client/ui-primitives/src/icons/index.tsx`, house pattern).
+- `SettingsRoot.navIcon` gains an `appearance` case rendering a new `IconThemeOutlineMedium` (hand-written 16x16 SVG in `packages/client/ui-primitives/src/client/icons/index.tsx`, house pattern).
 - The glyph test in `packages/client/ui-settings-general/tests/settings-root.client.spec.tsx` and the shell ledger tests gain the new id.
 
 ### S2.2 Custom theme (runtime synthesis)

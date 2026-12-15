@@ -44,7 +44,7 @@ commits: 42f8b7cfed..745b01c530
 - `packages/client/ui-theme/src/client/index.ts` 去掉两条 `settings.general.item` 注册（`appearance`、`font-size`），改注册一条 `settings.section` 条目：`{ id: 'appearance', order: 5 }`（位于 General 0 与 Models 10 之间）、`label: () => t('appearance.title')`、`locale: SETTINGS_NS`。
 - 新的 `AppearanceSection.tsx` 组合主题画廊组、自定义主题组（S2.2）与既有 `FontSettingsGroup`。
 - 两个行 store（`createAppearanceRowStore`、`createFontRowStore`）合并为一个 `createAppearanceSectionStore`，持有 `{ preference, entries, revision, fontSizes, fontFamilies }`——一个设置节是一个 slot 面，一条 slot 注册只带一个 store。
-- `SettingsRoot.navIcon` 增加 `appearance` 分支，渲染新的 `IconThemeOutlineMedium`（`packages/client/ui-primitives/src/icons/index.tsx` 中手写的 16x16 SVG，house 风格）。
+- `SettingsRoot.navIcon` 增加 `appearance` 分支，渲染新的 `IconThemeOutlineMedium`（`packages/client/ui-primitives/src/client/icons/index.tsx` 中手写的 16x16 SVG，house 风格）。
 - `packages/client/ui-settings-general/tests/settings-root.client.spec.tsx` 的图标测试与外壳 ledger 测试加入新 id。
 
 ### S2.2 自定义主题（运行时合成）

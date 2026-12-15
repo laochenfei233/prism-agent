@@ -23,13 +23,13 @@ English | [中文](deepseek-import-entry.zh.md)
 
 ## [S1] Problem
 
-The upstream `packages/experimental/deepseek-chat-import` package (which imports `deepseek_data-*.zip` exports from chat.deepseek.com) hangs its entry off the sidebar: `src/client/mount.ts` injects a button into the `sidebar.session.action` slot, next to "New session". The fork already has a unified "Import conversations" page — `packages/session-query/session-import`, mounted in the data settings section through the `settings.data.page` slot (id `cross-agent`) — which lists eleven sources in `IMPORT_SOURCE_IDS` order (claude, codex, grok, dsh, mimocode, opencode, openclaw, hermes, pi, gemini, zcode). One job, two entries: one in the sidebar and ten-plus on the import page. Decision: retire the upstream sidebar entry and make the DeepSeek export the import page's first source card.
+The upstream `packages/account/deepseek-chat-import` package (which imports `deepseek_data-*.zip` exports from chat.deepseek.com) hangs its entry off the sidebar: `src/client/mount.ts` injects a button into the `sidebar.session.action` slot, next to "New session". The fork already has a unified "Import conversations" page — `packages/session-query/session-import`, mounted in the data settings section through the `settings.data.page` slot (id `cross-agent`) — which lists eleven sources in `IMPORT_SOURCE_IDS` order (claude, codex, grok, dsh, mimocode, opencode, openclaw, hermes, pi, gemini, zcode). One job, two entries: one in the sidebar and ten-plus on the import page. Decision: retire the upstream sidebar entry and make the DeepSeek export the import page's first source card.
 
 ## [S2] Design
 
 ### S2.1 Remove the sidebar entry
 
-In `packages/experimental/deepseek-chat-import/src/client/mount.ts`, `registerUi` drops the whole `ctx.slots.inject('sidebar.session.action', ...)` block; the Remote mount, the `limits()` pre-check, the `uploadArchive` upload, and the progress/result dialog machinery all stay (they are the engine and do not retire with the entry). The sidebar no longer shows the DeepSeek import button.
+In `packages/account/deepseek-chat-import/src/client/mount.ts`, `registerUi` drops the whole `ctx.slots.inject('sidebar.session.action', ...)` block; the Remote mount, the `limits()` pre-check, the `uploadArchive` upload, and the progress/result dialog machinery all stay (they are the engine and do not retire with the entry). The sidebar no longer shows the DeepSeek import button.
 
 ### S2.2 session-import gains an ordered extension slot for sources
 
@@ -50,7 +50,7 @@ When enabled, the deepseek-chat-import client contributes one source card to `se
 
 ### S2.5 Tests and documentation
 
-- `packages/experimental/deepseek-chat-import/tests/mount.client.spec.ts`: the sidebar-injection assertions become "contributes the first `settings.sessionImport.source` card + no longer injects `sidebar.session.action`".
+- `packages/account/deepseek-chat-import/tests/mount.client.spec.ts`: the sidebar-injection assertions become "contributes the first `settings.sessionImport.source` card + no longer injects `sidebar.session.action`".
 - `packages/session-query/session-import/tests/section.client.spec.tsx`: new extension-card rendering-order cases (a contribution renders ahead of the built-in sources; without one, nothing extra renders).
 - Both packages' README entry descriptions are rewritten in step (including the `.zh.md` files and the `i18n.yaml` pairing re-records).
 

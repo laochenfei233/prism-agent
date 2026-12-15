@@ -40,6 +40,8 @@
     "./assets/*": "./lib/assets/*"
   },
   "files": [
+    "lib/*.js",
+    "lib/*.js.map",
     "lib/index.js",
     "lib/admission.js",
     "lib/client.js",

@@ -23,13 +23,13 @@ English | [中文](deepseek-import-entry.md)
 
 ## [S1] Problem
 
-上游 `packages/experimental/deepseek-chat-import`（导入 chat.deepseek.com 的 `deepseek_data-*.zip` 导出）目前把自己的入口挂在侧边栏：`src/client/mount.ts` 向 `sidebar.session.action` 槽注入一个按钮，位于 "New session" 旁。而 fork 已有统一的"导入对话"页——`packages/session-query/session-import` 以 `settings.data.page` 槽（id `cross-agent`）挂在数据设置区，页内按 `IMPORT_SOURCE_IDS` 顺序展示十一个来源（claude、codex、grok、dsh、mimocode、opencode、openclaw、hermes、pi、gemini、zcode）。同一件事两个入口：侧边栏一个、导入页十一个，入口分裂。决策：取消上游原有侧边栏入口，把 DeepSeek 导出作为导入页的第一个来源卡。
+上游 `packages/account/deepseek-chat-import`（导入 chat.deepseek.com 的 `deepseek_data-*.zip` 导出）目前把自己的入口挂在侧边栏：`src/client/mount.ts` 向 `sidebar.session.action` 槽注入一个按钮，位于 "New session" 旁。而 fork 已有统一的"导入对话"页——`packages/session-query/session-import` 以 `settings.data.page` 槽（id `cross-agent`）挂在数据设置区，页内按 `IMPORT_SOURCE_IDS` 顺序展示十一个来源（claude、codex、grok、dsh、mimocode、opencode、openclaw、hermes、pi、gemini、zcode）。同一件事两个入口：侧边栏一个、导入页十一个，入口分裂。决策：取消上游原有侧边栏入口，把 DeepSeek 导出作为导入页的第一个来源卡。
 
 ## [S2] Design
 
 ### S2.1 移除侧边栏入口
 
-`packages/experimental/deepseek-chat-import/src/client/mount.ts` 的 `registerUi` 删除 `ctx.slots.inject('sidebar.session.action', ...)` 整段；Remote mount、`limits()` 预检、`uploadArchive` 上传与进度/结果对话框机制全部保留（它们是引擎，不随入口退役）。侧边栏不再出现 DeepSeek 导入按钮。
+`packages/account/deepseek-chat-import/src/client/mount.ts` 的 `registerUi` 删除 `ctx.slots.inject('sidebar.session.action', ...)` 整段；Remote mount、`limits()` 预检、`uploadArchive` 上传与进度/结果对话框机制全部保留（它们是引擎，不随入口退役）。侧边栏不再出现 DeepSeek 导入按钮。
 
 ### S2.2 session-import 新增有序来源扩展槽
 
@@ -50,7 +50,7 @@ deepseek-chat-import 的 client 在启用时向 `settings.sessionImport.source` 
 
 ### S2.5 测试与文档
 
-- `packages/experimental/deepseek-chat-import/tests/mount.client.spec.ts`：侧边栏注入断言改为"贡献 `settings.sessionImport.source` 首卡 + 不再注入 sidebar.session.action"。
+- `packages/account/deepseek-chat-import/tests/mount.client.spec.ts`：侧边栏注入断言改为"贡献 `settings.sessionImport.source` 首卡 + 不再注入 sidebar.session.action"。
 - `packages/session-query/session-import/tests/section.client.spec.tsx`：新增扩展卡渲染顺序用例（有贡献时排在内置来源前；无贡献时不渲染容器）。
 - 两个包 README 的入口描述同步改写（含 `.zh.md` 与 `i18n.yaml` 配对重录）。
 

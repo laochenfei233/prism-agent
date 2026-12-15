@@ -33,7 +33,7 @@ commits: e161bdab89 (feat/tool-name-suggestions), e7c738b135 (master)
 
 ### S2.3 返回形态：不 rethrow，返回增强后的错误结果
 
-```ts
+```ts ignore-check
 { content: [{ type: 'text', text: `Error: ${enhanced}` }], isError: true,
   error: { message: enhanced, ...originalInfo } }   // preserves reachableFrom etc.
 ```
