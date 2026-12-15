@@ -17,7 +17,7 @@
     - id: prism-guardrails
       name: 'prism-guardrails'
       config:
-        planDeniedTools: [write, edit, str_replace_editor]
+        planDeniedTools: [write, edit, str_replace_editor, apply_patch]
         repeatAskAfter: 5
         maxStepsPerTurn: 200
         unfinishedTodoContinuations: 3
@@ -25,6 +25,9 @@
         writeTools:
           - { tool: write, pathArgument: file_path, contentArgument: content }
           - { tool: edit, pathArgument: file_path, contentArgument: new_string }
+          # The patch argument holds the whole patch: the write budget counts
+          # each file its *** Add/Update/Move to/Delete File headers name.
+          - { tool: apply_patch, patchArgument: input }
         maxWrittenFilesPerTurn: 8
         requirePonytailUpgradePaths: true
         dependencyManifests: [package.json]

@@ -77,14 +77,14 @@ describe('the DashScope recognizer plugin', () => {
   it('registers its configured facts and withdraws them on disposal', async () => {
     const service = await start()
     const ctx = await boot({
-      providerId: 'my-asr', model: 'my-model', url: service.url, languages: ['zh', 'en'], models: ['my-model', 'other'],
+      providerId: 'my-asr', model: 'my-model', url: service.url, languages: ['auto', 'zh', 'en'], models: ['my-model', 'other'],
     })
     const speech = ctx.get('speechToText')!
     expect(speech.listProviders()).toEqual([{
       id: 'my-asr',
       name: 'DashScope my-model',
       location: 'cloud',
-      languages: ['zh', 'en'],
+      languages: ['auto', 'zh', 'en'],
       model: 'my-model',
       models: ['my-model', 'other'],
       maxAudioSeconds: 14400,
@@ -101,7 +101,7 @@ describe('the DashScope recognizer plugin', () => {
       name: 'DashScope fun-asr-realtime',
       location: 'cloud',
       maxAudioSeconds: 14400,
-      languages: ['zh'],
+      languages: ['auto', 'zh'],
       model: 'fun-asr-realtime',
     }])
   })

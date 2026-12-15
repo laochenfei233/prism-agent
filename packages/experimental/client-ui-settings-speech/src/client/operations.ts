@@ -51,7 +51,7 @@ export interface SpeechSettingsOperations {
 export function createSpeechOperations(ctx: ClientContext): SpeechSettingsOperations {
   const speech = (): ClientRemote['speech'] | undefined => ctx.get('remote.speech') as ClientRemote['speech'] | undefined
   return {
-    describeKeys: async refs => {
+    describeKeys: async (refs) => {
       if (refs.length === 0) return {}
       const response = await ctx.remote.credentials.describe([...refs])
       if (!response.ok) return {}
@@ -61,7 +61,7 @@ export function createSpeechOperations(ctx: ClientContext): SpeechSettingsOperat
       const response = await ctx.remote.credentials.set(ref, value)
       return response.ok ? undefined : response.error.message
     },
-    removeKey: async ref => {
+    removeKey: async (ref) => {
       const response = await ctx.remote.credentials.unset(ref)
       return response.ok ? undefined : response.error.message
     },
@@ -79,7 +79,7 @@ export function createSpeechOperations(ctx: ClientContext): SpeechSettingsOperat
         language: catalog.selection.language,
       }
     },
-    configure: async providerId => {
+    configure: async (providerId) => {
       const remote = speech()
       if (remote === undefined) return 'speech registry unavailable'
       const response = await remote.configure({ providerId: brandString<SpeechProviderId>(providerId) })

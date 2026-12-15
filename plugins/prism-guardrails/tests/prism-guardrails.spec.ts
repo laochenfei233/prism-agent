@@ -35,7 +35,7 @@ const testToolSignal = new AbortController().signal
 async function harness(config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(Guardrails, config)
   return ctx
 }
@@ -44,7 +44,7 @@ async function harness(config: Config = {}): Promise<Context> {
 async function planHarness(config: Config): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(PlanModeController, { section: 'PLAN GUIDANCE' })
   await ctx.plugin(Guardrails, config)
   return ctx
@@ -54,7 +54,7 @@ async function planHarness(config: Config): Promise<Context> {
 async function skillHarness(config: Config): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(Guardrails, config)
   return ctx
@@ -64,7 +64,7 @@ async function skillHarness(config: Config): Promise<Context> {
 async function commandHarness(config: Config): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(Guardrails, config)
   return ctx
@@ -169,7 +169,7 @@ describe('configuration validation', () => {
       unfinishedTodoContinuations: 2,
       skillInvocationGuidance: false,
       toolNameSuggestions: false,
-      writeTools: [{ tool: 'write', pathArgument: 'path', contentArgument: 'content' }],
+      writeTools: [{ tool: 'write', pathArgument: 'path', contentArgument: 'content' }, { tool: 'apply_patch', patchArgument: 'input' }],
       maxWrittenFilesPerTurn: 4,
       requirePonytailUpgradePaths: true,
       dependencyManifests: ['package.json'],
@@ -191,6 +191,7 @@ describe('configuration validation', () => {
     expect(resolved.skillInvocationGuidance).toBe(false)
     expect(resolved.toolNameSuggestions).toBe(false)
     expect(resolved.writeTools?.get('write')).toEqual({ pathArgument: 'path', contentArgument: 'content' })
+    expect(resolved.writeTools?.get('apply_patch')).toEqual({ patchArgument: 'input' })
     expect(resolved.maxWrittenFilesPerTurn).toBe(4)
     expect(resolved.requirePonytailUpgradePaths).toBe(true)
     expect([...(resolved.dependencyManifests ?? [])]).toEqual(['package.json'])
@@ -268,6 +269,8 @@ describe('configuration validation', () => {
     ['an empty write list', { writeTools: [] }, 'must not be empty'],
     ['a write entry naming no tool', { writeTools: [{ pathArgument: 'path' }] }, 'must name a tool'],
     ['a write entry naming no path argument', { writeTools: [{ tool: 'write' }] }, 'must name its pathArgument'],
+    ['a blank patch argument', { writeTools: [{ tool: 'apply_patch', patchArgument: '' }] }, 'must name its patchArgument'],
+    ['a write entry naming both path and patch arguments', { writeTools: [{ tool: 'apply_patch', pathArgument: 'path', patchArgument: 'input' }] }, 'must name exactly one of pathArgument and patchArgument'],
     ['a blank content argument', { writeTools: [{ tool: 'write', pathArgument: 'path', contentArgument: '' }] }, 'non-empty contentArgument'],
     ['a duplicated write tool', { writeTools: [{ tool: 'write', pathArgument: 'path' }, { tool: 'write', pathArgument: 'p' }] }, 'names "write" twice'],
     ['an unknown write entry key', { writeTools: [{ tool: 'write', pathArgument: 'path', content: 'body' }] }, 'unknown writeTools key'],
@@ -370,6 +373,22 @@ describe('plan-mode tool denial', () => {
     })
     expect(allowed.isError).toBe(false)
     expect(runs).toEqual(['write'])
+  })
+
+  it('refuses apply_patch while plan mode is active', async () => {
+    const ctx = await planHarness({ planDeniedTools: ['apply_patch'] })
+    const runs: string[] = []
+    ctx.tools.register(fixture('apply_patch', runs))
+    const agent = await ctx.agentLoop.create(SessionId('plan-patch'), { provider: 'mock', model: 'mock' })
+
+    expect(ctx.planMode.set(agent, true)).toBe('committed')
+    const denied = await callTool(ctx, {
+      signal: testToolSignal, callId: ToolCallId('c1'), name: 'apply_patch',
+      arguments: { input: '*** Begin Patch\n*** Add File: plan.txt\n+plan\n*** End Patch' }, agent,
+    })
+    expect(denied.isError).toBe(true)
+    expect(textOf(denied)).toContain('plan mode is active: `apply_patch` is not executed until the plan is approved')
+    expect(runs).toEqual([])
   })
 
   it('leaves an unnamed tool alone while plan mode is active', async () => {
@@ -801,6 +820,38 @@ describe('skill-invocation guidance', () => {
 /** The writing-tool surface every rail that reads written content is configured with. */
 const WRITE_TOOLS = [{ tool: 'write', pathArgument: 'path', contentArgument: 'content' }] as const
 
+/** The writing tools of the patch specs: a path tool beside a patch-argument tool. */
+const PATCH_WRITE_TOOLS = [
+  { tool: 'write', pathArgument: 'path', contentArgument: 'content' },
+  { tool: 'apply_patch', patchArgument: 'input' },
+] as const
+
+/** The patch text of one apply_patch call that adds `a.ts` and updates `b.ts`. */
+const TWO_FILE_PATCH = [
+  '*** Begin Patch',
+  '*** Add File: a.ts',
+  '+first',
+  '*** Update File: b.ts',
+  '@@',
+  '-stale',
+  '+fresh',
+  '*** End Patch',
+].join('\n')
+
+/** The patch text of one apply_patch call whose headers name four files. */
+const FOUR_FILE_PATCH = [
+  '*** Begin Patch',
+  '*** Add File: a.ts',
+  '+first',
+  '*** Update File: b.ts',
+  '*** Move to: b2.ts',
+  '@@',
+  '-stale',
+  '+fresh',
+  '*** Delete File: c.ts',
+  '*** End Patch',
+].join('\n')
+
 /** One call id per invocation, so a spec's calls are distinguishable in the log. */
 let nextCallId = 0
 
@@ -944,6 +995,43 @@ describe('write budget', () => {
 
     for (const path of ['a.ts', 'b.ts', 'c.ts', 'd.ts']) await toolCall(ctx, agent, 'write', { path })
     expect(runs).toHaveLength(4)
+  })
+
+  it('counts a patch call by the files its headers name', async () => {
+    const ctx = await harness({ writeTools: PATCH_WRITE_TOOLS, maxWrittenFilesPerTurn: 2 })
+    const runs: string[] = []
+    ctx.tools.register(fixture('apply_patch', runs))
+    ctx.tools.register(fixture('write', runs))
+    const agent = await newAgent(ctx, 'budget-patch')
+
+    expect((await toolCall(ctx, agent, 'apply_patch', { input: TWO_FILE_PATCH })).isError).toBe(false)
+    // The patch named a.ts and b.ts, so a third new path is beyond the budget.
+    const refused = await toolCall(ctx, agent, 'write', { path: 'c.ts' })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toContain('beyond the 2 the deployment allows')
+    expect(runs).toEqual(['apply_patch'])
+  })
+
+  it('refuses a patch whose third named file crosses the budget and spends nothing on the refusal', async () => {
+    const ctx = await harness({ writeTools: PATCH_WRITE_TOOLS, maxWrittenFilesPerTurn: 2 })
+    const runs: string[] = []
+    ctx.tools.register(fixture('apply_patch', runs))
+    ctx.tools.register(fixture('write', runs))
+    const agent = await newAgent(ctx, 'budget-patch-cross')
+
+    const refused = await toolCall(ctx, agent, 'apply_patch', { input: FOUR_FILE_PATCH })
+    expect(refused.isError).toBe(true)
+    // Add, Update, Move to, and Delete File headers all name written files;
+    // `b2.ts` is the third, beyond the budget of 2.
+    expect(textOf(refused)).toContain('`apply_patch` would make `b2.ts` the')
+    expect(textOf(refused)).toContain('beyond the 2 the deployment allows')
+    expect(runs).toEqual([])
+
+    // The refused patch spent no budget: the files it named are still free.
+    expect((await toolCall(ctx, agent, 'write', { path: 'a.ts' })).isError).toBe(false)
+    expect((await toolCall(ctx, agent, 'write', { path: 'b.ts' })).isError).toBe(false)
+    expect((await toolCall(ctx, agent, 'write', { path: 'c.ts' })).isError).toBe(true)
+    expect(runs).toEqual(['write', 'write'])
   })
 })
 
@@ -1683,7 +1771,7 @@ describe('observe mode', () => {
   it('runs a denied plan-mode tool and records it', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(PlanModeController, { section: 'PLAN GUIDANCE' })
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(Guardrails, { mode: 'observe', planDeniedTools: ['write'] })
@@ -1741,7 +1829,7 @@ describe('observe mode', () => {
   it('runs a model-solicited user-only skill and records it', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(SkillRegistry)
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(Guardrails, { mode: 'observe' })
@@ -1930,7 +2018,7 @@ describe('/guardrails status', () => {
   it('registers even when the command runtime mounts after the bundle', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(Guardrails, { maxStepsPerTurn: 20 })
     await ctx.plugin(CommandRuntime)
 

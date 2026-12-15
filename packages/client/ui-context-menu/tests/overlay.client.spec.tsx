@@ -5,8 +5,8 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { bindSnapshotSelector, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -149,7 +149,8 @@ it('tracks configured shortcuts for nested and footer actions without invoking c
   ])
   const select = vi.fn()
   const view = render(<MenuOverlay t={key => key === 'back' ? 'Back' : 'Failed'} useStore={bindSnapshotSelector(store)} actions={store.actions}
-    useCatalog={bindSnapshotSelector(shortcuts.catalog)} useAnchor={select => select(null)} close={vi.fn()} select={select} renderSlot={() => null} />)
+    useCatalog={bindSnapshotSelector(shortcuts.catalog)} useAnchor={select => select(null)}
+    close={vi.fn()} select={select} renderSlot={() => null} />)
   const item = view.getByRole('menuitem', { name: 'Rename' })
   expect(item.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+G')
   expect(view.getByRole('menuitem', { name: 'Unknown command' }).getAttribute('aria-keyshortcuts')).toBeNull()

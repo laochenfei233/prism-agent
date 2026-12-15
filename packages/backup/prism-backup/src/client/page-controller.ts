@@ -11,7 +11,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import {
   SettingsFormModel, settingsNumberField, settingsTextField,
   type SettingsFieldSpec, type SettingsFormActions, type SettingsSecretSpec,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { BACKUP_ROUTE, BACKUP_SECRET_REFS, type BackupRunRecord, type BackupSecretId } from '../types.ts'
 

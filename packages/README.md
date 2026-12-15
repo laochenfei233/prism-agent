@@ -52,23 +52,23 @@ New packages join existing groups; a new group updates its README and this table
 | [`connector/`](connector/README.md) | Plugins connecting third-party services |
 | [`compaction/`](compaction/README.md) | Compaction family: Service Definition + basic provider + command Consumer |
 | [`context/`](context/README.md) | Model-visible request context: workspace instructions, time context, references |
-| [`subagent/`](subagent/README.md) | Subagent family: provider-registry contract and model-facing delegation tools |
+| [`subagent/`](subagent/README.md) | Subagent family: provider-registry contract, model-facing delegation tools |
 | [`team/`](team/README.md) | Team coordination: shared task boards, model-facing task tools |
 | [`jobs/`](jobs/README.md) | Generic background-job runtime and model-facing job tools |
 | [`experimental/`](experimental/README.md) | Capabilities under evaluation; [status and support policy](experimental/README.md#status) |
-| [`workflow/`](workflow/README.md) | Workflow seam, PTC process engine, and the model-facing `workflow` tool |
+| [`workflow/`](workflow/README.md) | Workflow seam, PTC process engine, model-facing `workflow` tool |
 | [`web/`](web/README.md) | Web family: seam, search/fetch providers, model-facing web tools |
 | [`document/`](document/README.md) | Shared Host Office rendering, conversion, recalculation, Office tools, and Kit engine resolution |
 | [`attachment/`](attachment/README.md) | Durable attachment identity, validation, content-addressed storage |
 | [`spill/`](spill/README.md) | Spill family: storage seam, local impl, tool-result spill policy |
-| [`todo/`](todo/README.md) | Model-facing `todo_write` tool |
+| [`todo/`](todo/README.md) | Model-facing `todo_write` tool plus opt-in stale-list update reminders |
 | [`plan/`](plan/README.md) | Plan collaboration state with a direct entry command and reviewed exit |
 | [`preset/`](preset/README.md) | Per-session agent composition from preset `cordis.yml` files |
-| [`guard/`](guard/README.md) | Loop-hygiene guards: advisory repeat-call reminders + `tools/execute` deadline enforcer |
+| [`guard/`](guard/README.md) | Loop-hygiene guards: repeat-call reminders + `tools/execute` deadline enforcer |
 | [`bundle/`](bundle/README.md) | Installable `dsh --profile` patch layers |
 | [`extensions/`](extensions/README.md) | Agent runtime self-modification: live inspection and model-written mount/unmount |
 | [`mcp/`](mcp/README.md) | External Model Context Protocol servers as native tools |
-| [`prism/`](prism/README.md) | Prism-owned knowledge vault and meeting plugins |
+| [`prism/`](prism/README.md) | Prism-owned knowledge-vault and meeting plugins |
 | [`session/`](session/README.md) | Durable session data plane: persistence seam + backends, projection, log-backed titles, session reporting |
 | [`session-query/`](session-query/README.md) | Session retrieval: logical corpus, bounded reads, lineage, semantic filtering, SQLite full-text search |
 | [`settings/`](settings/README.md) | User-settings seam + file-backed provider |
@@ -84,6 +84,7 @@ New packages join existing groups; a new group updates its README and this table
 | [`acp/`](acp/README.md) | Automation-only Agent Client Protocol server |
 | [`interaction/`](interaction/README.md) | Human-collaboration plane: approval/interaction seams, permission preset, commands, ask-user tool |
 | [`boot/`](boot/README.md) | Shared app-bin boot glue |
+| [`shared-texture/`](shared-texture/README.md) | Abstract Host shared-texture service, Client bridge plugin, renderer bridge types |
 | [`host/`](host/README.md) | Web GUI host services, directory picking, application launch, plugin inventory, product telemetry |
 | [`client/`](client/README.md) | Web-GUI browser half: shell, wire, object services, slots, `ui-*` plugins |
 | [`test-support/`](test-support/README.md) | Test infrastructure (testkits, replay, Loader smokes) |

@@ -10,10 +10,12 @@
 // The shell resolves these paths in src-tauri/src/dsh_runner.rs
 // (resolve_runtime). Run from apps/desktop:
 //
-//   node scripts/bundle-runtime.mjs [--platform win|mac|linux] [--arch x64|arm64] [--node-version v22.20.0]
+//   node scripts/bundle-runtime.mjs [--platform win|mac|linux] [--arch x64|arm64] [--node-version v24.22.3]
 //
 // --platform defaults to the host platform. In CI the workflow passes the
-// runner platform so each matrix job bundles its own runtime.
+// runner platform so each matrix job bundles its own runtime. Without
+// --node-version the runtime resolves the latest LTS release on the Node 24
+// line (floor v24.22.3, the repository engines requirement).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, cpSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
@@ -147,13 +149,13 @@ exec "$basedir/../../node" "$basedir/../pnpm/bin/${name}.cjs" "$@"
   step('wrote pnpm/pnpx .bin shims');
 }
 
-async function latestLtsV22() {
+async function latestLtsV24() {
   const res = await fetch('https://nodejs.org/dist/index.json');
   if (!res.ok) throw new Error(`nodejs.org index: HTTP ${res.status}`);
   const releases = await res.json();
-  const v22 = releases.find((r) => r.lts !== false && r.version.startsWith('v22.'));
-  if (!v22) throw new Error('no LTS v22 release found');
-  return v22.version;
+  const v24 = releases.find((r) => r.lts !== false && r.version.startsWith('v24.'));
+  if (!v24) throw new Error('no LTS v24 release found');
+  return v24.version;
 }
 
 function nodeArchive(version, platform, arch) {
@@ -214,7 +216,7 @@ function findNodeDir(dir) {
 
 async function installNode() {
   const arch = ARCH;
-  const version = nodeArg ?? (await latestLtsV22());
+  const version = nodeArg ?? (await latestLtsV24());
   const os = PLATFORM === 'win' ? 'win' : PLATFORM === 'mac' ? 'darwin' : 'linux';
   const archiveInfo = nodeArchive(version, os, arch);
   const tmp = NODE_ARCHIVE_DIR;

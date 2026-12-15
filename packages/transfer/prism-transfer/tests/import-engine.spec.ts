@@ -13,7 +13,6 @@ import {
   runImport,
   sweepStaleStaging,
   STAGING_PREFIX,
-  type ImportProjections,
   type TransferImportDeps,
 } from '../src/import-engine.ts'
 import type { TransferJobProgress } from '../src/job.ts'
@@ -134,7 +133,6 @@ function buildDeps(options: {
   existing?: Set<string>
   homePath: string
   saveImageId?: string
-  projections?: ImportProjections
 }): TransferImportDeps {
   const persistence = fakePersistence(options.existing ?? new Set())
   const workspaces = fakeWorkspaces()
@@ -145,7 +143,6 @@ function buildDeps(options: {
     attachments: attachments.attachments,
     settings: fakeSettingsDeps(),
     homePath: options.homePath,
-    ...(options.projections === undefined ? {} : { projections: options.projections }),
   }
 }
 
@@ -180,7 +177,7 @@ function projectArchive(manifest: Record<string, unknown>, entries: Zippable): U
 }
 
 describe('runImport round-trip', () => {
-  it('restores a real export: files byte-identical, session + checkpoint + workspace', async () => {
+  it('restores a real export: files byte-identical, session + workspace', async () => {
     const homePath = join(tempRoot, 'home-rt')
     const projectRoot = join(homePath, 'source-project')
     await mkdir(join(projectRoot, 'deep'), { recursive: true })
@@ -235,15 +232,7 @@ describe('runImport round-trip', () => {
     for await (const chunk of stream) chunks.push(chunk)
     const archive = await spool(Buffer.concat(chunks.map(chunk => Buffer.from(chunk))))
 
-    const checkpoints: string[] = []
-    const deps = buildDeps({
-      homePath,
-      projections: {
-        checkpoint: async (header) => {
-          checkpoints.push(String(header.id))
-        },
-      },
-    })
+    const deps = buildDeps({ homePath })
     const result = await runImport(deps, {
       archivePath: archive.path,
       archiveBytes: archive.bytes,
@@ -259,7 +248,6 @@ describe('runImport round-trip', () => {
     expect(await readFile(join(destinationRoot, 'Round Trip', 'README.md'), 'utf8')).toBe('# round trip\n')
     expect(await readFile(join(destinationRoot, 'Round Trip', 'deep', 'note.txt'), 'utf8')).toBe('nested')
     expect(deps.persistence).toBeDefined()
-    expect(checkpoints).toEqual(['rt-session-1'])
     // The staging directory is gone; the destination holds only the project.
     const remaining = await readdir(destinationRoot)
     expect(remaining.every(name => !name.startsWith(STAGING_PREFIX))).toBe(true)

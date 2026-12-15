@@ -95,7 +95,7 @@
 | `unfinishedTodoContinuations` | 整数 `>= 0` | 一轮因为模型自己的 todo 清单仍有未完成项而被送回继续的次数；`0` 表示关闭 | rail 关闭 |
 | `skillInvocationGuidance` | 布尔 | 模型调用"仅用户可调用"的 skill 被拒时，是否指出可行出路 | `true` |
 | `toolNameSuggestions` | 布尔 | 未知工具的报错是否列出它大概想用的可见工具名 | `true` |
-| `writeTools` | 非空的 `{ tool, pathArgument, contentArgument? }` 数组 | 该部署的写文件工具；所有需要读取写入内容的 rail 都以它为前置 | 由这些 rail 要求 |
+| `writeTools` | 非空的 `{ tool, pathArgument \| patchArgument, contentArgument? }` 数组 | 该部署的写文件工具；所有需要读取写入内容的 rail 都以它为前置 | 由这些 rail 要求 |
 | `maxWrittenFilesPerTurn` | 整数 `>= 0` | 一轮可写入的不同文件数；超出后下一条新路径送交审批，`0` 表示关闭 | rail 关闭 |
 | `requirePonytailUpgradePaths` | 布尔 | 写入的 `shortcut:` 注释（较早的 `ponytail:`）是否必须给出上限与升级路径 | `false` |
 | `dependencyManifests` | 非空、互不相同、非空白的文件名数组 | 写入这些文件名时送交审批 | rail 关闭 |
@@ -114,7 +114,7 @@
 | `waitReminderAfterMs` | 整数 `>= 0` | 实际等待超过多少毫秒后在工具调用结果上附加提醒；`0` 关闭 | `60000` |
 | `waitReminderPerTurn` | 整数 `>= 0` | 一轮最多注入的提醒条数；`0` 关闭 | `2` |
 
-`writeTools` 条目填写的是该工具**自己**的参数键，因此参数名不同的部署是被"配置"而不是被"特判"。对 DeepSeek Harness 自带的工具集而言即 `{ tool: write, pathArgument: file_path, contentArgument: content }` 与 `{ tool: edit, pathArgument: file_path, contentArgument: new_string }`；不携带文本的工具省略 `contentArgument`。
+`writeTools` 条目填写的是该工具**自己**的参数键，因此参数名不同的部署是被"配置"而不是被"特判"。对 DeepSeek Harness 自带的工具集而言即 `{ tool: write, pathArgument: file_path, contentArgument: content }` 与 `{ tool: edit, pathArgument: file_path, contentArgument: new_string }`；不携带文本的工具省略 `contentArgument`。唯一参数承载整段补丁的工具以该参数代替 `pathArgument`：`{ tool: apply_patch, patchArgument: input }`，此时写盘预算按补丁的 `*** Add File`、`*** Update File`、`*** Move to` 与 `*** Delete File` 头所命名的每个文件计数。
 
 `readTools` 同理：`{ tool: read, pathArgument: file_path }`、`{ tool: read_image, pathArgument: file_path }` 与 `{ tool: grep, pathArgument: path }` 覆盖 DeepSeek Harness 中按路径读取的三个工具。`readCommandTools` 补上同一条 rail 的 shell 一侧：`{ tool: bash, commandArgument: command }` 与 `{ tool: pwsh, commandArgument: command }` 让 `bash cat .env` 与 `read .env` 一样被拒绝，凭据文件便无法改道 shell 命令落进日志。
 
@@ -139,6 +139,7 @@
 | `toolNameSuggestions` 非布尔 | `toolNameSuggestions must be a boolean` |
 | `writeTools` 不是数组或为空 | `writeTools must be an array of { tool, pathArgument, contentArgument? } entries` |
 | 条目没有给出工具名或路径参数 | `writeTools entries must name a tool` / `writeTools entry "write" must name its pathArgument` |
+| `patchArgument` 为空白，或条目同时给出 path 与 patch 参数 | `writeTools entry "apply_patch" must name its patchArgument` / `… must name exactly one of pathArgument and patchArgument` |
 | `contentArgument` 为空白 | `writeTools entry "write" must name a non-empty contentArgument or omit it` |
 | 重复的工具名 | `writeTools names "write" twice` |
 | 未知的条目键 | `unknown writeTools key(s) …` |
@@ -245,7 +246,7 @@ Error: the routing contract is not satisfied: `write` is the first non-readonly 
 this turn has already written 8 distinct files and `write` would make `src/late.ts` the 9th, beyond the 8 the deployment allows; approve only if the wider change is intended
 ```
 
-计数的是不同**路径**，不是写入次数，因此反复编辑同一个文件的一轮不会因为编辑本身被计价——广度才是未经审阅的一轮 diff 无法挽回的东西。已在集合中的路径是免费的。
+计数的是不同**路径**，不是写入次数，因此反复编辑同一个文件的一轮不会因为编辑本身被计价——广度才是未经审阅的一轮 diff 无法挽回的东西。已在集合中的路径是免费的。以 `patchArgument` 代替 `pathArgument` 的 `writeTools` 条目按补丁的 `*** Add File`、`*** Update File`、`*** Move to` 与 `*** Delete File` 头所命名的文件为整条调用计价：跨过预算的第一个头就是拒绝理由里点名的文件，整条调用作为一次审批决定，绝不会写一半。
 
 只有未报错完成的调用才会花掉预算。被拒绝或失败的调用同样会走到 `tools/post-execute`，把它计入等于把预算花在从未落盘的写入上——一个不断提出新路径的模型会在什么都没写的情况下耗尽额度。
 
@@ -369,7 +370,7 @@ Error: unknown tool "bashh" — did you mean "bash"?
 
 ```
 Guardrails: OBSERVE MODE — 15 of 15 rails armed, nothing is refused (config 3f2a9c1b).
-plan-mode denial: write, edit, str_replace_editor
+plan-mode denial: write, edit, str_replace_editor, apply_patch
 repeat approval: after 5 identical calls
 ...
 command guard: 2 tool(s), 3 pattern(s)
@@ -403,7 +404,7 @@ node --import tsx/esm apps/cli/src/bin.ts --profile headless --patch plugins/pri
     - id: prism-guardrails
       name: '../../lib/index.js'
       config:
-        planDeniedTools: [write, edit, str_replace_editor]
+        planDeniedTools: [write, edit, str_replace_editor, apply_patch]
         repeatAskAfter: 5
         maxStepsPerTurn: 200
         unfinishedTodoContinuations: 3
@@ -411,6 +412,7 @@ node --import tsx/esm apps/cli/src/bin.ts --profile headless --patch plugins/pri
         writeTools:
           - { tool: write, pathArgument: file_path, contentArgument: content }
           - { tool: edit, pathArgument: file_path, contentArgument: new_string }
+          - { tool: apply_patch, patchArgument: input }
         maxWrittenFilesPerTurn: 8
         requirePonytailUpgradePaths: true
         dependencyManifests: [package.json]

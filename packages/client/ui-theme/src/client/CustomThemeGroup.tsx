@@ -6,9 +6,9 @@
  * Reset restores the schema defaults. Picker drags commit on settle so a
  * continuous drag does not write the settings document per movement.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
-import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   CUSTOM_PRESET_NAME_MAX, CUSTOM_PRESETS_MAX, DEFAULT_CUSTOM_ACCENT, DEFAULT_CUSTOM_CANVAS, DEFAULT_CUSTOM_SCHEME,
   codePointLength, isHexColor, type CustomThemeInputs, type CustomThemePreset,
@@ -62,7 +62,13 @@ interface ColorFieldProps {
  */
 function ColorField({ value, presets, label, inputLabel, onCommit }: ColorFieldProps) {
   const [draft, setDraft] = useState(value)
-  useEffect(() => { setDraft(value) }, [value])
+  const [prevValue, setPrevValue] = useState(value)
+  // Reset the draft while rendering when the committed color changes from
+  // outside; an effect reset would commit one stale picker frame first.
+  if (prevValue !== value) {
+    setPrevValue(value)
+    setDraft(value)
+  }
   useEffect(() => {
     if (draft === value || !isHexColor(draft)) return
     const timer = window.setTimeout(() => { onCommit(draft) }, PICKER_COMMIT_MS)
@@ -185,6 +191,8 @@ function PresetField({ presets, nameLabel, placeholder, saveLabel, deleteLabel, 
 export function CustomThemeGroup({ t, setCustom, saveCustomPreset, deleteCustomPreset, useStore }: CustomThemeGroupProps) {
   const custom = useStore(s => s.custom)
   const customPresets = useStore(s => s.customPresets)
+  const commitCanvas = useCallback((hex: string): void => { setCustom({ canvas: hex }) }, [setCustom])
+  const commitAccent = useCallback((hex: string): void => { setCustom({ accent: hex }) }, [setCustom])
   const dirty = custom.scheme !== DEFAULT_CUSTOM_SCHEME
     || custom.canvas !== DEFAULT_CUSTOM_CANVAS
     || custom.accent !== DEFAULT_CUSTOM_ACCENT
@@ -221,14 +229,14 @@ export function CustomThemeGroup({ t, setCustom, saveCustomPreset, deleteCustomP
         presets={CANVAS_PRESETS}
         label={t('appearance.customCanvas')}
         inputLabel={t('appearance.customCanvasInput')}
-        onCommit={(hex) => { setCustom({ canvas: hex }) }}
+        onCommit={commitCanvas}
       />
       <ColorField
         value={custom.accent}
         presets={ACCENT_PRESETS}
         label={t('appearance.customAccent')}
         inputLabel={t('appearance.customAccentInput')}
-        onCommit={(hex) => { setCustom({ accent: hex }) }}
+        onCommit={commitAccent}
       />
       <PresetField
         presets={customPresets}

@@ -1,8 +1,8 @@
 /** Shared Web renderer for Client menu contributions. */
-import { useMemo } from 'react'
-import { Menu, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsStore, PropsRenderSlots, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useMemo } from 'react'
+import { Menu, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsStore, PropsRenderSlots, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Shortcuts, ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { createMenuStore } from './store.ts'
@@ -54,6 +54,7 @@ export function MenuOverlay({ useStore, actions, renderSlot, close, select, retu
   // A shared button anchors the card to its live control so no side covers it;
   // pointer and keyboard gestures keep the captured point.
   const anchorRef = useMemo(() => triggerElement === null ? undefined : { current: triggerElement }, [triggerElement])
+  const dismissNotice = useCallback(() => { actions.notify(null) }, [actions])
   return <>
     <Menu key={occurrence} open={target !== null} anchor={null} portal autoFocus contextual returnFocus={returnFocus}
       submenuBackLabel={t('back')} isExternalTrigger={isContextMenuTrigger}
@@ -65,6 +66,6 @@ export function MenuOverlay({ useStore, actions, renderSlot, close, select, retu
     </Menu>
     {notice !== null && <Toast key={notice.id} text={notice.text}
       {...notice.action === undefined ? {} : { actions: [notice.action] }}
-      {...notice.success ? { tone: 'success' as const } : {}} onDone={() => { actions.notify(null) }} />}
+      {...notice.success ? { tone: 'success' as const } : {}} onDone={dismissNotice} />}
   </>
 }

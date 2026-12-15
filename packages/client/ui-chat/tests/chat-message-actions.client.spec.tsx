@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { zh } from '../src/client/locale.ts'
 import { ChatMessageActionsProvider, useMessageContextMenu } from '../src/client/chat/chat-message-actions.tsx'
 import type { ChatMessageActions } from '../src/client/chat/chat-message-actions.tsx'

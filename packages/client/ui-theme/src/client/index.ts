@@ -10,7 +10,7 @@
  * sizes together.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
+import type { BoundActions, RootStandardSourceContribution, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { NormalizedBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 // Type-only: the ctx.configForms Context merge. Cross-plugin collaboration
@@ -24,7 +24,7 @@ import type { AppearanceSectionInjected } from './AppearanceSection.tsx'
 import { AppearanceSection } from './AppearanceSection.tsx'
 import { projectThemeGallery } from './gallery.ts'
 import { createAppearanceSectionStore } from './settings-store.ts'
-import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
 import { installThemeStyles } from './styles.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type ThemeKey } from './locales.ts'
@@ -56,10 +56,24 @@ export type {
 /** Namespace owning this feature's settings-row copy. */
 export const SETTINGS_NS = 'settings.theme'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Appearance settings row's copy. */
     'settings.theme': ThemeKey
+  }
+  interface GlobalStandardProps {
+    /**
+     * Select from the current theme snapshot; the component rerenders when the selected value changes. A plugin whose
+     * components read it injects `theme`, so it starts after the prop is published and unloads when it is withdrawn.
+     *
+     * Branch light and dark presentation only on `active.colorScheme` (`'light' | 'dark'`): `preference` may be
+     * `system`, and `active.id` may name a registered custom theme. To follow palette changes, select `s => s.active`:
+     * it is a new object when the theme switches or a token override layer changes.
+     * @param selector - derives the value the component uses from the snapshot.
+     * @param isEqual - optional equality for the selected value; `Object.is` when omitted.
+     * @returns the selected value for the current snapshot.
+     */
+    useTheme: SnapshotSelectorHook<ThemeSnapshot>
   }
 }
 
@@ -759,6 +773,15 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-theme: settings dictionaries')
   const host = ctx.configForms.get<ThemeSettings>(THEME_SETTINGS_NAMESPACE)
   const theme = new ThemeRuntime(ctx, host)
+  // Published before the service, so a plugin that injects `theme` always finds `useTheme`.
+  ctx.slots.provideRoot({
+    hooks: {
+      theme: {
+        getSnapshot: () => theme.getTheme(),
+        subscribe: listener => ctx.on('theme/change', () => { listener() }),
+      },
+    },
+  } satisfies RootStandardSourceContribution)
   ctx.provide('theme', theme)
   installIconSprite(ctx, theme.getTheme().active.icons)
   const t = ctx.locale.bind(SETTINGS_NS)

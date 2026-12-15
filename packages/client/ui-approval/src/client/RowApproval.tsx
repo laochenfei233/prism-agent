@@ -1,6 +1,7 @@
 // PRISM-DIVERGENCE: replay list in docs/compose/spec/approval-panel.md (S5).
 /** One Session row's pending approval: its summary, and its decisions when the list carries them. */
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ApprovalRowProps } from './contract/slots.ts'
 import { PendingApproval } from './contract/slots.ts'
 import { useApprovalAnswer } from './use-approval-answer.ts'
@@ -51,6 +52,8 @@ function RowApprovalLine({ pending, summary, actionable, displayTitle, t }: {
   t: ApprovalRowProps['t']
 }) {
   const { answered, answer } = useApprovalAnswer(pending)
+  const reject = useCallback((): void => { answer('rejected') }, [answer])
+  const allowOnce = useCallback((): void => { answer('allowed-once') }, [answer])
   return (
     <div className={css.line} data-row-approval={pending.toolName} aria-busy={answered}>
       <span className={css.summary} title={summary}>{summary}</span>
@@ -66,7 +69,7 @@ function RowApprovalLine({ pending, summary, actionable, displayTitle, t }: {
                 className={css.reject}
                 disabled={answered}
                 aria-label={t('rejectFor', { title: displayTitle })}
-                onClick={() => { answer('rejected') }}
+                onClick={reject}
               >
                 {t('reject')}
               </Button>
@@ -75,7 +78,7 @@ function RowApprovalLine({ pending, summary, actionable, displayTitle, t }: {
                 size="sm"
                 disabled={answered}
                 aria-label={t('allowOnceFor', { title: displayTitle })}
-                onClick={() => { answer('allowed-once') }}
+                onClick={allowOnce}
               >
                 {t('allowOnce')}
               </Button>

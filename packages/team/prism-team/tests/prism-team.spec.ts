@@ -15,11 +15,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TeamTaskId } from '@deepseek-ai/dsh-agent-team'
 import type { TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import type { SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
@@ -27,7 +29,8 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as PrismTeam from '../src/index.ts'
 
@@ -109,18 +112,22 @@ async function harness(
   tasks: TeamTaskView[]
 }> {
   const ctx = new Context()
+  // createLiveSession publishes through the Store over a provider, so the
+  // Memory provider must be live before the Store mounts.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeRoot)
   await ctx.plugin(CommandRuntime)
 
   const names = ['lead', ...teammates]
   const agents: Agent[] = []
   for (const member of names) {
     const isLead = member === 'lead'
-    const session = ctx.sessions.create(SessionId(member), {
+    const session = await createLiveSession(ctx, {
+      id: SessionId(member),
       meta: isLead ? { cwd: root } : { cwd: root, origin: 'subagent' },
     })
     const key = { id: session.id, session, inject: () => undefined } as unknown as Agent
@@ -190,16 +197,10 @@ async function executeAs(
   name: string,
   args: unknown,
 ): Promise<Awaited<ReturnType<typeof executeToolFixture>>> {
-  const toolSet = await ctx.tools.resolve({
-    agent, modelSelection: { provider: 'test', model: 'test' }, signal: SIGNAL,
+  return await executeToolFixture(ctx, {
+    callId: ToolCallId(callId), name, arguments: args, signal: SIGNAL, agent,
+    toolStep: ToolStep.capture(ctx.tools, agent),
   })
-  try {
-    return await executeToolFixture(ctx, {
-      callId: ToolCallId(callId), name, arguments: args, signal: SIGNAL, agent, toolSet,
-    })
-  } finally {
-    toolSet.dispose()
-  }
 }
 
 /** Register a stand-in for the shipped `write` tool. */
@@ -257,7 +258,7 @@ describe('report ledger', () => {
 describe('member installation', () => {
   it('leaves a non-member session with no section, no command, and no write check', async () => {
     const { ctx } = await harness()
-    const stranger = { id: SessionId('stranger'), session: ctx.sessions.create(SessionId('stranger')), ctx } as unknown as Agent
+    const stranger = { id: SessionId('stranger'), session: await createLiveSession(ctx, { id: SessionId('stranger') }), ctx } as unknown as Agent
 
     expect(await promptOf(ctx, stranger)).not.toContain('PRISM TEAM')
     expect(await run(ctx, stranger, '/team')).toContain('this session is not a Team member')
@@ -313,7 +314,7 @@ describe('/team', () => {
 
   it('refuses a session that is not on a team', async () => {
     const { ctx } = await harness()
-    const stranger = { id: SessionId('stranger'), session: ctx.sessions.create(SessionId('stranger')), ctx } as unknown as Agent
+    const stranger = { id: SessionId('stranger'), session: await createLiveSession(ctx, { id: SessionId('stranger') }), ctx } as unknown as Agent
     expect(await run(ctx, stranger, '/team')).toContain('this session is not a Team member')
   })
 })

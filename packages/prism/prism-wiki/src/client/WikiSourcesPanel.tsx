@@ -5,10 +5,10 @@
  * @module @prism/prism-wiki/src/client/WikiSourcesPanel
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   Button, Input, PathLabel, StateDot, Tag, type TagTone,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WikiCandidateSourceKind, WikiCandidateStatus } from '../types.ts'
 import type {
   WikiCandidateAddRequest, WikiCandidateDismissRequest, WikiCandidateMutationValue,
@@ -91,7 +91,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
 
   useEffect(() => { void refreshAll() }, [refreshAll])
 
-  const submitCandidate = async (): Promise<void> => {
+  const submitCandidate = useCallback(async (): Promise<void> => {
     setBusyId('candidate-add')
     try {
       await face.candidateAdd({ title: candTitle.trim(), summary: candSummary.trim() })
@@ -105,9 +105,9 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [candSummary, candTitle, face, onFailure, refreshAll, t])
 
-  const approveCandidate = async (candidateId: string): Promise<void> => {
+  const approveCandidate = useCallback(async (candidateId: string): Promise<void> => {
     setBusyId(candidateId)
     try {
       const receipt = await face.reviewDispatch({ kind: 'candidate', candidateId })
@@ -118,9 +118,9 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [face, onFailure, refreshAll, t])
 
-  const dismissCandidate = async (id: string): Promise<void> => {
+  const dismissCandidate = useCallback(async (id: string): Promise<void> => {
     setBusyId(id)
     try {
       await face.candidateDismiss({ id })
@@ -131,9 +131,9 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [face, onFailure, refreshAll, t])
 
-  const submitSource = async (): Promise<void> => {
+  const submitSource = useCallback(async (): Promise<void> => {
     setBusyId('source-add')
     try {
       const added = await face.sourceAdd({ path: sourcePath.trim(), text: sourceText })
@@ -147,9 +147,9 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [face, onFailure, refreshAll, sourcePath, sourceText, t])
 
-  const reviewSource = async (path: string): Promise<void> => {
+  const reviewSource = useCallback(async (path: string): Promise<void> => {
     setBusyId(`src:${path}`)
     try {
       const receipt = await face.reviewDispatch({ kind: 'source', path })
@@ -159,9 +159,9 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [face, onFailure, t])
 
-  const inspectSource = async (path: string): Promise<void> => {
+  const inspectSource = useCallback(async (path: string): Promise<void> => {
     setBusyId(`read:${path}`)
     try {
       setPreview(await face.source({ path }))
@@ -170,14 +170,39 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
     } finally {
       setBusyId(null)
     }
-  }
+  }, [face, onFailure, t])
+
+  const toggleCandidateForm = useCallback((): void => { setShowCandidateForm(open => !open) }, [])
+  const changeCandidateTitle = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setCandTitle(event.target.value)
+  }, [])
+  const submitCandidateClick = useCallback((): void => { void submitCandidate() }, [submitCandidate])
+  const cancelCandidateForm = useCallback((): void => { setShowCandidateForm(false) }, [])
+  const approveCandidateClick = useCallback((candidateId: string): (() => void) => {
+    return (): void => { void approveCandidate(candidateId) }
+  }, [approveCandidate])
+  const dismissCandidateClick = useCallback((id: string): (() => void) => {
+    return (): void => { void dismissCandidate(id) }
+  }, [dismissCandidate])
+  const toggleSourceForm = useCallback((): void => { setShowSourceForm(open => !open) }, [])
+  const changeSourcePath = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setSourcePath(event.target.value)
+  }, [])
+  const submitSourceClick = useCallback((): void => { void submitSource() }, [submitSource])
+  const cancelSourceForm = useCallback((): void => { setShowSourceForm(false) }, [])
+  const inspectSourceClick = useCallback((path: string): (() => void) => {
+    return (): void => { void inspectSource(path) }
+  }, [inspectSource])
+  const reviewSourceClick = useCallback((path: string): (() => void) => {
+    return (): void => { void reviewSource(path) }
+  }, [reviewSource])
 
   return (
     <div className={css.columns}>
       <section className={css.workbenchCard}>
         <div className={css.healthHead}>
           <h2 className={css.sectionTitle}>{t('candidatesTitle')}</h2>
-          <Button variant="outline" onClick={() => { setShowCandidateForm(open => !open) }}>
+          <Button variant="outline" onClick={toggleCandidateForm}>
             {t('candidateNewToggle')}
           </Button>
         </div>
@@ -190,7 +215,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
               <Input
                 value={candTitle}
                 placeholder={t('candidateTitlePlaceholder')}
-                onChange={(event) => { setCandTitle(event.target.value) }}
+                onChange={changeCandidateTitle}
               />
             </label>
             <label className={css.field}>
@@ -204,10 +229,10 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
               />
             </label>
             <div className={css.actions}>
-              <Button variant="primary" disabled={busyId !== null} onClick={() => { void submitCandidate() }}>
+              <Button variant="primary" disabled={busyId !== null} onClick={submitCandidateClick}>
                 {t('candidateSubmit')}
               </Button>
-              <Button variant="ghost" onClick={() => { setShowCandidateForm(false) }}>{t('cancel')}</Button>
+              <Button variant="ghost" onClick={cancelCandidateForm}>{t('cancel')}</Button>
             </div>
           </div>
         )}
@@ -233,7 +258,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                       variant="primary"
                       size="sm"
                       disabled={busyId !== null}
-                      onClick={() => { void approveCandidate(candidate.id) }}
+                      onClick={approveCandidateClick(candidate.id)}
                     >
                       {t('candidateApprove')}
                     </Button>
@@ -241,7 +266,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                       variant="ghost"
                       size="sm"
                       disabled={busyId !== null}
-                      onClick={() => { void dismissCandidate(candidate.id) }}
+                      onClick={dismissCandidateClick(candidate.id)}
                     >
                       {t('candidateDismiss')}
                     </Button>
@@ -256,7 +281,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
       <section className={css.section}>
         <div className={css.healthHead}>
           <h3 className={css.sectionTitle}>{t('rawSourcesTitle')}</h3>
-          <Button variant="outline" onClick={() => { setShowSourceForm(open => !open) }}>
+          <Button variant="outline" onClick={toggleSourceForm}>
             {t('rawSourceAddToggle')}
           </Button>
         </div>
@@ -269,7 +294,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                 <Input
                   value={sourcePath}
                   placeholder={t('rawSourcePathPlaceholder')}
-                  onChange={(event) => { setSourcePath(event.target.value) }}
+                  onChange={changeSourcePath}
                 />
               </label>
               <label className={css.field}>
@@ -302,10 +327,10 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
               />
             </label>
             <div className={css.actions}>
-              <Button variant="primary" disabled={busyId !== null} onClick={() => { void submitSource() }}>
+              <Button variant="primary" disabled={busyId !== null} onClick={submitSourceClick}>
                 {t('rawSourceSubmit')}
               </Button>
-              <Button variant="ghost" onClick={() => { setShowSourceForm(false) }}>{t('cancel')}</Button>
+              <Button variant="ghost" onClick={cancelSourceForm}>{t('cancel')}</Button>
             </div>
           </div>
         )}
@@ -326,7 +351,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                     variant="ghost"
                     size="sm"
                     disabled={busyId !== null}
-                    onClick={() => { void inspectSource(src.path) }}
+                    onClick={inspectSourceClick(src.path)}
                   >
                     {t('rawSourcePreview')}
                   </Button>
@@ -335,7 +360,7 @@ export function WikiSourcesPanel({ t, face, onOpenPage, onFailure }: WikiSources
                       variant="outline"
                       size="sm"
                       disabled={busyId !== null}
-                      onClick={() => { void reviewSource(src.path) }}
+                      onClick={reviewSourceClick(src.path)}
                     >
                       {t('rawSourceReview')}
                     </Button>

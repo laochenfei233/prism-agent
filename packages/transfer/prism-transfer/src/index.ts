@@ -17,18 +17,13 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, opendir, rm, stat } from 'node:fs/promises'
 import { once } from 'node:events'
 import { isAbsolute, join } from 'node:path'
-import { performance } from 'node:perf_hooks'
 import { randomUUID } from 'node:crypto'
-import { scheduler } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionEvent, SessionHeader, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 // Type-only: the ctx.sessionQuery, ctx.sessions, and ctx.dshHomePath merges
-// the export surfaces read through, and the ctx.sessionProjectionCache merge
-// the import checkpoint folds into.
+// the export surfaces read through.
 import type {} from '@deepseek-ai/dsh-session-query'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import { asTransferError, TransferError } from './errors.ts'
 import {
   exportFilename,
@@ -102,40 +97,6 @@ export function apply(ctx: Context): void {
     requestBody: 'buffered',
     fetch: async request => settingsResponse(ctx, request),
   }), 'prism-transfer: settings application')
-}
-
-/** Bound on waiting for the restored row's fire-and-forget cache write. */
-const CHECKPOINT_DRAIN_TIMEOUT_MS = 2_000
-/** Poll interval while waiting for that cache write to become readable. */
-const CHECKPOINT_DRAIN_POLL_MS = 5
-
-/**
- * Fold one restored log into the mounted projection cache, which is what the
- * cold Session list reads a stored Session's title from. A log written
- * outside the live Session lifecycle would otherwise list without its title.
- * A composition without the cache still imports; its rows list without
- * cached projections until the Session is opened.
- * @param ctx - Host context carrying the optional projection cache.
- * @param header - the stored Session header.
- * @param events - the Session's complete log in seq order.
- */
-async function checkpointInto(
-  ctx: Context,
-  header: SessionHeader,
-  events: readonly SessionEvent[],
-): Promise<void> {
-  // Looked up per write: the cache service may initialize after this plugin.
-  const cache = ctx.get('sessionProjectionCache')
-  if (cache === undefined) return
-  const snapshot = cache.coldSnapshot(header, brandNumber<SessionLogOffset>(0), events)
-  // No served value means no registered unit has a client view, so the row
-  // could never become readable and waiting would only delay the import.
-  if (Object.keys(snapshot.values).length === 0) return
-  const deadline = performance.now() + CHECKPOINT_DRAIN_TIMEOUT_MS
-  while (cache.cachedSnapshot(header) === undefined) {
-    if (performance.now() >= deadline) return
-    await scheduler.wait(CHECKPOINT_DRAIN_POLL_MS)
-  }
 }
 
 /** Read the harness home from the boot-provided path helper. */
@@ -290,9 +251,6 @@ async function importResponse(
       attachments: ctx.attachments,
       settings: ctx.settings,
       homePath: dshHomeOf(ctx),
-      projections: {
-        checkpoint: (header: SessionHeader, events: readonly SessionEvent[]) => checkpointInto(ctx, header, events),
-      },
     }
     void runImport(deps, {
       archivePath: spoolPath,

@@ -6,6 +6,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 // Type-only: activate the `main` keyed slot and the global standard seats this
 // page's composed props derive from.
@@ -189,6 +190,8 @@ function standardSeats() {
     useSessionAccess: unused,
     useContextMenu: unused,
     useWorkspaceAccess: unused,
+    ...responsiveHooks(),
+    ...themeHooks(),
   }
 }
 

@@ -6,7 +6,7 @@
  */
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SpeechSettingsStore, type SpeechServiceConfig, type SpeechServiceEdits } from './store.ts'
 import css from './SpeechSection.module.css'
 
@@ -34,29 +34,29 @@ export function SpeechSection(props: SpeechSectionProps): ReactNode {
     <div className={css.page}>
       {state.available
         ? (
-            <div className={css.card}>
-              <div className={css.cardHead}>
-                <span className={css.cardTitle}>{t('defaultRecognizer')}</span>
-              </div>
-              {state.roster === undefined
-                ? <p className={css.hint}>{t('rosterUnavailable')}</p>
-                : (
-                    <div className={css.field}>
-                      <select
-                        id='speech-default-recognizer'
-                        aria-label={t('defaultRecognizer')}
-                        className={css.select}
-                        value={state.roster.selected}
-                        onChange={event => { void store.selectProvider(event.target.value).then(refusal => { setSelectNotice(refusal) }) }}
-                      >
-                        {state.roster.providers.map(provider =>
-                          <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-                      </select>
-                    </div>
-                  )}
-              {selectNotice !== undefined && <p className={css.error}>{selectNotice}</p>}
+          <div className={css.card}>
+            <div className={css.cardHead}>
+              <span className={css.cardTitle}>{t('defaultRecognizer')}</span>
             </div>
-          )
+            {state.roster === undefined
+              ? <p className={css.hint}>{t('rosterUnavailable')}</p>
+              : (
+                <div className={css.field}>
+                  <select
+                    id='speech-default-recognizer'
+                    aria-label={t('defaultRecognizer')}
+                    className={css.select}
+                    value={state.roster.selected}
+                    onChange={(event) => { void store.selectProvider(event.target.value).then((refusal) => { setSelectNotice(refusal) }) }}
+                  >
+                    {state.roster.providers.map(provider =>
+                      <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+                  </select>
+                </div>
+              )}
+            {selectNotice !== undefined && <p className={css.error}>{selectNotice}</p>}
+          </div>
+        )
         : <div className={css.card}><p className={css.hint}>{t('rosterUnavailable')}</p></div>}
       {state.services.map((service, index) => (
         <ServiceCard
@@ -132,7 +132,7 @@ function ServiceCard(props: {
             const ref = apiKeyEnv.current?.value ?? ''
             const value = keyValue.current?.value ?? ''
             if (ref.length === 0 || value.length === 0) return
-            void store.storeKey(ref, value).then(refusal => { setKeyNotice(refusal) })
+            void store.storeKey(ref, value).then((refusal) => { setKeyNotice(refusal) })
           }}
         >{t('keySet')}</button>
         {keyConfigured === true && (
@@ -142,7 +142,7 @@ function ServiceCard(props: {
             onClick={() => {
               const ref = apiKeyEnv.current?.value ?? ''
               if (ref.length === 0) return
-              void store.removeKey(ref).then(refusal => { setKeyNotice(refusal) })
+              void store.removeKey(ref).then((refusal) => { setKeyNotice(refusal) })
             }}
           >{t('keyRemove')}</button>
         )}

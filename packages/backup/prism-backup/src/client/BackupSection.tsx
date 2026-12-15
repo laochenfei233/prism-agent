@@ -6,13 +6,13 @@
  * report only whether the Host holds one.
  */
 
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import {
   Button, Checkbox, SegmentedControl, SettingsForm, SettingsSecretField, SettingsValueField,
   Tag, fileSizeText,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BackupLocaleKey } from './locales.ts'
 import type { BackupSectionFace, BackupSecretTexts } from './page-controller.ts'
 import css from './BackupSection.module.css'
@@ -57,6 +57,8 @@ function TextField(props: {
   readonly edit: (field: string, text: string) => void
   readonly reset: (field: string) => void
 }): ReactNode {
+  const editField = useCallback((text: string): void => { props.edit(props.field, text) }, [props.edit, props.field])
+  const resetField = useCallback((): void => { props.reset(props.field) }, [props.reset, props.field])
   return (
     <SettingsValueField
       id={props.id}
@@ -68,8 +70,8 @@ function TextField(props: {
       invalidLabel={props.t('invalidNumber')}
       disabled={props.disabled}
       {...props.draft}
-      onEdit={(text) => { props.edit(props.field, text) }}
-      onReset={() => { props.reset(props.field) }}
+      onEdit={editField}
+      onReset={resetField}
     />
   )
 }
@@ -88,13 +90,14 @@ function ToggleField(props: {
   readonly edit: (field: string, text: string) => void
 }): ReactNode {
   const checked = props.draft.text === 'true'
+  const toggleChecked = useCallback((): void => { props.edit(props.field, checked ? 'false' : 'true') }, [props.edit, props.field, checked])
   return (
     <div className={css.toggle}>
       <Checkbox
         checked={checked}
         label={props.label}
         disabled={props.disabled}
-        onChange={() => { props.edit(props.field, checked ? 'false' : 'true') }}
+        onChange={toggleChecked}
       />
       <p className={css.hint}>{props.hint}</p>
     </div>
@@ -118,6 +121,7 @@ function PasswordField(props: {
   readonly edit: (field: string, text: string) => void
   readonly onClear: () => void
 }): ReactNode {
+  const editField = useCallback((text: string): void => { props.edit(props.field, text) }, [props.edit, props.field])
   return (
     <div className={css.password}>
       <SettingsSecretField
@@ -128,7 +132,7 @@ function PasswordField(props: {
         configured={props.configured}
         stateLabel={props.configured ? props.t('secretStored') : props.t('secretMissing')}
         disabled={props.disabled}
-        onEdit={(text) => { props.edit(props.field, text) }}
+        onEdit={editField}
       />
       {props.configured
         ? (
@@ -153,6 +157,10 @@ export function BackupSection(props: BackupSectionProps): ReactNode {
   const disabled = !form.writable
   const target = form.fields.targetType.text
   const phase = run.phase
+  const editTarget = useCallback((value: string): void => { props.edit('targetType', value) }, [props.edit])
+  const clearWebdavSecret = useCallback((): void => { props.clearSecret('webdav-password') }, [props.clearSecret])
+  const clearS3Secret = useCallback((): void => { props.clearSecret('s3-secret-key') }, [props.clearSecret])
+  const clearSmbSecret = useCallback((): void => { props.clearSecret('smb-password') }, [props.clearSecret])
   return (
     <section className={css.section}>
       <p className={css.notice}>{t('warning')}</p>
@@ -181,7 +189,7 @@ export function BackupSection(props: BackupSectionProps): ReactNode {
               { value: 's3', label: t('targetS3') },
               { value: 'smb', label: t('targetSmb') },
             ]}
-            onChange={(value) => { props.edit('targetType', value) }}
+            onChange={editTarget}
           />
           {target === 'webdav'
             ? (
@@ -221,21 +229,21 @@ export function BackupSection(props: BackupSectionProps): ReactNode {
             ? (
               <PasswordField id="prism-backup-webdav-password" field="webdavPassword" text={form.secretText.webdavPassword}
                 configured={run.secrets['webdav-password']} label={t('webdavPassword')} hint={t('passwordHint')}
-                disabled={disabled} t={t} edit={props.edit} onClear={() => { props.clearSecret('webdav-password') }} />
+                disabled={disabled} t={t} edit={props.edit} onClear={clearWebdavSecret} />
             )
             : null}
           {target === 's3'
             ? (
               <PasswordField id="prism-backup-s3-secret" field="s3SecretKey" text={form.secretText.s3SecretKey}
                 configured={run.secrets['s3-secret-key']} label={t('s3SecretKey')} hint={t('passwordHint')}
-                disabled={disabled} t={t} edit={props.edit} onClear={() => { props.clearSecret('s3-secret-key') }} />
+                disabled={disabled} t={t} edit={props.edit} onClear={clearS3Secret} />
             )
             : null}
           {target === 'smb'
             ? (
               <PasswordField id="prism-backup-smb-password" field="smbPassword" text={form.secretText.smbPassword}
                 configured={run.secrets['smb-password']} label={t('smbPassword')} hint={t('passwordHint')}
-                disabled={disabled} t={t} edit={props.edit} onClear={() => { props.clearSecret('smb-password') }} />
+                disabled={disabled} t={t} edit={props.edit} onClear={clearSmbSecret} />
             )
             : null}
           <TextField id="prism-backup-remote-dir" field="remoteDir" draft={form.fields.remoteDir}

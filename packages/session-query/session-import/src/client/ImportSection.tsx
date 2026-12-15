@@ -9,9 +9,9 @@
  * @module @prism/prism-session-import/client/ImportSection
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Checkbox, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SESSION_IMPORT_CANDIDATES_ROUTE, SESSION_IMPORT_ROUTE } from '../routes.ts'
 import { isImportSourceId } from '../source-ids.ts'
 import type {
@@ -208,7 +208,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
   const [mergeAcknowledged, setMergeAcknowledged] = useState(false)
   const requestSeq = useRef(0)
 
-  const loadSources = (): void => {
+  const loadSources = useCallback((): void => {
     const seq = ++requestSeq.current
     setCandidates(null)
     setError(null)
@@ -224,7 +224,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
     }).catch((reason: unknown) => {
       if (seq === requestSeq.current) setError(reason instanceof Error ? reason.message : String(reason))
     })
-  }
+  }, [t])
 
   useEffect(() => {
     loadSources()
@@ -262,7 +262,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
   const planning = phase === 'planning'
   const importing = phase === 'importing'
 
-  const runImport = (confirmMerge: boolean): void => {
+  const runImport = useCallback((confirmMerge: boolean): void => {
     if (plan === null || ids.length === 0) return
     setMergeOpen(false)
     setError(null)
@@ -283,13 +283,35 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
       setError(reason instanceof Error ? reason.message : String(reason))
       setPhase('preview')
     })
-  }
+  }, [ids, plan, t])
 
-  const toggle = (id: string, checked: boolean): void => {
+  const toggle = useCallback((id: string, checked: boolean): void => {
     setIncluded(current => checked
       ? [...current, id]
       : current.filter(candidate => candidate !== id))
-  }
+  }, [])
+
+  const groupToggle = useCallback((rowId: string): ((next: boolean) => void) => {
+    return (next: boolean): void => { toggle(rowId, next) }
+  }, [toggle])
+
+  const startImport = useCallback((): void => {
+    if (merges.length > 0) {
+      setMergeAcknowledged(false)
+      setMergeOpen(true)
+    } else {
+      runImport(false)
+    }
+  }, [merges.length, runImport])
+
+  const restartImport = useCallback((): void => {
+    loadSources()
+    setPhase('sources')
+    setPlan(null)
+  }, [loadSources])
+
+  const closeMergeDialog = useCallback((): void => { setMergeOpen(false) }, [])
+  const confirmMergeImport = useCallback((): void => { runImport(true) }, [runImport])
 
   const unavailableText = (reason: SourceCandidate['reason']): string => {
     if (reason === 'current-home') return t('unavailableCurrentHome')
@@ -373,7 +395,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
             return <li key={id} className={css.project}>
               <Checkbox
                 checked={checked}
-                onChange={(next) => { toggle(id, next) }}
+                onChange={groupToggle(id)}
                 label={label}
                 className={css.projectCheck}
               />
@@ -399,14 +421,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
         <Button
           variant="primary"
           disabled={ids.length === 0 || importing}
-          onClick={() => {
-            if (merges.length > 0) {
-              setMergeAcknowledged(false)
-              setMergeOpen(true)
-            } else {
-              runImport(false)
-            }
-          }}
+          onClick={startImport}
         >
           {t('importButton')}
         </Button>
@@ -438,7 +453,7 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
       </details>}
       <footer className={css.actions}>
         <span />
-        <Button variant="primary" onClick={() => { loadSources(); setPhase('sources'); setPlan(null) }}>
+        <Button variant="primary" onClick={restartImport}>
           {t('importAnother')}
         </Button>
       </footer>
@@ -446,13 +461,13 @@ export function ImportSection({ t, renderSlot }: ImportSectionProps) {
 
     <Modal
       open={mergeOpen}
-      onClose={() => { setMergeOpen(false) }}
+      onClose={closeMergeDialog}
       title={t('mergeTitle')}
       closeLabel={t('close')}
       description={t('mergeBody')}
       footer={<>
-        <Button onClick={() => { setMergeOpen(false) }}>{t('cancel')}</Button>
-        <Button variant="primary" disabled={!mergeAcknowledged} onClick={() => { runImport(true) }}>
+        <Button onClick={closeMergeDialog}>{t('cancel')}</Button>
+        <Button variant="primary" disabled={!mergeAcknowledged} onClick={confirmMergeImport}>
           {t('confirmImport')}
         </Button>
       </>}

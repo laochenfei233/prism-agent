@@ -11,7 +11,7 @@ vi.mock('../src/client/brand/home-whale/renderer.ts', () => ({ attachPixelWhale:
 const attach = vi.mocked(attachPixelWhale)
 
 function handle() {
-  const whale = { play: vi.fn(), dispose: vi.fn() }
+  const whale = { play: vi.fn(), redraw: vi.fn(), dispose: vi.fn() }
   attach.mockReturnValueOnce(whale)
   return whale
 }

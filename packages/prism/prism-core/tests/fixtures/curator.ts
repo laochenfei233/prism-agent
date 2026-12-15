@@ -9,7 +9,10 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent, type Inbox, type PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { buildSessionHeader, checkSessionLog, SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MemoryDreamView, MemoryCuratorView, WikiCuratorView, WikiLintFindingView } from '../../src/passes.ts'
 import type { CuratorRowEntry, CuratorRowRequest } from '../../src/schedule.ts'
@@ -249,6 +252,21 @@ export function mountStubs(ctx: Context): {
   }
 }
 
+/** The Memory provider backing fixture sessions; Memory data holds no external resources. */
+const fixtureData = new MemorySessionDataService(new Context())
+
+/**
+ * One writable Session over fresh in-memory data for a hand-built agent identity.
+ * @param id - the session identity.
+ * @returns the independent Session.
+ */
+function fixtureSession(id: SessionId): Session {
+  return Session.fromData(new ArraySessionData(
+    checkSessionLog(id, buildSessionHeader(id), [], undefined, 'snapshot'),
+    fixtureData,
+  ), { mode: 'create' })
+}
+
 /**
  * One hand-built agent identity for the pre-step waterfall.
  * @param id - the session identity.
@@ -270,7 +288,7 @@ export function createAgent(id: string): Agent {
   return {
     id: sessionId,
     options: {},
-    session: Session.create(sessionId),
+    session: fixtureSession(sessionId),
     model: { current: () => undefined, select: () => {} },
     inbox,
     status: 'idle',

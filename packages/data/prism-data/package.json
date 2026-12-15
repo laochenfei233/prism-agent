@@ -1,7 +1,7 @@
 {
   "name": "@prism/prism-data",
   "description": "Data settings page: the harness home, relocating it to another directory, and the tabs that host backup and import/export",
-  "version": "0.2.3-alpha.2",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
@@ -53,7 +53,7 @@
     "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-home-paths": "workspace:*",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "dsh": {
     "client": {

@@ -28,7 +28,7 @@ export type { TransferSectionProps } from './TransferSection.tsx'
 export type { TransferFace } from './TransferSection.tsx'
 export type { TransferLocaleKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Transfer settings page copy. */
     'settings.transfer': TransferLocaleKey

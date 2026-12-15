@@ -1,6 +1,6 @@
 /** General settings feedback row opening the configured GitHub issues address. */
-import { IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './FeedbackRow.module.css'
 
 /** Injected share: the deployment's feedback destination. */

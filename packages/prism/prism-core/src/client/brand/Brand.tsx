@@ -1,5 +1,5 @@
-import { BrandWordmark, PrismBadgeLogo } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { BrandWordmark, PrismBadgeLogo } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 
 /** Props of the official brand-name occupant: the brand locale seat and nothing else. */

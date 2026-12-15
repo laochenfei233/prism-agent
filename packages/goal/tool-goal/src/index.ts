@@ -23,12 +23,14 @@ import {
   goalToolExecution,
   requireDirectHuman,
 } from './authority.ts'
+import type { GoalToolTurnReader } from './authority.ts'
+import { goalToolTurnProjectionDefinition } from './projection.ts'
 import { renderWrapupContext } from './wrapup.ts'
 
 export { goalToolExecution, requireDirectHuman, type GoalToolExecution } from './authority.ts'
 
 export const name = 'tool-goal'
-export const inject = ['agents', 'goals', 'tools', 'systemPrompt']
+export const inject = ['agents', 'goals', 'tools', 'systemPrompt', 'sessionProjections']
 
 /** Model policy and hard lower bounds for goal-state updates. */
 export interface Config {
@@ -185,9 +187,18 @@ function present(title: string, kind: 'read' | 'other', rawInput?: unknown): Gen
   return { card: 'generic', title, kind, ...rawInput === undefined ? {} : { rawInput } }
 }
 
-/** Register the three Codex-shaped goal tools and their shared policy section. */
-export function apply(ctx: Context, config: Config): void {
+/**
+ * Register the open-turn projection, then the three Codex-shaped goal tools
+ * that read it and their shared policy section. Invalid config rejects before
+ * anything registers.
+ * @param ctx - Plugin context carrying every {@link inject} service.
+ * @param config - Goal-tool policy.
+ * @returns after the projection, policy section, and tools are registered.
+ */
+export async function apply(ctx: Context, config: Config): Promise<void> {
   const resolved = resolveConfig(config)
+  const turnProjection = await ctx.sessionProjections.register(goalToolTurnProjectionDefinition)
+  const turnOf: GoalToolTurnReader = session => turnProjection.stateOf(session)
   ctx.systemPrompt.section({
     name: 'tool:goal',
     order: ctx.systemPrompt.getSectionOrder('TOOL_GOAL'),
@@ -197,11 +208,12 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.tools.register(defineTool({
     name: 'get_goal',
+    host: 'independent',
     description: GET_DESCRIPTION,
     parameters: {},
     output: GOAL_OUTPUT,
     execute(_args, exec) {
-      const execution = goalToolExecution(ctx, exec)
+      const execution = goalToolExecution(ctx, exec, turnOf)
       return Promise.resolve(goalValue(ctx.goals.get(execution.agent)))
     },
     presentCall: () => present('Read current goal', 'read'),
@@ -209,6 +221,7 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.tools.register(defineTool({
     name: 'create_goal',
+    host: 'independent',
     description: CREATE_DESCRIPTION,
     parameters: {
       objective: {
@@ -223,7 +236,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     output: GOAL_OUTPUT,
     execute(args, exec) {
-      const execution = goalToolExecution(ctx, exec)
+      const execution = goalToolExecution(ctx, exec, turnOf)
       requireDirectHuman(ctx, execution)
       const goal = ctx.goals.create(execution.agent, {
         objective: args.objective,
@@ -236,6 +249,7 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.tools.register(defineTool({
     name: 'update_goal',
+    host: 'independent',
     description: 'Update the current goal.',
     parameters: {
       goal_id: { type: 'string', required: true, description: 'Exact id returned by get_goal.' },
@@ -256,7 +270,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     output: GOAL_OUTPUT,
     execute(args, exec) {
-      const execution = goalToolExecution(ctx, exec)
+      const execution = goalToolExecution(ctx, exec, turnOf)
       const ref = goalRef(args.goal_id, args.revision)
       if (args.action === 'edit') {
         requireDirectHuman(ctx, execution)

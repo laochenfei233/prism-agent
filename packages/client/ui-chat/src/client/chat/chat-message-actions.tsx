@@ -7,10 +7,10 @@
  */
 import { createContext, useCallback, useContext, useMemo, useRef } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react'
-import { ContextMenu, useContextMenu, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ContextMenu, useContextMenu, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
-import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MessageMenuOpenState } from '../contract/slots.ts'
 
 /** Quote-preserving text the Chat view hands down to message bodies. */
@@ -39,7 +39,7 @@ export function ChatMessageActionsProvider({ actions, children }: {
 /** Attachments a message body needs to own its context menu. */
 export interface MessageContextMenu {
   /** Ref for the element whose text the menu acts on. */
-  ref: RefObject<HTMLDivElement>
+  ref: RefObject<HTMLDivElement | null>
   /** Suppress the browser menu and open the action menu at the press point. */
   onContextMenu: (event: ReactMouseEvent) => void
   /** The menu element, rendered inside the owning body. */

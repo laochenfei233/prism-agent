@@ -1,14 +1,14 @@
 /** Browser-safe request, result, and lifecycle vocabulary for the Session Remote service. */
 
 import type {} from '@deepseek-ai/dsh-agent/types'
-import type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'
 import type {
   ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType,
 } from '@deepseek-ai/dsh-attachment'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { LlmAttemptId, MessageId } from '@deepseek-ai/dsh-llm/types'
+import type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'
 import type { LlmModelBadge, TextBlock } from '@deepseek-ai/dsh-llm'
-import type { SessionId, SessionSeq, SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
+import type { SessionId, SessionOrigin, SessionSeq, SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -153,7 +153,7 @@ export interface SessionSummary {
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly cwd?: string
   readonly projections?: SessionProjectionHints
 }
@@ -176,8 +176,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/observation-ended': Record<string, never>
     /** No state arrived before the deadline; a timeout after a state returns its value instead. */
     'session/wait-timeout': Record<string, never>
-    'session/provider-credentials-unavailable': Record<string, never>
-    'session/provider-models-unavailable': { readonly provider: string }
     'session/model-unavailable': { readonly provider: string; readonly model: string }
     'session/conflict': {
       readonly sessionId: SessionId
@@ -305,6 +303,8 @@ export interface SessionForkRequest {
   readonly atSeq?: number
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
+  /** Durable classification of the child; omission creates an ordinary Session. */
+  readonly origin?: 'side'
 }
 
 /** Identity of a newly forked Session. */
@@ -431,7 +431,7 @@ export interface SessionWireHeader {
   readonly parentSession?: SessionId
   /** Whether the Session contains a fork-inherited prefix. */
   readonly isSeeded: boolean
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }
@@ -567,18 +567,21 @@ export interface SessionControlBaseline {
 }
 
 /**
- * Projection changes caused by one committed Session event; the Host emits one
- * update per event that changed at least one client-visible projection view.
+ * Projection changes published for one driven Session event: the Host emits one
+ * update per driven event that publishes at least one client-visible view; a
+ * batch append publishes only at the log's end, carrying the batch's final values.
  */
 export interface SessionProjectionUpdate {
   readonly sessionId: SessionId
-  /** Seq of the committed event that caused every listed change. */
+  /** Seq of the driven event: the log watermark every listed value reflects through. */
   readonly seq: number
   /**
-   * One entry per client-visible key whose view the event changed, in
+   * One entry per client-visible key whose view the event published, in
    * registration order without duplicate keys, with the key's new value as
-   * `val`. A key absent from `changes` is unchanged; unlike a baseline, absence
-   * does not mean an absent capability.
+   * `val`: a key appears when its view changed by `Object.is` since the prior
+   * publication, or when the unit is compared for the first time. A key absent
+   * from `changes` is unchanged; unlike a baseline, absence does not mean an
+   * absent capability.
    */
   readonly changes: readonly { readonly key: string; readonly val: SessionProjectionValue }[]
 }
@@ -658,10 +661,10 @@ export type SessionEventFrame =
   | { readonly type: 'ready' }
   | SessionEventEntry
 
-/** Projection changes caused by one committed event of the observed Session. */
+/** Projection changes published for one driven event of the observed Session. */
 export type SessionProjectionChange = { readonly type: 'projection' } & Omit<SessionProjectionUpdate, 'sessionId'>
 
-/** Subscription readiness without a baseline, followed by one change frame per committed event. */
+/** Subscription readiness without a baseline, followed by one change frame per driven event. */
 export type SessionProjectionFrame =
   | { readonly type: 'ready' }
   | SessionProjectionChange

@@ -27,7 +27,7 @@ kind: "package-bundle"
 
 通过插件管理器启用（它被列在出厂的可选 bundle 之中），或在某个 profile 的 bundle 列表中指名。请在 harness 启动所在的环境中设置 `DASHSCOPE_API_KEY`，或用 `credentials` 服务以该名存储；也可以在 `speech-to-text-dashscope` 行的 `apiKey` 上固定一个字面密钥。
 
-本 bundle 的补丁插入三行：[语音注册表](../speech-to-text/README.zh.md)（`defaultProvider: dashscope-funasr`）、以该 id 注册的 [DashScope 识别器](../speech-to-text-dashscope/README.zh.md)，以及[会议纪要工具](../tool-meeting-minutes/README.zh.md)。替换识别器意味着替换它那一行；工具与其结构集合保持不变。
+本 bundle 的补丁覆盖出厂基础 Bundle 声明的两条语音行（[语音注册表](../speech-to-text/README.zh.md)，`defaultProvider: dashscope-funasr`；以该 id 注册的 [DashScope 识别器](../speech-to-text-dashscope/README.zh.md)），并插入[会议纪要工具](../tool-meeting-minutes/README.zh.md)。替换识别器意味着替换它那一行；工具与其结构集合保持不变。
 
 本 bundle 与语音输入 bundle 共用同一个语音注册表。两者为不同识别器配置同一个 `defaultProvider`，因此一个部署应启用其中之一，而不是两者。
 

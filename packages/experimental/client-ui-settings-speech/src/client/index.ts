@@ -30,7 +30,7 @@ export type { SpeechLocaleKey } from './locales.ts'
 export type { SpeechRosterEntry, SpeechRosterView, SpeechSettingsOperations } from './operations.ts'
 export { SPEECH_HTTP_NAMESPACE, SpeechSettingsStore, type SpeechServiceConfig, type SpeechSettingsState } from './store.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Speech settings page copy. */
     'settings.speech': SpeechLocaleKey

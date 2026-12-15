@@ -1,12 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LlmRuntime, { LlmAdapter, ToolCallId, createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { ToolResultMessage } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, ToolResultMessage } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import PrismMicrocompact, {
   DEFAULTS,
@@ -20,6 +22,18 @@ import type { PrismMicrocompactConfig } from '@prism/prism-microcompact'
 
 const MODEL = 'test-model'
 const SIGNAL = new AbortController().signal
+
+/**
+ * One fresh Memory-backed session context with the Store's kernel states, owned
+ * by the calling test; the sessions it creates stay independent writable logs.
+ */
+async function sessionContext(): Promise<Context> {
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
+  return ctx
+}
 
 class WindowAdapter extends LlmAdapter {
   constructor(private readonly contextWindow: number | undefined) {
@@ -70,14 +84,14 @@ function agent(session: Session): Agent {
 }
 
 /** One routed tool step per turn with an oversized text result. */
-function toolSession(
+async function toolSession(
   resultCount: number,
   toolName: (turn: number) => string = () => 'read',
   chars = 300,
   withHeader = true,
   imageTurn = 0,
-): Session {
-  const session = Session.create(SessionId(`micro-${resultCount}-${chars}`))
+): Promise<Session> {
+  const session = await createUnpublishedSession(await sessionContext(), { id: SessionId(`micro-${resultCount}-${chars}`) })
   for (let turn = 1; turn <= resultCount; turn += 1) {
     const callId = ToolCallId(`call-${turn}`)
     session.append('turn/start', { turn })
@@ -199,8 +213,8 @@ describe('microcompact surface pass', () => {
     return new TokenMeter(ctx)
   }
 
-  it('clears stale results and keeps the most recent', () => {
-    const session = toolSession(6, () => 'read', 300, true, 2)
+  it('clears stale results and keeps the most recent', async () => {
+    const session = await toolSession(6, () => 'read', 300, true, 2)
     const result = microcompactSurface(session, meterFor(), resolveConfig({ keepRecentResults: 2 }))
     expect(result).not.toBeNull()
     expect(result!.cleared).toHaveLength(4)
@@ -229,16 +243,16 @@ describe('microcompact surface pass', () => {
     expect(calls).toBe(results)
   })
 
-  it('is idempotent on an already-cleared surface', () => {
-    const session = toolSession(6)
+  it('is idempotent on an already-cleared surface', async () => {
+    const session = await toolSession(6)
     const meter = meterFor()
     const config = resolveConfig({ keepRecentResults: 2 })
     expect(microcompactSurface(session, meter, config)).not.toBeNull()
     expect(microcompactSurface(session, meter, config)).toBeNull()
   })
 
-  it('restricts clearing to configured tools', () => {
-    const session = toolSession(6, turn => turn % 2 === 1 ? 'read' : 'web_search')
+  it('restricts clearing to configured tools', async () => {
+    const session = await toolSession(6, turn => turn % 2 === 1 ? 'read' : 'web_search')
     const result = microcompactSurface(session, meterFor(), resolveConfig({ keepRecentResults: 2, tools: ['read'] }))
     expect(result).not.toBeNull()
     expect(result!.cleared.map(entry => entry.toolName)).toEqual(['read', 'read'])
@@ -252,18 +266,18 @@ describe('microcompact surface pass', () => {
     expect(texts[5]).toContain('result 6 ')
   })
 
-  it('keeps everything when nothing is stale', () => {
-    const session = toolSession(2)
+  it('keeps everything when nothing is stale', async () => {
+    const session = await toolSession(2)
     expect(microcompactSurface(session, meterFor(), resolveConfig({ keepRecentResults: 4 }))).toBeNull()
   })
 
-  it('skips results already no longer than the stub', () => {
-    const session = toolSession(6, () => 'read', 8)
+  it('skips results already no longer than the stub', async () => {
+    const session = await toolSession(6, () => 'read', 8)
     expect(microcompactSurface(session, meterFor(), resolveConfig({ keepRecentResults: 2 }))).toBeNull()
   })
 
-  it('names results without a surface tool/call event as unknown tool', () => {
-    const session = Session.create(SessionId('micro-orphan'))
+  it('names results without a surface tool/call event as unknown tool', async () => {
+    const session = await createUnpublishedSession(await sessionContext(), { id: SessionId('micro-orphan') })
     session.append('turn/start', { turn: 1 })
     session.append('tool/result', {
       turn: 1,
@@ -325,7 +339,7 @@ describe('pre-step guard listener', () => {
   it('clears stale results above threshold and keeps the turn running', async () => {
     const ctx = createContext(1000)
     service(ctx)
-    const session = toolSession(6)
+    const session = await toolSession(6)
     await preStep(ctx, agent(session))
     expect(session.snapshotEvents().some(event => event.type === 'compaction/prune')).toBe(true)
   })
@@ -333,7 +347,7 @@ describe('pre-step guard listener', () => {
   it('stays idle below threshold', async () => {
     const ctx = createContext(1_000_000)
     service(ctx)
-    const session = toolSession(2)
+    const session = await toolSession(2)
     await preStep(ctx, agent(session))
     expect(session.snapshotEvents().some(event => event.type === 'compaction/prune')).toBe(false)
   })
@@ -341,7 +355,7 @@ describe('pre-step guard listener', () => {
   it('skips aborted steps', async () => {
     const ctx = createContext(1000)
     service(ctx)
-    const session = toolSession(6)
+    const session = await toolSession(6)
     const controller = new AbortController()
     controller.abort()
     await preStep(ctx, agent(session), controller.signal)
@@ -352,7 +366,7 @@ describe('pre-step guard listener', () => {
     const ctx = createContext(200)
     service(ctx, {})
     const warn = vi.spyOn(ctx.logger, 'warn')
-    const owner = agent(toolSession(6))
+    const owner = agent(await toolSession(6))
     await preStep(ctx, owner)
     await preStep(ctx, owner)
     expect(warn).toHaveBeenCalledTimes(1)
@@ -363,7 +377,7 @@ describe('pre-step guard listener', () => {
     const ctx = createContext(undefined, true)
     service(ctx)
     const warn = vi.spyOn(ctx.logger, 'warn')
-    const owner = agent(toolSession(6))
+    const owner = agent(await toolSession(6))
     await preStep(ctx, owner)
     await preStep(ctx, owner)
     expect(warn).toHaveBeenCalledTimes(2)
@@ -373,7 +387,7 @@ describe('pre-step guard listener', () => {
   it('stringifies non-Error failures in the warning', async () => {
     const ctx = createContext(1000)
     service(ctx)
-    const owner = agent(toolSession(6))
+    const owner = agent(await toolSession(6))
     vi.spyOn(ctx.llm, 'resolveModelInfo').mockRejectedValue('opaque')
     const warn = vi.spyOn(ctx.logger, 'warn')
     await preStep(ctx, owner)
@@ -385,7 +399,7 @@ describe('pressure tracking', () => {
   it('reports the routed measurement and arm state', async () => {
     const ctx = createContext(1000)
     const guard = service(ctx)
-    const snapshot = await guard.pressure(agent(toolSession(6)))
+    const snapshot = await guard.pressure(agent(await toolSession(6)))
     expect(snapshot).not.toBeNull()
     expect(snapshot!.contextWindow).toBe(1000)
     expect(snapshot!.thresholdTokens).toBe(500)
@@ -396,7 +410,7 @@ describe('pressure tracking', () => {
   it('reports a below-threshold conversation as idle', async () => {
     const ctx = createContext(1_000_000)
     const guard = service(ctx)
-    const snapshot = await guard.pressure(agent(toolSession(2)))
+    const snapshot = await guard.pressure(agent(await toolSession(2)))
     expect(snapshot).not.toBeNull()
     expect(snapshot!.willMicrocompact).toBe(false)
   })
@@ -404,7 +418,7 @@ describe('pressure tracking', () => {
   it('returns null without a durable routed request', async () => {
     const ctx = createContext(1000)
     const guard = service(ctx)
-    const owner = agent(toolSession(6, () => 'read', 300, false))
+    const owner = agent(await toolSession(6, () => 'read', 300, false))
     await expect(guard.pressure(owner)).resolves.toBeNull()
     await expect(guard.microcompactIfNeeded(owner, SIGNAL)).resolves.toBeNull()
   })
@@ -412,7 +426,7 @@ describe('pressure tracking', () => {
   it('returns null when the route declares no capacity', async () => {
     const ctx = createContext(undefined)
     const guard = service(ctx)
-    const owner = agent(toolSession(6))
+    const owner = agent(await toolSession(6))
     await expect(guard.pressure(owner)).resolves.toBeNull()
   })
 })

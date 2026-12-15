@@ -6,7 +6,7 @@
  * persisted preference, never the resolved active theme.
  */
 import clsx from 'clsx'
-import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeGalleryEntry } from './gallery.ts'
 import type { createAppearanceSectionStore } from './settings-store.ts'
 import { THEME_LABEL_KEYS, type ThemeKey } from './locales.ts'

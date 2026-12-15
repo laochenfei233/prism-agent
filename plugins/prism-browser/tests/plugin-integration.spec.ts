@@ -14,12 +14,11 @@ import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
 import type { BrowserUseProviderName } from '@deepseek-ai/dsh-browser-use/types'
 import * as ClientConnection from '@deepseek-ai/dsh-client-connection'
 import { WebServer } from '@deepseek-ai/dsh-host-webserver'
-import { LlmAdapter, LlmRuntime, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { renderPrompt, SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { ToolsService } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { LlmAdapter, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { AgentLoop } from '@deepseek-ai/dsh-agent-loop'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as PrismBrowser from '../src/index.ts'
 import { BROWSER_PROTOCOL_VERSION } from '../src/protocol.ts'
 import {
@@ -41,26 +40,6 @@ const EXT_ID = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 const EXT_ORIGIN = `chrome-extension://${EXT_ID}`
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-async function createFakeAgent(rootCtx: Context, id: string, model: string): Promise<Agent> {
-  let agentCtx!: Context
-  const fiber = rootCtx.plugin({
-    name: `test-agent-${id}`,
-    apply(inner: Context) {
-      agentCtx = inner
-    },
-  })
-  await fiber.await()
-  const agent = {
-    id: brandString<SessionId>(id),
-    ctx: agentCtx,
-    options: { provider: 'test-provider', model },
-    session: {
-      id: brandString<SessionId>(`session-${id}`),
-      requestHeader: () => ({ config: { provider: 'test-provider', model } }),
-    },
-  }
-  return agent as Agent
-}
 
 describe('@prism/prism-browser real Cordis composition integration', () => {
   const cleanups: Array<() => Promise<void>> = []
@@ -75,12 +54,6 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     const dir = await mkdtemp(join(tmpdir(), 'prism-browser-int-'))
     const ctx = new Context()
 
-    const liveAgents = new Map<SessionId, Agent>()
-    ctx.provide('agents', {
-      get: (id: SessionId) => liveAgents.get(id),
-    } as Context['agents'])
-
-    await ctx.plugin(LlmRuntime)
     class TestLlmAdapter extends LlmAdapter {
       async *stream(): AsyncIterable<never> {
         // Unused in tool-dispatch tests.
@@ -96,12 +69,10 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
         }
       }
     }
-    ctx.get('llm')!.registerAdapter(['test-provider'], new TestLlmAdapter())
 
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolsService)
-    await ctx.plugin(NativeToolExecutor)
+    await mountAgentLoopTestDependencies(ctx)
+    await ctx.plugin(AgentLoop, {})
+    ctx.get('llm')!.registerAdapter(['test-provider'], new TestLlmAdapter())
     await ctx.plugin(BrowserUseRegistry)
     await ctx.plugin(LocalAttachmentStore, { dshHome: dir })
     await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
@@ -109,7 +80,9 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
 
     const connection = ctx.get('connection')!
     const webServer = ctx.get('webServer')!
-    const tools = ctx.get('tools')!
+    // rc.1 exposes the tool registry only through an injected context; capture it from one.
+    let tools!: import('@deepseek-ai/dsh-tools').ToolsService
+    await ctx.plugin({ inject: ['tools'], apply(toolCtx) { tools = toolCtx.tools } })
     const browserUse = ctx.get('browserUse')!
     const systemPrompt = ctx.get('systemPrompt')!
 
@@ -135,15 +108,15 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
       await rm(dir, { recursive: true, force: true })
     })
 
-    return { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin: webServer.getOrigin(), homeDir: dir }
+    return { ctx, browserFiber, tools, browserUse, systemPrompt, origin: webServer.getOrigin(), homeDir: dir }
   }
 
   it('registers all 11 tools, guidance, browserUse slot, enforces auth & screenshot admission, and cleans up completely on dispose', async () => {
-    const { ctx, liveAgents, browserFiber, tools, browserUse, systemPrompt, origin, homeDir } = await mountStack()
+    const { ctx, browserFiber, tools, browserUse, systemPrompt, origin, homeDir } = await mountStack()
 
     // 1. All 11 browser_* tools and browserUse slot are registered.
-    const schemas = tools.schemas()
-    const toolNames = schemas.map(s => s.name).sort()
+    const definitions = tools.getAll()
+    const toolNames = definitions.map(definition => definition.name).sort()
     expect(toolNames).toEqual([
       'browser_claim',
       'browser_click',
@@ -202,8 +175,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(noAgentResult.error?.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
 
     // 4. Calling browser tool while extension is disconnected returns BROWSER_EXTENSION_NOT_CONNECTED.
-    const visionAgent = await createFakeAgent(ctx, 'agent-vision', 'vision-model')
-    liveAgents.set(visionAgent.id, visionAgent)
+    const visionAgent = await ctx.agentLoop.create(SessionId('agent-vision'), { provider: 'test-provider', model: 'vision-model' })
     const disconnectedResult = await runTool('call-1', 'browser_tabs', {}, visionAgent)
     expect(disconnectedResult.isError).toBe(true)
     expect(disconnectedResult.error?.info?.code).toBe('BROWSER_EXTENSION_NOT_CONNECTED')
@@ -346,8 +318,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
     expect(JSON.stringify(shotJpeg.content)).not.toContain(TINY_JPEG_BASE64)
 
     // Text-only model opens its own lazy channel and receives diagnostic text instead of an image block.
-    const textAgent = await createFakeAgent(ctx, 'agent-text', 'text-only-model')
-    liveAgents.set(textAgent.id, textAgent)
+    const textAgent = await ctx.agentLoop.create(SessionId('agent-text'), { provider: 'test-provider', model: 'text-only-model' })
     const shotText = await runTool('call-5', 'browser_screenshot', { tab_id: '42', format: 'png' }, textAgent)
     expect(shotText.isError).toBe(false)
     expect(shotText.content.some(b => b.type === 'image')).toBe(false)
@@ -388,14 +359,14 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
 
     const offBody = await toggle(false)
     expect(offBody.toolsEnabled).toBe(false)
-    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
+    expect(tools.getAll().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
     expect(renderPrompt(await systemPrompt.assemble({}))).not.toContain('Prism Browser tools')
     const persisted = JSON.parse(await readFile(join(homeDir, 'prefs.json'), 'utf8')) as { enabled: boolean }
     expect(persisted.enabled).toBe(false)
 
     const onBody = await toggle(true)
     expect(onBody.toolsEnabled).toBe(true)
-    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
+    expect(tools.getAll().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
     expect(renderPrompt(await systemPrompt.assemble({}))).toContain('Prism Browser tools')
     expect((JSON.parse(await readFile(join(homeDir, 'prefs.json'), 'utf8')) as { enabled: boolean }).enabled).toBe(true)
 
@@ -406,7 +377,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
       body: JSON.stringify({ enabled: 'yes' }),
     })
     expect(badToggle.status).toBe(400)
-    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
+    expect(tools.getAll().filter(s => s.name.startsWith('browser_'))).toHaveLength(11)
 
     // Unknown browser id answers ok:false without launching anything.
     const openUnknown = await fetch(`${origin}${BROWSER_OPEN_PAGE_PATH}`, {
@@ -507,7 +478,7 @@ describe('@prism/prism-browser real Cordis composition integration', () => {
 
     // 8. Disposing the plugin fiber removes ALL tools, guidance, browserUse, service, HTTP routes, and WS upgrade.
     await browserFiber.dispose()
-    expect(tools.schemas().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
+    expect(tools.getAll().filter(s => s.name.startsWith('browser_'))).toHaveLength(0)
     expect(browserUse.providerName).toBeUndefined()
     expect(ctx.get('prismBrowser')).toBeUndefined()
     const afterPrompt = renderPrompt(await systemPrompt.assemble({}))

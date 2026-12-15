@@ -13,14 +13,15 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WikiVaultService from '../src/index.ts'
 import * as web from '../src/web.ts'
 import type { WikiFrontmatter, WikiPagePath, WikiSourcePath } from '../src/types.ts'
-import { createAgent } from './fixtures/harness.ts'
+import { createAgent, fixtureSession } from './fixtures/harness.ts'
 
 /** Every route this plugin owns, named as its endpoint below `/api/prism-wiki`. */
 const ROUTES = [
@@ -109,8 +110,9 @@ async function webHarness(vaultRoot: string): Promise<WebHarness> {
   // The row declares `webServer` because Connection's registries resolve
   // services through the caller's context; the stub only has to exist.
   ctx.provide('webServer', { register: () => () => {} })
-  // SystemPrompt injects `sessionProjections`, so the registry must be live
-  // before the prompt and the vault service activate.
+  // The projection registry registers each unit's state on `sessionData`, so a
+  // provider must be live before the prompt, the registry, and the vault service activate.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(WikiVaultService, { vaultRoot })
@@ -490,7 +492,7 @@ describe('wiki browser routes', () => {
 
     const stubRegistry: Partial<AgentRegistry> = {
       async create(options) {
-        const session = Session.create(options.sessionId ?? SessionId('wiki-review-web'))
+        const session = fixtureSession(options.sessionId ?? SessionId('wiki-review-web'))
         const reviewAgent: Agent = { ...createAgent(session.id), session, followup: () => {} }
         return { agent: reviewAgent, dispose: async () => {} }
       },

@@ -18,11 +18,12 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import {
@@ -89,8 +90,8 @@ async function boot(vaultRoot: string, options: { readonly web?: boolean } = {})
     "  name: '@deepseek-ai/dsh-tools'",
     '- id: commands',
     "  name: '@deepseek-ai/dsh-commands'",
-    '- id: tool-executor',
-    "  name: '@deepseek-ai/dsh-tool-executor-native'",
+    '- id: tool-registry-native',
+    "  name: '@deepseek-ai/dsh-tool-registry-native'",
     '- id: prism-wiki',
     "  name: '@prism/prism-wiki'",
     '  config:',
@@ -118,6 +119,9 @@ async function boot(vaultRoot: string, options: { readonly web?: boolean } = {})
   const ctx = new Context()
   owned.add(ctx)
   ctx.baseUrl = pathToFileURL(root).href + '/'
+  // The composed session-projection row registers its units' state on
+  // `sessionData`, so a provider must be live before the Loader mounts rows.
+  await ctx.plugin(MemorySessionDataService)
   if (options.web === true) {
     // Connection signs browser sessions from the credential provider, and the
     // Web server row binds a real (ephemeral) port.
@@ -135,7 +139,7 @@ async function boot(vaultRoot: string, options: { readonly web?: boolean } = {})
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
     ['@deepseek-ai/dsh-commands', CommandRuntime],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeRoot],
     ['@deepseek-ai/dsh-host-webserver', WebServer],
     ['@deepseek-ai/dsh-client-connection', Connection],
     ['@prism/prism-wiki', PrismWiki],

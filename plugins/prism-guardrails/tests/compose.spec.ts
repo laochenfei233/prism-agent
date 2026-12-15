@@ -12,12 +12,13 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { MemorySessionDataService, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as Compose from '../src/compose.ts'
 import LedgerLedger, { WORKFLOW_PHASES } from '../src/ledger.ts'
@@ -43,17 +44,22 @@ async function harness(
   options: { ledger?: boolean } = {},
 ): Promise<{ ctx: Context; agent: Agent }> {
   const ctx = new Context()
+  if (options.ledger === true) {
+    await mountAgentLoopTestDependencies(ctx)
+    await ctx.plugin(AgentLoop, {})
+    await ctx.plugin(LedgerLedger)
+    await ctx.plugin(CommandRuntime)
+    await ctx.plugin(Compose, config)
+    const agent = await ctx.agentLoop.create(SessionId('compose-session'), { provider: 'mock', model: 'mock' })
+    return { ctx, agent }
+  }
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
-  if (options.ledger === true) {
-    await ctx.plugin(ToolRuntime, {})
-    ctx.tools.setExecutor(new NativeToolExecutor(ctx))
-    await ctx.plugin(LedgerLedger)
-  }
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(Compose, config)
-  const session = ctx.sessions.create(SessionId('compose-session'))
+  const session = await createLiveSession(ctx, { id: SessionId('compose-session') })
   const agent = {
     id: session.id,
     session,

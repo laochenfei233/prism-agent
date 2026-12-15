@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context, type Volatile } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { MeetingAnswerRecord, MeetingMinutesId, MeetingMinutesRecord } from '@prism/prism-meeting'
 import MeetingMinutesService from '@prism/prism-meeting'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -87,10 +88,13 @@ function makeService(calls: string[] = []): MeetingMinutesService {
 async function setup(calls: string[] = []): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  // The projection registry registers each unit's state on `sessionData`, so a
+  // provider must be live before the registries and the tool row mount.
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeRoot)
   ctx.provide('meetingMinutes', makeService(calls))
   await ctx.plugin(ToolMeetingMinutes)
   return ctx
@@ -124,7 +128,7 @@ function json<T>(
 describe('prism-meeting tools', () => {
   it('registers and disposes the five schemas', async () => {
     const ctx = await setup()
-    expect(ctx.tools.schemas().map(schema => schema.name)).toEqual([
+    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual([
       'meeting_minutes_create', 'meeting_minutes_list', 'meeting_minutes_get',
       'meeting_minutes_summarize', 'meeting_minutes_ask',
     ])

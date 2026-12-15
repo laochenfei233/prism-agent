@@ -149,8 +149,8 @@ describe('the cached prefix surfaces', () => {
     const withCommands = await mountMemory({ config: {}, tools: true, commands: true })
     owned.add(withCommands)
 
-    const names = (ctx: Context): string[] => ctx.tools.schemas()
-      .map(schema => schema.name)
+    const names = (ctx: Context): string[] => ctx.tools.getAll()
+      .map(definition => definition.name)
       .filter(name => name.startsWith('memory_'))
       .sort()
 
@@ -165,12 +165,12 @@ describe('the cached prefix surfaces', () => {
     expect(names(withCommands)).toEqual(names(withoutCommands))
   })
 
-  it('renders the same tool schemas on every read', async () => {
+  it('renders the same tool definitions on every read', async () => {
     const ctx = await boot()
-    const first = JSON.stringify(ctx.tools.schemas().filter(schema => schema.name.startsWith('memory_')))
+    const first = JSON.stringify(ctx.tools.getAll().filter(definition => definition.name.startsWith('memory_')))
     const agent = await createAgent(ctx, 'schemas')
     await ctx.prismMemory.remember({ text: 'a claim added later' }, agent)
-    const second = JSON.stringify(ctx.tools.schemas().filter(schema => schema.name.startsWith('memory_')))
+    const second = JSON.stringify(ctx.tools.getAll().filter(definition => definition.name.startsWith('memory_')))
     expect(second).toBe(first)
   })
 })

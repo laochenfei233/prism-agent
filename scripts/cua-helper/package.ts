@@ -36,7 +36,12 @@ async function main(): Promise<void> {
     await execa(command, args, { cwd: root, stdio: 'inherit', cancelSignal: controller.signal, killDescendants: true })
   }
   const verify = async (application: string, architecture: 'arm64' | 'x64'): Promise<void> => {
-    await run('/usr/bin/lipo', ['-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64', join(application, 'Contents/MacOS/dsh-cua-native')])
+    // This tree carries no desktop release environment, so the signature and
+    // notarization checks upstream adds here stay absent; the build itself
+    // signs with the identity build_app.py received.
+    for (const executable of ['Contents/MacOS/dsh-cua-native', 'Contents/Helpers/dsh-app-cast-helper']) {
+      await run('/usr/bin/lipo', ['-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64', join(application, executable)])
+    }
   }
   try {
     const payload = join(scratch, 'payload')

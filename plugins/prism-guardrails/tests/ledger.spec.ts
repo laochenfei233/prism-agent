@@ -10,34 +10,23 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import PrismGuardrailsLedgerService from '../src/ledger.ts'
 import * as Ledger from '../src/ledger.ts'
 
 /** Boot the registries the ledger contributes to and return one live agent. */
-async function harness(): Promise<{ ctx: Context; agent: Agent; session: ReturnType<Context['sessions']['create']> }> {
+async function harness(): Promise<{ ctx: Context; agent: Agent; session: Agent['session'] }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx))
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(PrismGuardrailsLedgerService)
-  const session = ctx.sessions.create(SessionId('ledger-session'))
-  const agent = {
-    id: session.id,
-    session,
-    inject: () => undefined,
-    options: { provider: 'mock', model: 'mock' },
-  } as unknown as Agent
-  return { ctx, agent, session }
+  const agent = await ctx.agentLoop.create(SessionId('ledger-session'), { provider: 'mock', model: 'mock' })
+  return { ctx, agent, session: agent.session }
 }
 
 /** Run one `workflow_update` call through the real tool runtime. */

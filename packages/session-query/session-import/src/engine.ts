@@ -80,22 +80,6 @@ export interface ImportWorkspaces {
   create(path: string): Promise<ImportWorkspace>
 }
 
-/**
- * Projection-cache fold that makes one written log readable as a cold list
- * row. The list serves a stored Session from its checkpoint alone, so a log
- * written outside the live Session lifecycle would otherwise list without its
- * title.
- */
-export interface ImportProjections {
-  /**
-   * Fold one complete stored log into the durable projection cache.
-   * @param header - the stored Session header (identity witness for the record).
-   * @param events - the Session's complete log in seq order.
-   * @returns resolution after the checkpoint is readable by the cold list.
-   */
-  checkpoint(header: SessionHeader, events: readonly SessionEvent[]): Promise<void>
-}
-
 /** Engine dependencies supplied by the Host plugin. */
 export interface SessionImportEngineOptions {
   /** Durable session writer. */
@@ -110,8 +94,6 @@ export interface SessionImportEngineOptions {
   readonly maxMessages: number
   /** UTF-8 byte budget for one message. */
   readonly maxMessageTextBytes: number
-  /** Cold-list projection fold; absent compositions list rows without cached projections. */
-  readonly projections?: ImportProjections
 }
 
 /** Typed engine refusal mapped onto a route status. */
@@ -376,7 +358,7 @@ export class SessionImportEngine {
     } finally {
       await handle.close()
     }
-    return this.finish(key, header, events, group, workspaceFor, workspaces)
+    return this.finish(key, header, group, workspaceFor, workspaces)
   }
 
   /** Copy a DSH-compatible log without rewriting its events. */
@@ -416,7 +398,7 @@ export class SessionImportEngine {
     } finally {
       await handle.close()
     }
-    return this.finish(key, header, events, group, workspaceFor, workspaces)
+    return this.finish(key, header, group, workspaceFor, workspaces)
   }
 
   /**
@@ -425,7 +407,6 @@ export class SessionImportEngine {
    * failing an import whose log is already durable.
    * @param key - source session key reported to the caller.
    * @param header - the stored Session header.
-   * @param events - the Session's complete log in seq order.
    * @param group - the planned project for this Session.
    * @param workspaceFor - per-path workspace creation memo.
    * @param workspaces - workspace outcomes accumulated for the response.
@@ -434,13 +415,11 @@ export class SessionImportEngine {
   private async finish(
     key: string,
     header: SessionHeader,
-    events: readonly SessionEvent[],
     group: PlanGroup,
     workspaceFor: (path: string) => Promise<ImportWorkspace>,
     workspaces: Map<string, ImportWorkspaceOutcome>,
   ): Promise<ImportApplyEntry> {
     const reasons = [
-      await this.checkpoint(header, events),
       await this.attachProject(header.id, group, workspaceFor, workspaces),
     ].filter((reason): reason is string => reason !== undefined)
     return {
@@ -451,27 +430,6 @@ export class SessionImportEngine {
     }
   }
 
-  /**
-   * Publish one written log to the cold-list projection cache. The log is the
-   * authority and the cache is derived, so a fold failure costs only the row's
-   * title until its next open and never fails the import.
-   * @param header - the stored Session header.
-   * @param events - the Session's complete log in seq order.
-   * @returns the row-level failure text, or `undefined` on success.
-   */
-  private async checkpoint(
-    header: SessionHeader,
-    events: readonly SessionEvent[],
-  ): Promise<string | undefined> {
-    const projections = this.options.projections
-    if (projections === undefined) return undefined
-    try {
-      await projections.checkpoint(header, events)
-      return undefined
-    } catch (error: unknown) {
-      return `session imported, list title unavailable: ${errorText(error)}`
-    }
-  }
 
   /** Register one written session under its canonical project folder. */
   private async attachProject(

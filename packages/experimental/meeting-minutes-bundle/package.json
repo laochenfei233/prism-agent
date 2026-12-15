@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-meeting-minutes-bundle",
   "description": "Experimental meeting minutes: DashScope cloud transcription and the meeting_minutes tool",
-  "version": "0.2.3-alpha.2",
+  "version": "0.3.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -48,6 +48,7 @@
     "@deepseek-ai/dsh-experimental-speech-to-text-dashscope": "workspace:*",
     "@deepseek-ai/dsh-experimental-tool-meeting-minutes": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*"
   },
   "dsh": {

@@ -58,8 +58,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import type { CommandResult } from '@deepseek-ai/dsh-commands'
-import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand'
+import { CommandDefinitionId, type CommandResult } from '@deepseek-ai/dsh-commands'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ContextFormed, GenerateOptions, LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { PlanModeController } from '@deepseek-ai/dsh-plan-mode'
@@ -430,7 +429,8 @@ function installRoutingContract(ctx: Context, resolved: ResolvedConfig, ledger: 
  *
  * The count is distinct paths, not writes, so a turn that edits one file
  * repeatedly is not priced for the editing — breadth is what an unreviewed
- * turn's diff cannot recover from.
+ * turn's diff cannot recover from. A patch-argument write names its files in
+ * the patch text, and the call is priced by every file its headers name.
  *
  * Paths compare as the call wrote them, so `a.ts` and `./a.ts` count as two.
  * Canonicalizing them would need the filesystem resolved against the call's
@@ -450,16 +450,23 @@ function installWriteBudget(
   ctx.on('tools/pre-execute', (exec, next): Promise<PreToolDecision> => {
     const agent = exec.agent
     if (agent === undefined) return next()
-    const written = writtenPathOf(writeTools, exec.name, exec.arguments)
-    if (written === undefined) return next()
+    const written = writtenPathsOf(writeTools, exec.name, exec.arguments)
+    if (written.length === 0) return next()
     const record = turns.of(agent)
-    if (record.writtenPaths.has(written.path)) return next()
-    const reached = record.writtenPaths.size + 1
-    if (reached <= limit) return next()
-    return decide(ledger, resolved.mode, agent, 'write budget', written.path, {
+    const projected = new Set(record.writtenPaths)
+    // The first new file whose count crosses the budget is the one the refusal
+    // names; a patch naming several is decided as one call.
+    let crossing: { path: string; reached: number } | undefined
+    for (const { path } of written) {
+      if (projected.has(path)) continue
+      projected.add(path)
+      if (crossing === undefined && projected.size > limit) crossing = { path, reached: projected.size }
+    }
+    if (crossing === undefined) return next()
+    return decide(ledger, resolved.mode, agent, 'write budget', crossing.path, {
       kind: 'ask',
       reason: `this turn has already written ${String(record.writtenPaths.size)} distinct files and \`${exec.name}\` `
-        + `would make \`${written.path}\` the ${String(reached)}th, beyond the ${String(limit)} the deployment allows; `
+        + `would make \`${crossing.path}\` the ${String(crossing.reached)}th, beyond the ${String(limit)} the deployment allows; `
         + 'approve only if the wider change is intended',
     }, next)
   })
@@ -483,7 +490,7 @@ function installPonytailMarkerDiscipline(ctx: Context, resolved: ResolvedConfig,
   if (writeTools === undefined) return
 
   ctx.on('tools/pre-execute', (exec, next): Promise<PreToolDecision> => {
-    const written = writtenPathOf(writeTools, exec.name, exec.arguments)
+    const written = writtenPathsOf(writeTools, exec.name, exec.arguments)[0]
     if (written === undefined || written.tool.contentArgument === undefined) return next()
     const content = stringArgument(exec.arguments, written.tool.contentArgument)
     if (content === undefined) return next()
@@ -512,16 +519,16 @@ function installDependencyApproval(ctx: Context, resolved: ResolvedConfig, ledge
   if (manifests === undefined || writeTools === undefined) return
 
   ctx.on('tools/pre-execute', (exec, next): Promise<PreToolDecision> => {
-    const written = writtenPathOf(writeTools, exec.name, exec.arguments)
-    if (written === undefined) return next()
-    const name = baseName(written.path)
-    if (!manifests.has(name)) return next()
-    return decide(ledger, resolved.mode, exec.agent, 'dependency manifests', written.path, {
-      kind: 'ask',
-      reason: `\`${exec.name}\` changes the dependency manifest \`${written.path}\`; approve only if the new `
-        + 'dependency is genuinely needed rather than already covered by the standard library, the platform, or '
-        + 'a library this project already depends on',
-    }, next)
+    for (const written of writtenPathsOf(writeTools, exec.name, exec.arguments)) {
+      if (!manifests.has(baseName(written.path))) continue
+      return decide(ledger, resolved.mode, exec.agent, 'dependency manifests', written.path, {
+        kind: 'ask',
+        reason: `\`${exec.name}\` changes the dependency manifest \`${written.path}\`; approve only if the new `
+          + 'dependency is genuinely needed rather than already covered by the standard library, the platform, or '
+          + 'a library this project already depends on',
+      }, next)
+    }
+    return next()
   })
 }
 
@@ -927,8 +934,9 @@ function installTurnRecords(ctx: Context, resolved: ResolvedConfig): TurnRecords
     // the file: counting it would spend the budget on writes that never landed
     // and would report a file the verification gate never needs to cover.
     if (agent !== undefined && !result.isError) {
-      const written = writtenPathOf(writeTools, exec.name, exec.arguments)
-      if (written !== undefined) of(agent).writtenPaths.add(written.path)
+      for (const written of writtenPathsOf(writeTools, exec.name, exec.arguments)) {
+        of(agent).writtenPaths.add(written.path)
+      }
     }
     return next()
   })
@@ -937,24 +945,55 @@ function installTurnRecords(ctx: Context, resolved: ResolvedConfig): TurnRecords
 }
 
 /**
- * The written path and tool settings of a call, when the call is one of the
- * deployment's writing tools.
+ * Every path a call writes, with the tool's settings, when the call is one of
+ * the deployment's writing tools.
+ *
+ * A path-argument tool writes one file; a patch-argument tool writes each file
+ * its `*** Add File`, `*** Update File`, `*** Move to`, and `*** Delete File`
+ * headers name, in header order.
  *
  * @param writeTools - the configured writing tools by name.
  * @param toolName - the called tool's name.
  * @param argumentsValue - the call's parsed arguments.
- * @returns the tool's settings and the path it writes, or `undefined` when the
- * call is not a configured write or carries no readable path.
+ * @returns one entry per written path, in the call's own order, or empty when
+ * the call is not a configured write or names no readable path.
  */
-function writtenPathOf(
+function writtenPathsOf(
   writeTools: ReadonlyMap<string, ResolvedWriteTool>,
   toolName: string,
   argumentsValue: unknown,
-): { tool: ResolvedWriteTool; path: string } | undefined {
+): readonly { tool: ResolvedWriteTool; path: string }[] {
   const tool = writeTools.get(toolName)
-  if (tool === undefined) return undefined
-  const path = stringArgument(argumentsValue, tool.pathArgument)
-  return path === undefined ? undefined : { tool, path }
+  if (tool === undefined) return []
+  if (tool.patchArgument !== undefined) {
+    const patch = stringArgument(argumentsValue, tool.patchArgument)
+    return patch === undefined ? [] : patchFilePaths(patch).map(path => ({ tool, path }))
+  }
+  const path = tool.pathArgument === undefined ? undefined : stringArgument(argumentsValue, tool.pathArgument)
+  return path === undefined ? [] : [{ tool, path }]
+}
+
+/** A line that carries one of the four patch headers naming a written file. */
+const PATCH_FILE_HEADER = /^\s*\*\*\* (?:Add File|Update File|Move to|Delete File): (.+)$/u
+
+/**
+ * The files a patch's headers name, in header order.
+ *
+ * Headers are read from whole lines regardless of indentation, the way the
+ * patch parser reads a top-level header, so a hunk line that quotes a header is
+ * also counted: over-counting sends a marginal patch to approval, while a
+ * missed header would let a file past the budget.
+ *
+ * @param patch - the patch text the call carries.
+ * @returns the path each file header names, without surrounding whitespace.
+ */
+function patchFilePaths(patch: string): string[] {
+  const paths: string[] = []
+  for (const line of patch.split('\n')) {
+    const path = PATCH_FILE_HEADER.exec(line)?.[1]?.trim()
+    if (path !== undefined && path !== '') paths.push(path)
+  }
+  return paths
 }
 
 /**
@@ -1330,14 +1369,40 @@ function isUnknownToolError(error: unknown): error is Error {
  *   structured `info` preserved.
  */
 function toolFailureWithSuggestions(ctx: Context, exec: ToolExecution, failure: ToolFailure): ToolExecutionResult {
-  const candidates = ctx.tools.schemas(exec.agent ?? undefined).map(schema => schema.name)
-  const hint = toolNameHint(suggestToolNames(exec.name, candidates))
+  const hint = toolNameHint(suggestToolNames(exec.name, toolNameCandidates(ctx, exec.agent)))
   const message = hint === '' ? failure.message : `${failure.message} — ${hint}`
   return {
     content: [{ type: 'text', text: `Error: ${message}` }],
     isError: true,
     error: { message, ...failure.info !== undefined ? { info: failure.info } : {} },
   }
+}
+
+/**
+ * The names of the tools the calling agent's registry root offers.
+ *
+ * A composition with no selected root offers no names to suggest against, and
+ * the registry reports that as its typed error; the hint is then dropped so the
+ * model keeps the pipeline's own refusal. Any other failure of the read is not
+ * this rail's to answer and is rethrown.
+ */
+function toolNameCandidates(ctx: Context, agent: Agent | undefined): readonly string[] {
+  try {
+    return ctx.tools.getAll(agent ?? undefined).map(definition => definition.name)
+  } catch (error: unknown) {
+    if (!isToolRegistryUnavailableError(error)) throw error
+    return []
+  }
+}
+
+/**
+ * Whether a thrown value is the registry's unavailable miss. The bundle
+ * declares no runtime dependency on the registry package, so the miss is read
+ * from the error's stable identity rather than an instanceof check.
+ */
+function isToolRegistryUnavailableError(error: unknown): boolean {
+  return error instanceof Error
+    && (error.name === 'ToolRegistryUnavailableError' || (error as { code?: unknown }).code === 'TOOL_REGISTRY_UNAVAILABLE')
 }
 
 /**

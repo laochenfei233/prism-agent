@@ -7,7 +7,7 @@
  * failure renders one actionable line instead of dead controls.
  */
 import { useCallback, useEffect, useState } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CuratorRequestError, createCuratorApi, type CuratorApi } from './api.ts'
 import type { CuratorLocaleKey } from './locales.ts'
 import { NS } from './locales.ts'

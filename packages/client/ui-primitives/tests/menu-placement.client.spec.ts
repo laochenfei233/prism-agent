@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Sticky placement: only the side-or-cap decision is unit tested; CSS owns the geometry. */
 import { describe, expect, it } from 'vitest'
-import { decideMenuPlacement, decideMenuElementPlacement } from '../src/menu-placement.ts'
+import { decideMenuPlacement, decideMenuElementPlacement } from '../src/client/menu-placement.ts'
 
 describe('decideMenuPlacement', () => {
   it('opens below when the natural height fits, capping later growth at that space', () => {

@@ -1,6 +1,6 @@
 /** The panel's per-tab store: what each write leaves behind. */
 import { describe, expect, it } from 'vitest'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { gitStatus } from './support.client.ts'
 import { createGitStore } from '../src/client/store.ts'
 

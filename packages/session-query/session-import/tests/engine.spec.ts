@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Session, SessionId, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId, SessionLogOffset, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import {
   ImportEngineError,
@@ -192,57 +193,6 @@ describe('SessionImportEngine apply', () => {
     expect(fakesValue.stored.size).toBe(1)
   })
 
-  it('checkpoints each written log for the cold list', async () => {
-    const root = await rootOf('checkpoint')
-    const cwd = join(root, 'project')
-    await mkdir(cwd)
-    await claudeFixture(root, 'one', cwd, [['prompt', 'reply']], 'A conversation')
-    const fakesValue = fakes()
-    const checkpoints: { header: SessionHeader; events: readonly SessionEvent[] }[] = []
-    const engine = new SessionImportEngine({
-      persistence: fakesValue.persistence,
-      workspaces: fakesValue.registry,
-      currentHome: join(root, '.prism'),
-      roots: { claude: join(root, 'projects') },
-      maxMessages: 2000,
-      maxMessageTextBytes: 32768,
-      projections: { checkpoint: async (header, events) => { checkpoints.push({ header, events }) } },
-    })
-
-    const result = await engine.apply({ source: 'claude', sessionIds: ['one'] })
-    const id = String(result.results[0]?.sessionId)
-    expect(checkpoints).toHaveLength(1)
-    expect(checkpoints[0]?.header.id).toBe(id)
-    expect(checkpoints[0]?.events).toEqual(fakesValue.stored.get(id))
-
-    await engine.apply({ source: 'claude', sessionIds: ['one'] })
-    expect(checkpoints).toHaveLength(1)
-  })
-
-  it('keeps a session imported when the checkpoint fold fails', async () => {
-    const root = await rootOf('checkpoint-failure')
-    const cwd = join(root, 'project')
-    await mkdir(cwd)
-    await claudeFixture(root, 'one', cwd, [['prompt', 'reply']])
-    const fakesValue = fakes()
-    const engine = new SessionImportEngine({
-      persistence: fakesValue.persistence,
-      workspaces: fakesValue.registry,
-      currentHome: join(root, '.prism'),
-      roots: { claude: join(root, 'projects') },
-      maxMessages: 2000,
-      maxMessageTextBytes: 32768,
-      projections: { checkpoint: async () => { throw new Error('cache unavailable') } },
-    })
-
-    const result = await engine.apply({ source: 'claude', sessionIds: ['one'] })
-    const imported = result.results[0]
-    expect(imported?.outcome).toBe('imported')
-    expect(imported?.reason).toContain('list title unavailable: cache unavailable')
-    expect(fakesValue.stored.size).toBe(1)
-    expect(fakesValue.attached.get(cwd)).toHaveLength(1)
-  })
-
   it('refuses to merge into an existing project without confirmation', async () => {
     const root = await rootOf('confirm')
     const cwd = join(root, 'project')
@@ -355,8 +305,16 @@ describe('SessionImportEngine apply', () => {
     if (process.platform !== 'win32') expect(copied.mode & 0o777).toBe(0o400)
 
     const header = fakesValue.headers.get(id)
-    expect(header).toBeDefined()
-    const resumed = Session.create(SessionId(id), [...(fakesValue.stored.get(id) ?? [])], header)
+    if (header === undefined) throw new Error('import did not report a header')
+    const replayCtx = new Context()
+    await replayCtx.plugin(MemorySessionDataService)
+    const resumed = replaySessionFixture(replayCtx, {
+      id: SessionId(id),
+      events: [...(fakesValue.stored.get(id) ?? [])],
+      header,
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'detached',
+    })
     const messages = resumed.deriveMessages()
     expect(messages).toHaveLength(3)
     expect(messages[2]?.content[0]?.type).toBe('tool-result')

@@ -9,7 +9,7 @@
  * facts rather than pretending to know them.
  */
 import { useEffect, useState } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   customEndpointsOf,
   deriveButtonState,

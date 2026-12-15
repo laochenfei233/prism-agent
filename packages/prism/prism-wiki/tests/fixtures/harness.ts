@@ -9,12 +9,15 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent, type Inbox, type PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime, { type CommandResult } from '@deepseek-ai/dsh-commands'
 import { ToolCallId, type ToolSchema } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, checkSessionLog, SessionId, type SessionHeaderMeta, type UserMessage } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import WikiVaultService from '../../src/index.ts'
@@ -51,14 +54,17 @@ export interface WikiMountOptions extends VaultMountOptions {
  * @returns after the service is active.
  */
 export async function mountVault(ctx: Context, options: VaultMountOptions): Promise<void> {
+  // The projection registry registers each unit's state on `sessionData`, so a
+  // provider must be live before the registries and the vault service mount.
+  await ctx.plugin(MemorySessionDataService)
   // SystemPrompt injects `sessionProjections`, so the registry must be live
   // before the prompt, the tool registry, and the vault service activate.
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  // `ctx.tools.execute` dispatches through the composed executor seam; without
-  // one it refuses every call before a tool runs.
-  await ctx.plugin(NativeToolExecutor)
+  // The native root registry owns dispatch; without a mounted root,
+  // `ctx.tools.execute` refuses every call before a tool runs.
+  await ctx.plugin(NativeRoot)
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(WikiVaultService, { vaultRoot: options.vaultRoot, ...options.config })
 }
@@ -76,6 +82,22 @@ export async function mountWiki(options: WikiMountOptions): Promise<Context> {
   return ctx
 }
 
+/** The Memory provider backing fixture sessions; Memory data holds no external resources. */
+const fixtureData = new MemorySessionDataService(new Context())
+
+/**
+ * Create one writable Session over fresh in-memory data for a hand-built agent.
+ * @param id - the session identity.
+ * @param meta - storage fields folded into the synthesized header.
+ * @returns the independent Session.
+ */
+export function fixtureSession(id: SessionId, meta?: SessionHeaderMeta): Session {
+  return Session.fromData(new ArraySessionData(
+    checkSessionLog(id, buildSessionHeader(id, meta), [], undefined, 'snapshot'),
+    fixtureData,
+  ), { mode: 'create' })
+}
+
 /**
  * Build one Agent over a real Session. The vault reads only its identity and
  * its log, and nothing in these suites drives an Inbox.
@@ -87,7 +109,7 @@ export function createAgent(id: string): Agent {
   return {
     id: sessionId,
     options: {},
-    session: Session.create(sessionId),
+    session: fixtureSession(sessionId),
     model: {
       current: () => undefined,
       select: () => {},
@@ -231,7 +253,7 @@ export function commandText(result: CommandResult): string {
  * @returns the registered wiki tool names.
  */
 export function wikiToolNames(ctx: Context): string[] {
-  return ctx.tools.schemas().map(schema => schema.name).filter(name => name.startsWith('wiki_')).sort()
+  return ctx.tools.getAll().map(tool => tool.name).filter(name => name.startsWith('wiki_')).sort()
 }
 
 /**
@@ -241,7 +263,7 @@ export function wikiToolNames(ctx: Context): string[] {
  * @returns the schema, or `undefined` when the name is not registered.
  */
 export function toolSchema(ctx: Context, name: string): ToolSchema | undefined {
-  return ctx.tools.schemas().find(schema => schema.name === name)
+  return ctx.tools.getAll().find(tool => tool.name === name)
 }
 
 /**

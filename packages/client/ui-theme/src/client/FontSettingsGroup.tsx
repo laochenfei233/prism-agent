@@ -3,8 +3,8 @@
  * disclosure button expands a region holding the font row for each role and
  * the code and terminal size rows. The region starts collapsed on every mount.
  */
-import { useId, useState } from 'react'
-import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { useId, useMemo, useState } from 'react'
+import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { FontRole } from '../theme-settings.ts'
 import type { createAppearanceSectionStore } from './settings-store.ts'
 import { FontFamilyRow } from './FontFamilyRow.tsx'
@@ -32,11 +32,21 @@ export type FontSettingsGroupProps =
 export function FontSettingsGroup({ setFontFamily, setFontSize, ...shared }: FontSettingsGroupProps) {
   const [open, setOpen] = useState(false)
   const regionId = useId()
+  const familyHandlers = useMemo((): Record<FontRole, (value: string) => void> => ({
+    text: (value): void => { setFontFamily('text', value) },
+    code: (value): void => { setFontFamily('code', value) },
+    terminal: (value): void => { setFontFamily('terminal', value) },
+  }), [setFontFamily])
+  const sizeHandlers = useMemo((): Record<FontRole, (px: number) => void> => ({
+    text: (px): void => { setFontSize('text', px) },
+    code: (px): void => { setFontSize('code', px) },
+    terminal: (px): void => { setFontSize('terminal', px) },
+  }), [setFontSize])
   const family = (role: FontRole) => (
-    <FontFamilyRow {...shared} role={role} setFontFamily={(value) => { setFontFamily(role, value) }} />
+    <FontFamilyRow {...shared} role={role} setFontFamily={familyHandlers[role]} />
   )
   const size = (role: FontRole, expander?: FontSizeRowExpander) => (
-    <FontSizeRow {...shared} role={role} expander={expander} setFontSize={(px) => { setFontSize(role, px) }} />
+    <FontSizeRow {...shared} role={role} expander={expander} setFontSize={sizeHandlers[role]} />
   )
   return (
     <div className={css.group}>

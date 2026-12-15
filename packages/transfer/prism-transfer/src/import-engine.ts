@@ -5,8 +5,7 @@
  * The archive is validated through the house zip reader (central directory,
  * per-entry CRC), extracted into a same-volume staging directory, published
  * with one atomic rename per project, and its sessions restored through
- * `SessionPersistence` with the projection checkpoint that makes titles
- * appear in the cold sidebar list. Media and files never materialize under
+ * `SessionPersistence`. Media and files never materialize under
  * the staging tree: their entry names carry `sha256:` colons that Windows
  * cannot store, so they stream straight into the attachment seam, whose
  * returned content addresses are checked against the names the archive
@@ -101,19 +100,6 @@ export interface ImportAttachments {
   }): Promise<{ readonly attachmentId: string }>
 }
 
-/**
- * Projection-cache fold that makes one written log readable as a cold list
- * row (the same recipe `prism-session-import` uses).
- */
-export interface ImportProjections {
-  /**
-   * Fold one complete stored log into the durable projection cache.
-   * @param header - the stored Session header.
-   * @param events - the Session's complete log in seq order.
-   */
-  checkpoint(header: SessionHeader, events: readonly SessionEvent[]): Promise<void>
-}
-
 /** Engine dependencies supplied by the host plugin. */
 export interface TransferImportDeps {
   /** Durable session writer. */
@@ -126,8 +112,6 @@ export interface TransferImportDeps {
   readonly settings: SettingsTransferDeps
   /** Harness home, for the reserved publication-target guard. */
   readonly homePath: string
-  /** Cold-list projection fold; absent compositions list rows until opened. */
-  readonly projections?: ImportProjections
 }
 
 /** One spooled archive ready to import. */
@@ -328,14 +312,6 @@ async function restoreLog(
     )
   } finally {
     await handle.close()
-  }
-  if (deps.projections !== undefined) {
-    try {
-      await deps.projections.checkpoint(header, events)
-    } catch {
-      // The log is durable and authoritative; a failed fold only costs the
-      // cold list's cached title until the next open.
-    }
   }
   progress.addSessionsDone(1)
   return 'restored'

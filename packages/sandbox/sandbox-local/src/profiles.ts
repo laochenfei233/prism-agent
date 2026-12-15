@@ -49,6 +49,9 @@ export function protectedRootsWithin(policy: SandboxPolicy): string[] {
 }
 
 /**
+ * PRISM-DIVERGENCE: the fork keeps the bwrap builder local because the shared
+ * `@deepseek-ai/dsh-util-bwrap` profile lacks the protected-roots handling —
+ * inside a workspace that contains the harness home, the home stays read-only.
  * Build the bwrap profile arguments for one file-effect policy.
  * @param policy - file-effect policy to express as bwrap mounts.
  * @returns profile arguments before the trailing separator and command argv.
@@ -65,6 +68,16 @@ export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
     }
   }
   return args
+}
+
+/**
+ * Build the bwrap runner invocation for one file-effect policy.
+ * @param policy - file-effect policy to express as bwrap mounts.
+ * @returns the `bwrap` program and {@link bwrapProfileArgs}, before the
+ *   trailing separator and command argv.
+ */
+export function bwrapRunnerArgv(policy: SandboxPolicy): string[] {
+  return ['bwrap', ...bwrapProfileArgs(policy)]
 }
 
 /**

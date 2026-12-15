@@ -1,10 +1,10 @@
 // PRISM-DIVERGENCE: replay list in docs/compose/spec/fork-upstream-divergence.md (S2), area A13.
 /** Sidebar account launcher and locally authoritative sign-out action. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Toast, Menu, IconSettingsOutlineMedium, IconSettingsOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountSectionInjected } from './AccountSection.tsx'
 import { SignOutDialog } from './SignOutDialog.tsx'
 import { SignInDialog } from './SignInDialog.tsx'
@@ -46,15 +46,25 @@ export function AccountMenu({
   const trigger = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const [signOutImpact, setSignOutImpact] = useState<boolean | 'unknown'>()
-  const requestSignOut = async () => {
+  const requestSignOut = useCallback(async (): Promise<void> => {
     setBusy(true)
     try { setSignOutImpact(await hasRunningAccountTasks()); setOpen(false) }
     catch (_error) { setSignOutImpact('unknown'); setOpen(false) }
     finally { setBusy(false) }
-  }
+  }, [hasRunningAccountTasks])
+  const clearSignInNotice = useCallback((): void => { setSignInNotice(0) }, [])
+  const clearExpiryNotice = useCallback((): void => { setExpiryNotice(false) }, [])
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectMenuItem = useCallback((id: string): void => {
+    if (id === 'settings') { setOpen(false); trigger.current?.focus(); openSettings() }
+    else void requestSignOut()
+  }, [openSettings, requestSignOut])
+  const closeSignInDialog = useCallback((): void => { showLogin(false) }, [showLogin])
+  const openApiKeyOnboarding = useCallback((): void => { showLogin(false); openOnboarding('deepseek-official') }, [showLogin, openOnboarding])
+  const closeSignOutDialog = useCallback((): void => { setSignOutImpact(undefined) }, [])
   return <div className={css.root} data-inset={signedIn && wide}>
-    {signInNotice > 0 && <Toast key={signInNotice} text={t('modelSignInRequired')} onDone={() => { setSignInNotice(0) }} />}
-    {expiryNotice && <Toast text={t('sessionExpired')} onDone={() => { setExpiryNotice(false) }} />}
+    {signInNotice > 0 && <Toast key={signInNotice} text={t('modelSignInRequired')} onDone={clearSignInNotice} />}
+    {expiryNotice && <Toast text={t('sessionExpired')} onDone={clearExpiryNotice} />}
     {signedIn
       ? (
         <Menu open={open} side="top" portal autoFocus className={css.anchor}
@@ -70,11 +80,8 @@ export function AccountMenu({
               ...(settingsShortcut === undefined ? {} : { shortcut: settingsShortcut }) },
             { id: 'signout', label: t('signOut'), icon: <LogoutIcon />, disabled: busy },
           ]}
-          onClose={() => { setOpen(false) }}
-          onSelect={(id) => {
-            if (id === 'settings') { setOpen(false); trigger.current?.focus(); openSettings() }
-            else void requestSignOut()
-          }} />
+          onClose={closeMenu}
+          onSelect={selectMenuItem} />
       )
       : (
         <button type="button" className={css.trigger} data-collapsed={!wide} aria-label={t('settings')}
@@ -85,8 +92,8 @@ export function AccountMenu({
       )}
     {account.loginVisible && !account.onboarding && <SignInDialog account={account} colorScheme={colorScheme}
       start={start} cancel={cancel} t={t}
-      close={() => { showLogin(false) }} useApiKey={() => { showLogin(false); openOnboarding('deepseek-official') }} />}
+      close={closeSignInDialog} useApiKey={openApiKeyOnboarding} />}
     {signedIn && signOutImpact !== undefined && <SignOutDialog running={signOutImpact} signOut={signOut}
-      close={() => { setSignOutImpact(undefined) }} t={t} />}
+      close={closeSignOutDialog} t={t} />}
   </div>
 }

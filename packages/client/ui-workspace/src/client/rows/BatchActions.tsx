@@ -6,11 +6,11 @@
  * as callbacks. The pocket plugin styles this DOM and interaction tests assert
  * its structure, so element structure and class names are load-bearing.
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   IconArchiveCheckOutlineRegular, IconArchiveOutlineRegular, IconLikeFillRegular, IconListPenOutlineRegular,
   IconQueueOutlineRegular, Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionPriority } from '../annotations.ts'
 import type { BatchAction, WorkspaceBrowserProps } from '../contract/slots.ts'
 import css from './WorkspaceBrowser.module.css'
@@ -61,10 +61,16 @@ function BatchActionsMenu({ disabled, onPick, t }: {
   t: WorkspaceBrowserProps['t']
 }) {
   const [open, setOpen] = useState(false)
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectAction = useCallback((id: string): void => {
+    setOpen(false)
+    const action = batchActionOf(id)
+    if (action !== undefined) onPick(action)
+  }, [onPick])
   return (
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={closeMenu}
       items={[
         { id: 'archive', label: t('batch.archive'), icon: <IconArchiveOutlineRegular /> },
         { id: 'unarchive', label: t('batch.unarchive'), icon: <IconArchiveCheckOutlineRegular /> },
@@ -79,11 +85,7 @@ function BatchActionsMenu({ disabled, onPick, t }: {
         { type: 'label' as const, id: 'batch-priority', text: t('batch.priority') },
         ...BATCH_PRIORITIES.map(row => ({ id: row.id, label: t(row.label) })),
       ]}
-      onSelect={(id) => {
-        setOpen(false)
-        const action = batchActionOf(id)
-        if (action !== undefined) onPick(action)
-      }}
+      onSelect={selectAction}
       align="end"
       dense
       listClassName={css.viewOptionsMenu}

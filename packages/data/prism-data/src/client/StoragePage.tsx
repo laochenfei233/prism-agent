@@ -4,8 +4,8 @@
  * the Host answers and asks the Host to copy.
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Modal, fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button, Modal, fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { messageOf } from '../errors.ts'
 import type { DataLocationState, RelocationResult } from '../types.ts'
 import { DataCallError, requestRelocate, requestReset, requestState } from './storage-client.ts'
@@ -82,13 +82,13 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
     // only repeat the same call.
   }, [])
 
-  const openDialog = (): void => {
+  const openDialog = useCallback((): void => {
     setTarget('')
     setActionFailure(null)
     setDialogOpen(true)
-  }
+  }, [])
 
-  const chooseFolder = async (): Promise<void> => {
+  const chooseFolder = useCallback(async (): Promise<void> => {
     try {
       const picked = await pick()
       if (picked !== null) {
@@ -98,9 +98,9 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
     } catch {
       setPickerFailed(true)
     }
-  }
+  }, [pick])
 
-  const submit = async (): Promise<void> => {
+  const submit = useCallback(async (): Promise<void> => {
     setBusy(true)
     setActionFailure(null)
     try {
@@ -113,9 +113,9 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [target, t])
 
-  const reset = async (): Promise<void> => {
+  const reset = useCallback(async (): Promise<void> => {
     setBusy(true)
     setActionFailure(null)
     try {
@@ -126,7 +126,13 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [t])
+
+  const runReset = useCallback((): void => { void reset() }, [reset])
+  const runSubmit = useCallback((): void => { void submit() }, [submit])
+  const runChooseFolder = useCallback((): void => { void chooseFolder() }, [chooseFolder])
+  const closeDialog = useCallback((): void => { if (!busy) setDialogOpen(false) }, [busy])
+  const cancelDialog = useCallback((): void => { setDialogOpen(false) }, [])
 
   if (location === null) {
     return <div className={css.card}>
@@ -154,7 +160,7 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
           <div className={css.rowText}>
             <div className={css.hint}>{t('resetHint')}</div>
           </div>
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => { void reset() }}>{t('reset')}</Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={runReset}>{t('reset')}</Button>
         </div>}
       {actionFailure === null || dialogOpen
         ? null
@@ -177,13 +183,13 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
 
     <Modal
       open={dialogOpen}
-      onClose={() => { if (!busy) setDialogOpen(false) }}
+      onClose={closeDialog}
       title={t('dialogTitle')}
       closeLabel={t('cancel')}
       description={t('dialogBody')}
       footer={<>
-        <Button disabled={busy} onClick={() => { setDialogOpen(false) }}>{t('cancel')}</Button>
-        <Button variant="primary" disabled={busy || target.trim() === ''} onClick={() => { void submit() }}>
+        <Button disabled={busy} onClick={cancelDialog}>{t('cancel')}</Button>
+        <Button variant="primary" disabled={busy || target.trim() === ''} onClick={runSubmit}>
           {busy ? t('copying') : t('confirm')}
         </Button>
       </>}
@@ -198,7 +204,7 @@ export function StoragePage({ t, pick }: StoragePageProps): ReactNode {
           disabled={busy}
           onChange={(event) => { setTarget(event.target.value) }}
         />
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => { void chooseFolder() }}>
+        <Button variant="outline" size="sm" disabled={busy} onClick={runChooseFolder}>
           {t('chooseFolder')}
         </Button>
       </div>
