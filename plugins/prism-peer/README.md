@@ -24,7 +24,7 @@ The bundle row is disabled by default. Enabling the row starts the endpoint and 
 - `port` is the UDP port; `0` selects an ephemeral port.
 - `discovery` toggles LAN multicast discovery.
 
-The sidebar action is registered by the plugin's browser half; its dialog includes invitation creation, acceptance, code confirmation, permission changes, revocation, and manual candidate connection. The viewer page is the ordinary Prism index with `?prism-peer=<device-id>`; its injected carrier installs `__DSH_TRANSPORT__` before the app boots. Closing the iframe returns to the untouched local UI.
+The sidebar action is registered by the plugin's browser half; its dialog includes invitation creation, acceptance, code confirmation, permission changes, revocation, and manual candidate connection. The viewer page is the ordinary Prism index with `?prism-peer=<device-id>`; its injected carrier installs `__DSH_TRANSPORT__` before the app boots. Closing the iframe returns to the untouched local UI; each opened remote stays mounted but hidden so returning to it keeps its in-page state.
 
 ## Host routes
 

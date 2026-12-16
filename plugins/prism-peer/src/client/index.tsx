@@ -137,7 +137,8 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
   const [status, setStatus] = useState<PeerStatus | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [notice, setNotice] = useState<string | undefined>()
-  const [remote, setRemote] = useState<PeerDevice | undefined>()
+  const [remotes, setRemotes] = useState<PeerDevice[]>([])
+  const [activeRemote, setActiveRemote] = useState<string | undefined>()
   const [deviceId, setDeviceId] = useState('')
   const [host, setHost] = useState('')
   const [port, setPort] = useState('')
@@ -201,7 +202,10 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
 
   const revoke = (device: PeerDevice): Promise<void> => run(async () => {
     await jsonPost('/api/peer/revoke', { id: device.id })
-    if (remote?.id === device.id) setRemote(undefined)
+    if (remotes.some(item => item.id === device.id)) {
+      setRemotes(current => current.filter(item => item.id !== device.id))
+      if (activeRemote === device.id) setActiveRemote(undefined)
+    }
     await refresh()
   })
 
@@ -294,7 +298,11 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
                     <option value='observe'>{t('observe')}</option>
                     <option value='control'>{t('control')}</option>
                   </select>
-                  <button type='button' disabled={!device.connected} onClick={() => { setRemote(device); setOpen(false) }}>{t('open')}</button>
+                  <button type='button' disabled={!device.connected} onClick={() => {
+                    setRemotes(current => current.some(item => item.id === device.id) ? current : [...current, device])
+                    setActiveRemote(device.id)
+                    setOpen(false)
+                  }}>{t('open')}</button>
                   <button type='button' disabled={busy} onClick={() => { void revoke(device) }}>{t('revoke')}</button>
                 </div>
               ))}
@@ -341,20 +349,20 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
           </div>
         </div>
       )}
-      {remote !== undefined && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 8500, background: '#111', display: 'flex', flexDirection: 'column' }}>
+      {remotes.map(device => (
+        <div key={device.id} style={{ position: 'fixed', inset: 0, zIndex: 8500, background: '#111', display: activeRemote === device.id ? 'flex' : 'none', flexDirection: 'column' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', color: '#fff', background: '#181818' }}>
-            <strong>{remote.name}</strong>
-            <span style={{ opacity: .7, fontSize: 12 }}>{remote.id.slice(0, 10)}</span>
-            <button type='button' style={{ marginLeft: 'auto' }} onClick={() => { setRemote(undefined) }}>{t('back')}</button>
+            <strong>{device.name}</strong>
+            <span style={{ opacity: .7, fontSize: 12 }}>{device.id.slice(0, 10)}</span>
+            <button type='button' style={{ marginLeft: 'auto' }} onClick={() => { setActiveRemote(undefined) }}>{t('back')}</button>
           </div>
           <iframe
-            title={remote.name}
-            src={`/?prism-peer=${encodeURIComponent(remote.id)}`}
+            title={device.name}
+            src={`/?prism-peer=${encodeURIComponent(device.id)}`}
             style={{ flex: 1, width: '100%', border: 0, background: '#fff' }}
           />
         </div>
-      )}
+      ))}
     </>
   )
 }
