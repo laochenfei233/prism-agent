@@ -37,7 +37,6 @@ const EN = {
   title: 'Cross-device workspaces',
   local: 'This device',
   paired: 'Paired devices',
-  discovered: 'On this network',
   none: 'No paired devices yet.',
   connect: 'Connect',
   connected: 'Connected',
@@ -50,9 +49,22 @@ const EN = {
   deviceId: 'Device ID',
   host: 'Host',
   port: 'Port',
-  noAddress: 'No address available',
   close: 'Close',
-  refresh: 'Refresh',
+  revoke: 'Revoke',
+  pairTitle: 'Pair a new device',
+  createInvite: 'Create invitation',
+  acceptInvite: 'Accept invitation',
+  inviteToken: 'Invitation token',
+  acceptToken: 'Acceptance token',
+  pairingCode: 'Verification code',
+  confirm: 'Confirm',
+  complete: 'Complete pairing',
+  copy: 'Copy',
+  copied: 'Copied',
+  pasteInvite: 'Paste an invitation token',
+  pasteAccept: 'Paste the returned acceptance token',
+  codePlaceholder: '6-digit code',
+  pairDone: 'Device paired.',
 }
 
 const ZH: Record<keyof typeof EN, string> = {
@@ -60,7 +72,6 @@ const ZH: Record<keyof typeof EN, string> = {
   title: '跨设备工作区',
   local: '本机',
   paired: '已配对设备',
-  discovered: '本网发现的设备',
   none: '还没有配对设备。',
   connect: '连接',
   connected: '已连接',
@@ -73,9 +84,22 @@ const ZH: Record<keyof typeof EN, string> = {
   deviceId: '设备 ID',
   host: '主机',
   port: '端口',
-  noAddress: '没有可用地址',
   close: '关闭',
-  refresh: '刷新',
+  revoke: '撤销授权',
+  pairTitle: '配对新设备',
+  createInvite: '生成邀请',
+  acceptInvite: '接受邀请',
+  inviteToken: '邀请令牌',
+  acceptToken: '应答令牌',
+  pairingCode: '校验码',
+  confirm: '确认',
+  complete: '完成配对',
+  copy: '复制',
+  copied: '已复制',
+  pasteInvite: '粘贴对方的邀请令牌',
+  pasteAccept: '粘贴对方返回的应答令牌',
+  codePlaceholder: '6 位校验码',
+  pairDone: '设备已配对。',
 }
 
 const NS = 'prism-peer'
@@ -94,15 +118,36 @@ export function apply(ctx: ClientCtx): void {
   })
 }
 
+async function jsonPost(path: string, body: unknown): Promise<Record<string, unknown>> {
+  const response = await fetch(path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const value: unknown = await response.json()
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('peer request failed')
+  const record = value as Record<string, unknown>
+  if (!response.ok || record.error !== undefined) throw new Error(typeof record.error === 'string' ? record.error : 'peer request failed')
+  return record
+}
+
 function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean }): JSX.Element | null {
   const viewerMode = new URLSearchParams(location.search).has('prism-peer')
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<PeerStatus | undefined>()
   const [error, setError] = useState<string | undefined>()
+  const [notice, setNotice] = useState<string | undefined>()
   const [remote, setRemote] = useState<PeerDevice | undefined>()
   const [deviceId, setDeviceId] = useState('')
   const [host, setHost] = useState('')
   const [port, setPort] = useState('')
+  const [inviteOut, setInviteOut] = useState('')
+  const [inviteIn, setInviteIn] = useState('')
+  const [acceptOut, setAcceptOut] = useState('')
+  const [acceptIn, setAcceptIn] = useState('')
+  const [pairingId, setPairingId] = useState('')
+  const [shownCode, setShownCode] = useState('')
+  const [codeInput, setCodeInput] = useState('')
   const [busy, setBusy] = useState(false)
 
   const refresh = async (): Promise<void> => {
@@ -124,35 +169,82 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
     return () => { clearInterval(timer) }
   }, [open])
 
-  const connect = async (): Promise<void> => {
+  const run = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
     setError(undefined)
+    setNotice(undefined)
     try {
-      const candidate = host.trim() === '' || port.trim() === ''
-        ? undefined
-        : [{ host: host.trim(), port: Number(port) }]
-      const response = await fetch('/api/peer/connect', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: deviceId.trim(), ...(candidate === undefined ? {} : { candidates: candidate }) }),
-      })
-      const body = await response.json() as { error?: string }
-      if (!response.ok || body.error !== undefined) throw new Error(body.error ?? 'connect failed')
-      await refresh()
+      await action()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'connect failed')
+      setError(failure instanceof Error ? failure.message : 'peer request failed')
     } finally {
       setBusy(false)
     }
   }
 
+  const connect = (): Promise<void> => run(async () => {
+    const candidate = host.trim() === '' || port.trim() === ''
+      ? undefined
+      : [{ host: host.trim(), port: Number(port) }]
+    await jsonPost('/api/peer/connect', { id: deviceId.trim(), ...(candidate === undefined ? {} : { candidates: candidate }) })
+    await refresh()
+  })
+
   const setPermission = async (device: PeerDevice, permission: string): Promise<void> => {
-    const response = await fetch('/api/peer/permission', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: device.id, permission }),
+    try {
+      await jsonPost('/api/peer/permission', { id: device.id, permission })
+      await refresh()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'permission update failed')
+    }
+  }
+
+  const revoke = (device: PeerDevice): Promise<void> => run(async () => {
+    await jsonPost('/api/peer/revoke', { id: device.id })
+    if (remote?.id === device.id) setRemote(undefined)
+    await refresh()
+  })
+
+  const createInvite = (): Promise<void> => run(async () => {
+    const result = await jsonPost('/api/peer/invite', { candidates: [] })
+    if (typeof result.token !== 'string') throw new Error('invitation token missing')
+    setInviteOut(result.token)
+  })
+
+  const acceptInvite = (): Promise<void> => run(async () => {
+    const result = await jsonPost('/api/peer/accept', { inviteToken: inviteIn.trim(), candidates: [] })
+    if (typeof result.token !== 'string' || typeof result.code !== 'string' || typeof result.pairingId !== 'string') {
+      throw new Error('acceptance response is incomplete')
+    }
+    setAcceptOut(result.token)
+    setShownCode(result.code)
+    setPairingId(result.pairingId)
+    setCodeInput(result.code)
+    await refresh()
+  })
+
+  const confirmAccept = (): Promise<void> => run(async () => {
+    await jsonPost('/api/peer/confirm', { pairingId, code: codeInput.trim() || shownCode })
+    setNotice(t('pairDone'))
+    setPairingId('')
+    setAcceptOut('')
+    await refresh()
+  })
+
+  const completePairing = (): Promise<void> => run(async () => {
+    await jsonPost('/api/peer/complete', {
+      inviteToken: inviteOut.trim(),
+      acceptToken: acceptIn.trim(),
+      code: codeInput.trim() || shownCode,
     })
-    if (response.ok) await refresh()
+    setNotice(t('pairDone'))
+    setInviteOut('')
+    setAcceptIn('')
+    await refresh()
+  })
+
+  const copy = (value: string): void => {
+    void navigator.clipboard?.writeText(value).then(() => setNotice(t('copied')))
   }
 
   if (viewerMode) return null
@@ -174,7 +266,7 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
           style={{ position: 'fixed', inset: 0, zIndex: 8000, background: 'rgba(0,0,0,.35)', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', paddingTop: 80 }}
           onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}
         >
-          <div style={{ width: 560, maxWidth: '92vw', maxHeight: '80vh', overflow: 'auto', background: 'var(--surface, #fff)', color: 'var(--text, #111)', borderRadius: 10, padding: 18, boxShadow: '0 18px 60px rgba(0,0,0,.25)' }}>
+          <div style={{ width: 580, maxWidth: '92vw', maxHeight: '82vh', overflow: 'auto', background: 'var(--surface, #fff)', color: 'var(--text, #111)', borderRadius: 10, padding: 18, boxShadow: '0 18px 60px rgba(0,0,0,.25)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <strong>{t('title')}</strong>
               <button type='button' onClick={() => { setOpen(false) }}>{t('close')}</button>
@@ -185,12 +277,13 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
               </div>
             )}
             {error !== undefined && <div role='alert' style={{ marginTop: 10, color: '#b42318' }}>{error}</div>}
+            {notice !== undefined && <div role='status' style={{ marginTop: 10, color: '#176b3a' }}>{notice}</div>}
             {status?.error !== undefined && <div role='alert' style={{ marginTop: 10, color: '#b42318' }}>{status.error}</div>}
             <h4 style={{ marginBottom: 6 }}>{t('paired')}</h4>
             {status === undefined || status.devices.length === 0
               ? <div style={{ opacity: .7 }}>{t('none')}</div>
               : status.devices.map(device => (
-                <div key={device.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid rgba(128,128,128,.2)' }}>
+                <div key={device.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid rgba(128,128,128,.2)' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div>{device.name}</div>
                     <div style={{ fontSize: 12, opacity: .65 }}>
@@ -202,6 +295,7 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
                     <option value='control'>{t('control')}</option>
                   </select>
                   <button type='button' disabled={!device.connected} onClick={() => { setRemote(device); setOpen(false) }}>{t('open')}</button>
+                  <button type='button' disabled={busy} onClick={() => { void revoke(device) }}>{t('revoke')}</button>
                 </div>
               ))}
             <h4 style={{ marginBottom: 6 }}>{t('addTitle')}</h4>
@@ -211,6 +305,39 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
               <input aria-label={t('port')} placeholder={t('port')} value={port} onChange={event => setPort(event.target.value)} inputMode='numeric' />
               <button type='button' disabled={busy || deviceId.trim() === ''} onClick={() => { void connect() }}>{t('connect')}</button>
             </div>
+            <details style={{ marginTop: 14 }}>
+              <summary>{t('pairTitle')}</summary>
+              <div style={{ marginTop: 8 }}>
+                <button type='button' disabled={busy} onClick={() => { void createInvite() }}>{t('createInvite')}</button>
+              </div>
+              {inviteOut !== '' && (
+                <div style={{ marginTop: 6 }}>
+                  <div style={{ fontSize: 12 }}>{t('inviteToken')}</div>
+                  <textarea readOnly value={inviteOut} rows={3} style={{ width: '100%' }} onFocus={event => { event.currentTarget.select() }} />
+                  <button type='button' onClick={() => { copy(inviteOut) }}>{t('copy')}</button>
+                </div>
+              )}
+              <div style={{ marginTop: 10 }}>
+                <div style={{ fontSize: 12 }}>{t('pasteInvite')}</div>
+                <textarea value={inviteIn} rows={2} style={{ width: '100%' }} onChange={event => setInviteIn(event.target.value)} />
+                <button type='button' disabled={busy || inviteIn.trim() === ''} onClick={() => { void acceptInvite() }}>{t('acceptInvite')}</button>
+                {acceptOut !== '' && (
+                  <>
+                    <div style={{ fontSize: 12, marginTop: 6 }}>{t('acceptToken')}</div>
+                    <textarea readOnly value={acceptOut} rows={3} style={{ width: '100%' }} onFocus={event => { event.currentTarget.select() }} />
+                    <button type='button' onClick={() => { copy(acceptOut) }}>{t('copy')}</button>
+                    <div style={{ fontSize: 12, marginTop: 6 }}>{t('pairingCode')}: {shownCode}</div>
+                    <button type='button' disabled={busy} onClick={() => { void confirmAccept() }}>{t('confirm')}</button>
+                  </>
+                )}
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <div style={{ fontSize: 12 }}>{t('pasteAccept')}</div>
+                <textarea value={acceptIn} rows={2} style={{ width: '100%' }} onChange={event => setAcceptIn(event.target.value)} />
+                <input aria-label={t('pairingCode')} placeholder={t('codePlaceholder')} value={codeInput} onChange={event => setCodeInput(event.target.value)} style={{ width: 120 }} />
+                <button type='button' disabled={busy || acceptIn.trim() === '' || inviteOut.trim() === ''} onClick={() => { void completePairing() }}>{t('complete')}</button>
+              </div>
+            </details>
           </div>
         </div>
       )}
