@@ -1,5 +1,5 @@
 /** Browser half of Prism Peer: a sidebar device switcher and remote viewer overlay. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface SlotsLike {
   inject(name: string, fn: () => unknown): void
@@ -13,6 +13,7 @@ interface LocaleLike {
 
 interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): unknown
+  get(name: string): unknown
   slots: SlotsLike
   locale: LocaleLike
 }
@@ -24,12 +25,34 @@ interface PeerDevice {
   connected: boolean
 }
 
+interface PeerSessionSummary {
+  sessionId: string
+  title?: string
+  running: boolean
+  updatedAt: number
+  cwd?: string
+}
+
+interface PeerSummary {
+  id: string
+  total: number
+  running: number
+  pending: number
+  sessions: PeerSessionSummary[]
+}
+
 interface PeerStatus {
   enabled: boolean
   error?: string
   identity?: { id: string; name: string }
   devices: PeerDevice[]
   discovered: { id: string; name: string; host: string; port: number }[]
+}
+
+interface ViewerHandle {
+  deviceId: string
+  takeSession(): string | null
+  peekSession(): string | null
 }
 
 const EN = {
@@ -65,6 +88,11 @@ const EN = {
   pasteAccept: 'Paste the returned acceptance token',
   codePlaceholder: '6-digit code',
   pairDone: 'Device paired.',
+  nearby: 'Nearby devices',
+  sessions: 'Recent sessions',
+  running: 'running',
+  pending: 'pending approvals',
+  missingCode: 'Enter the 6-digit verification code shown by the other device.',
 }
 
 const ZH: Record<keyof typeof EN, string> = {
@@ -100,6 +128,11 @@ const ZH: Record<keyof typeof EN, string> = {
   pasteAccept: '粘贴对方返回的应答令牌',
   codePlaceholder: '6 位校验码',
   pairDone: '设备已配对。',
+  nearby: '局域网设备',
+  sessions: '最近会话',
+  running: '运行中',
+  pending: '待审批',
+  missingCode: '请输入对端设备显示的 6 位校验码。',
 }
 
 const NS = 'prism-peer'
@@ -116,6 +149,100 @@ export function apply(ctx: ClientCtx): void {
       name: 'sidebar.footer.action', id: PANEL_ID, order: 900,
     }, ({ wide }) => <DevicesButton t={t} wide={wide} />)
   })
+  if (new URLSearchParams(location.search).has('prism-peer')) setupViewerSessionRouting(ctx)
+}
+
+function setupViewerSessionRouting(ctx: ClientCtx): void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let current: string | undefined
+  const cancel = (): void => {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+    current = undefined
+  }
+  const request = (sessionId: string): void => {
+    if (sessionId.length === 0) return
+    cancel()
+    current = sessionId
+    let attempts = 0
+    const attempt = (): void => {
+      if (current !== sessionId) return
+      attempts += 1
+      const ui = ctx.get('uiWorkspace')
+      if (ui !== null && typeof ui === 'object') {
+        const open = (ui as { openSession?: unknown }).openSession
+        if (typeof open === 'function') {
+          try {
+            (ui as { openSession(target: string): void }).openSession(sessionId)
+            current = undefined
+            return
+          } catch {
+            // The remote session list may not have arrived yet; retry until listed.
+          }
+        }
+      }
+      if (attempts >= 150) {
+        current = undefined
+        return
+      }
+      timer = setTimeout(attempt, 100)
+    }
+    attempt()
+  }
+  ctx.effect(() => {
+    const globals = globalThis as { __PRISM_PEER_VIEWER__?: ViewerHandle }
+    const initial = globals.__PRISM_PEER_VIEWER__?.takeSession?.()
+    if (typeof initial === 'string') request(initial)
+    const listener = (event: Event): void => {
+      const detail = (event as CustomEvent<unknown>).detail
+      if (typeof detail === 'string') request(detail)
+    }
+    addEventListener('prism-peer:session-request', listener)
+    return () => {
+      removeEventListener('prism-peer:session-request', listener)
+      cancel()
+    }
+  }, 'prism-peer: viewer session routing')
+}
+
+function parseSummary(record: Record<string, unknown>): PeerSummary | undefined {
+  if (typeof record.id !== 'string' || typeof record.total !== 'number' || typeof record.running !== 'number'
+    || typeof record.pending !== 'number' || !Array.isArray(record.sessions)) return undefined
+  const sessions: PeerSessionSummary[] = []
+  for (const item of record.sessions) {
+    if (item === null || typeof item !== 'object') continue
+    const value = item as Record<string, unknown>
+    if (typeof value.sessionId !== 'string' || typeof value.running !== 'boolean' || typeof value.updatedAt !== 'number') continue
+    sessions.push({
+      sessionId: value.sessionId, running: value.running, updatedAt: value.updatedAt,
+      ...(typeof value.title === 'string' ? { title: value.title } : {}),
+      ...(typeof value.cwd === 'string' ? { cwd: value.cwd } : {}),
+    })
+  }
+  return { id: record.id, total: record.total, running: record.running, pending: record.pending, sessions }
+}
+
+function sessionLabel(session: PeerSessionSummary): string {
+  if (session.title !== undefined && session.title !== '') return session.title
+  if (session.cwd !== undefined && session.cwd !== '') {
+    const parts = session.cwd.split(/[\\/]/u).filter(part => part.length > 0)
+    const last = parts[parts.length - 1]
+    if (last !== undefined) return last
+  }
+  return session.sessionId.slice(0, 8)
+}
+
+function clearDeviceStorage(deviceId: string): void {
+  const prefix = `prism-peer:${deviceId}:`
+  for (const storage of [typeof localStorage === 'undefined' ? undefined : localStorage, typeof sessionStorage === 'undefined' ? undefined : sessionStorage]) {
+    if (storage === undefined) continue
+    const keys: string[] = []
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index)
+      if (key !== null && key.startsWith(prefix)) keys.push(key)
+    }
+    for (const key of keys) storage.removeItem(key)
+  }
 }
 
 async function jsonPost(path: string, body: unknown): Promise<Record<string, unknown>> {
@@ -147,28 +274,81 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
   const [acceptOut, setAcceptOut] = useState('')
   const [acceptIn, setAcceptIn] = useState('')
   const [pairingId, setPairingId] = useState('')
-  const [shownCode, setShownCode] = useState('')
-  const [codeInput, setCodeInput] = useState('')
+  const [acceptCode, setAcceptCode] = useState('')
+  const [completeCode, setCompleteCode] = useState('')
+  const [summaries, setSummaries] = useState<Record<string, PeerSummary>>({})
   const [busy, setBusy] = useState(false)
+  const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
+  const loadedFrames = useRef<Record<string, boolean>>({})
+  const pendingTargets = useRef<Record<string, string>>({})
 
-  const refresh = async (): Promise<void> => {
+  const refresh = async (): Promise<PeerStatus | undefined> => {
     try {
       const response = await fetch('/api/peer/status', { credentials: 'same-origin' })
       const body: unknown = await response.json()
       if (!response.ok || body === null || typeof body !== 'object') throw new Error('status failed')
-      setStatus(body as PeerStatus)
+      const next = body as PeerStatus
+      setStatus(next)
       setError(undefined)
+      return next
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'status failed')
+      return undefined
     }
   }
 
   useEffect(() => {
     if (!open) return
-    void refresh()
-    const timer = setInterval(() => { void refresh() }, 2_500)
-    return () => { clearInterval(timer) }
+    setSummaries({})
+    let cancelled = false
+    let busyTick = false
+    const tick = async (): Promise<void> => {
+      if (busyTick) return
+      busyTick = true
+      try {
+        const current = await refresh()
+        if (cancelled || current === undefined) return
+        const next: Record<string, PeerSummary> = {}
+        for (const device of current.devices) {
+          if (!device.connected) continue
+          try {
+            const summary = parseSummary(await jsonPost('/api/peer/summary', { id: device.id }))
+            if (summary !== undefined) next[device.id] = summary
+          } catch {
+            // Summary is advisory; the status row still shows connection state.
+          }
+          if (cancelled) return
+        }
+        if (!cancelled) setSummaries(next)
+      } finally {
+        busyTick = false
+      }
+    }
+    void tick()
+    const timer = setInterval(() => { void tick() }, 2_500)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [open])
+
+  const sendSession = (deviceId: string, sessionId: string): void => {
+    const frame = frames.current[deviceId]
+    const target = frame?.contentWindow ?? null
+    if (target === null) return
+    target.postMessage({ type: 'prism-peer:open-session', deviceId, sessionId }, location.origin)
+    delete pendingTargets.current[deviceId]
+  }
+
+  const openDevice = (device: PeerDevice, sessionId?: string): void => {
+    setRemotes(current => current.some(item => item.id === device.id) ? current : [...current, device])
+    setActiveRemote(device.id)
+    if (sessionId !== undefined && sessionId !== '') {
+      pendingTargets.current[device.id] = sessionId
+      if (loadedFrames.current[device.id] === true) sendSession(device.id, sessionId)
+    }
+    setOpen(false)
+  }
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
@@ -202,10 +382,14 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
 
   const revoke = (device: PeerDevice): Promise<void> => run(async () => {
     await jsonPost('/api/peer/revoke', { id: device.id })
+    clearDeviceStorage(device.id)
     if (remotes.some(item => item.id === device.id)) {
       setRemotes(current => current.filter(item => item.id !== device.id))
       if (activeRemote === device.id) setActiveRemote(undefined)
     }
+    delete frames.current[device.id]
+    delete loadedFrames.current[device.id]
+    delete pendingTargets.current[device.id]
     await refresh()
   })
 
@@ -221,29 +405,34 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
       throw new Error('acceptance response is incomplete')
     }
     setAcceptOut(result.token)
-    setShownCode(result.code)
     setPairingId(result.pairingId)
-    setCodeInput(result.code)
+    setAcceptCode(result.code)
     await refresh()
   })
 
   const confirmAccept = (): Promise<void> => run(async () => {
-    await jsonPost('/api/peer/confirm', { pairingId, code: codeInput.trim() || shownCode })
+    const code = acceptCode.trim()
+    if (code === '') throw new Error(t('missingCode'))
+    await jsonPost('/api/peer/confirm', { pairingId, code })
     setNotice(t('pairDone'))
     setPairingId('')
     setAcceptOut('')
+    setAcceptCode('')
     await refresh()
   })
 
   const completePairing = (): Promise<void> => run(async () => {
+    const code = completeCode.trim()
+    if (code === '') throw new Error(t('missingCode'))
     await jsonPost('/api/peer/complete', {
       inviteToken: inviteOut.trim(),
       acceptToken: acceptIn.trim(),
-      code: codeInput.trim() || shownCode,
+      code,
     })
     setNotice(t('pairDone'))
     setInviteOut('')
     setAcceptIn('')
+    setCompleteCode('')
     await refresh()
   })
 
@@ -286,26 +475,55 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
             <h4 style={{ marginBottom: 6 }}>{t('paired')}</h4>
             {status === undefined || status.devices.length === 0
               ? <div style={{ opacity: .7 }}>{t('none')}</div>
-              : status.devices.map(device => (
-                <div key={device.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid rgba(128,128,128,.2)' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div>{device.name}</div>
-                    <div style={{ fontSize: 12, opacity: .65 }}>
-                      {device.id.slice(0, 10)} · {device.connected ? t('connected') : t('offline')}
+              : status.devices.map(device => {
+                const summary = summaries[device.id]
+                return (
+                  <div key={device.id} style={{ padding: '8px 0', borderBottom: '1px solid rgba(128,128,128,.2)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div>{device.name}</div>
+                        <div style={{ fontSize: 12, opacity: .65 }}>
+                          {device.id.slice(0, 10)} · {device.connected ? t('connected') : t('offline')}
+                          {summary === undefined || !device.connected ? '' : ` · ${t('running')} ${summary.running}/${summary.total} · ${t('pending')} ${summary.pending}`}
+                        </div>
+                      </div>
+                      <select value={device.permission} onChange={event => { void setPermission(device, event.target.value) }} aria-label={device.name}>
+                        <option value='observe'>{t('observe')}</option>
+                        <option value='control'>{t('control')}</option>
+                      </select>
+                      <button type='button' disabled={!device.connected} onClick={() => { openDevice(device) }}>{t('open')}</button>
+                      <button type='button' disabled={busy} onClick={() => { void revoke(device) }}>{t('revoke')}</button>
                     </div>
+                    {device.connected && summary !== undefined && summary.sessions.length > 0 && (
+                      <div style={{ marginTop: 6 }}>
+                        <div style={{ fontSize: 11, opacity: .65, marginBottom: 3 }}>{t('sessions')}</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {summary.sessions.slice(0, 6).map(session => (
+                            <button
+                              key={session.sessionId}
+                              type='button'
+                              disabled={!device.connected}
+                              onClick={() => { openDevice(device, session.sessionId) }}
+                              title={sessionLabel(session)}
+                              style={{ maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}
+                            >
+                              {session.running ? '● ' : ''}{sessionLabel(session)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <select value={device.permission} onChange={event => { void setPermission(device, event.target.value) }} aria-label={device.name}>
-                    <option value='observe'>{t('observe')}</option>
-                    <option value='control'>{t('control')}</option>
-                  </select>
-                  <button type='button' disabled={!device.connected} onClick={() => {
-                    setRemotes(current => current.some(item => item.id === device.id) ? current : [...current, device])
-                    setActiveRemote(device.id)
-                    setOpen(false)
-                  }}>{t('open')}</button>
-                  <button type='button' disabled={busy} onClick={() => { void revoke(device) }}>{t('revoke')}</button>
-                </div>
-              ))}
+                )
+              })}
+            {status !== undefined && status.discovered.length > 0 && (
+              <div style={{ marginTop: 10, fontSize: 12, opacity: .75 }}>
+                <div>{t('nearby')}</div>
+                {status.discovered.map(device => (
+                  <div key={device.id}>{device.name} · {device.host}:{device.port}</div>
+                ))}
+              </div>
+            )}
             <h4 style={{ marginBottom: 6 }}>{t('addTitle')}</h4>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 80px auto', gap: 6 }}>
               <input aria-label={t('deviceId')} placeholder={t('deviceId')} value={deviceId} onChange={event => setDeviceId(event.target.value)} />
@@ -334,7 +552,8 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
                     <div style={{ fontSize: 12, marginTop: 6 }}>{t('acceptToken')}</div>
                     <textarea readOnly value={acceptOut} rows={3} style={{ width: '100%' }} onFocus={event => { event.currentTarget.select() }} />
                     <button type='button' onClick={() => { copy(acceptOut) }}>{t('copy')}</button>
-                    <div style={{ fontSize: 12, marginTop: 6 }}>{t('pairingCode')}: {shownCode}</div>
+                    <div style={{ fontSize: 12, marginTop: 6 }}>{t('pairingCode')}</div>
+                    <input aria-label={t('pairingCode')} placeholder={t('codePlaceholder')} value={acceptCode} onChange={event => setAcceptCode(event.target.value)} style={{ width: 120 }} />
                     <button type='button' disabled={busy} onClick={() => { void confirmAccept() }}>{t('confirm')}</button>
                   </>
                 )}
@@ -342,7 +561,7 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
               <div style={{ marginTop: 10 }}>
                 <div style={{ fontSize: 12 }}>{t('pasteAccept')}</div>
                 <textarea value={acceptIn} rows={2} style={{ width: '100%' }} onChange={event => setAcceptIn(event.target.value)} />
-                <input aria-label={t('pairingCode')} placeholder={t('codePlaceholder')} value={codeInput} onChange={event => setCodeInput(event.target.value)} style={{ width: 120 }} />
+                <input aria-label={t('pairingCode')} placeholder={t('codePlaceholder')} value={completeCode} onChange={event => setCompleteCode(event.target.value)} style={{ width: 120 }} />
                 <button type='button' disabled={busy || acceptIn.trim() === '' || inviteOut.trim() === ''} onClick={() => { void completePairing() }}>{t('complete')}</button>
               </div>
             </details>
@@ -359,6 +578,14 @@ function DevicesButton({ t, wide }: { t: (key: string) => string; wide: boolean 
           <iframe
             title={device.name}
             src={`/?prism-peer=${encodeURIComponent(device.id)}`}
+            ref={node => {
+              frames.current[device.id] = node
+            }}
+            onLoad={() => {
+              loadedFrames.current[device.id] = true
+              const pending = pendingTargets.current[device.id]
+              if (pending !== undefined) sendSession(device.id, pending)
+            }}
             style={{ flex: 1, width: '100%', border: 0, background: '#fff' }}
           />
         </div>

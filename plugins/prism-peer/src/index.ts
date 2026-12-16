@@ -6,11 +6,12 @@
  * @module @prism/prism-peer
  */
 import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { DiscoveryService, type DiscoveredDevice } from './discovery.ts'
 import { IdentityStore, publicKeyOf } from './identity.ts'
 import { createAccept, createInvite, PairingStore, pairingCode, readAccept, readInvite } from './pairing.ts'
-import { PeerEndpoint } from './transport.ts'
-import { isConnectionBridgeLike, isGatewayBridgeLike, PeerBridge, type ConnectionBridgeLike, type GatewayBridgeLike } from './bridge.ts'
+import { PeerEndpoint, type PeerDownReason } from './transport.ts'
+import { isConnectionBridgeLike, isGatewayBridgeLike, PeerBridge, type BridgeResponse, type ConnectionBridgeLike, type GatewayBridgeLike } from './bridge.ts'
 import { injectViewerCarrier } from './viewer.ts'
 import type { DeviceIdentity, PeerCandidate, PeerPermission } from './types.ts'
 
@@ -41,6 +42,8 @@ export interface Config {
   port?: number
   /** Start LAN multicast discovery. */
   discovery?: boolean
+  /** Heartbeat interval in milliseconds for established peer links. */
+  heartbeatMs?: number
 }
 
 const STATUS_PATH = '/api/peer/status'
@@ -52,8 +55,11 @@ const PERMISSION_PATH = '/api/peer/permission'
 const REVOKE_PATH = '/api/peer/revoke'
 const DISCOVERED_PATH = '/api/peer/discovered'
 const CONNECT_PATH = '/api/peer/connect'
+const SUMMARY_PATH = '/api/peer/summary'
 const FORWARD_PATH = '/api/peer/forward'
 const STREAM_PATH = '/api/peer/stream'
+const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000] as const
+const SUMMARY_TIMEOUT_MS = 5_000
 
 interface ConnectionRoute {
   readonly fetch: {
@@ -92,18 +98,25 @@ class PeerRuntime {
   readonly store: PairingStore
   readonly identityStore: IdentityStore
   readonly pending = new Map<string, PendingAccept>()
+  readonly candidates = new Map<string, readonly PeerCandidate[]>()
+  readonly reconnects = new Map<string, ReturnType<typeof setTimeout>>()
+  readonly reconnecting = new Set<string>()
+  disposed = false
 
   constructor(home: string, private readonly connection: ConnectionBridgeLike | undefined, private readonly gateway: GatewayBridgeLike | undefined) {
     this.identityStore = new IdentityStore(join(home, 'prism-peer', 'identity.json'))
     this.store = new PairingStore(join(home, 'prism-peer', 'pairing.json'))
   }
 
-  async start(config: Required<Pick<Config, 'name' | 'port' | 'discovery'>>): Promise<void> {
+  async start(config: Required<Pick<Config, 'name' | 'port' | 'discovery' | 'heartbeatMs'>>): Promise<void> {
     await this.store.load()
     const identity = await this.identityStore.loadOrCreate(config.name)
     let bridge: PeerBridge | undefined
     const endpoint = new PeerEndpoint(identity, id => this.store.trustedById(id)?.key, (peerId, data) => {
       bridge?.handleMessage(peerId, data)
+    }, undefined, {
+      heartbeatMs: config.heartbeatMs,
+      onPeerDown: (peerId, reason) => { this.onPeerDown(peerId, reason) },
     })
     await endpoint.listen(config.port, '0.0.0.0')
     bridge = new PeerBridge(endpoint, this.connection, this.gateway, id => this.store.trustedById(id)?.permission)
@@ -117,14 +130,86 @@ class PeerRuntime {
     }
   }
 
+  rememberCandidates(id: string, candidates: readonly PeerCandidate[]): void {
+    const merged: PeerCandidate[] = []
+    const seen = new Set<string>()
+    for (const candidate of [...candidates, ...(this.candidates.get(id) ?? [])]) {
+      const key = `${candidate.host}:${candidate.port}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push(candidate)
+      if (merged.length >= 8) break
+    }
+    this.candidates.set(id, merged)
+  }
+
   async onDiscovered(device: DiscoveredDevice): Promise<void> {
     const record = this.store.trustedById(device.id)
     if (record === undefined || this.endpoint?.isConnected(device.id) === true) return
+    const candidates: PeerCandidate[] = [{ host: device.host, port: device.port }]
+    this.rememberCandidates(device.id, candidates)
+    await this.tryConnect(device.id, record.key, candidates)
+  }
+
+  async tryConnect(id: string, key: import('./types.ts').DevicePublicKey, candidates: readonly PeerCandidate[]): Promise<boolean> {
+    const endpoint = this.endpoint
+    if (endpoint === undefined || this.disposed) return false
     try {
-      await this.endpoint?.connect(record.key, [{ host: device.host, port: device.port }])
+      await endpoint.connect(key, candidates)
+      this.rememberCandidates(id, candidates)
+      this.clearReconnect(id)
+      return true
     } catch {
-      // Discovery is best-effort; the device list still shows the peer.
+      // Discovery and background reconnects are best-effort; status still shows the peer.
+      return false
     }
+  }
+
+  onPeerDown(peerId: string, reason: PeerDownReason): void {
+    this.bridge?.handlePeerDown(peerId)
+    if (reason === 'replaced') return
+    this.scheduleReconnect(peerId, 0)
+  }
+
+  scheduleReconnect(peerId: string, attempt: number): void {
+    if (this.disposed || this.reconnects.has(peerId) || this.reconnecting.has(peerId)) return
+    const delay = RECONNECT_DELAYS_MS[attempt]
+    const candidates = this.candidates.get(peerId)
+    if (delay === undefined || candidates === undefined) return
+    if (this.store.trustedById(peerId) === undefined) return
+    const timer = setTimeout(() => {
+      this.reconnects.delete(peerId)
+      if (this.disposed || this.endpoint?.isConnected(peerId) === true) return
+      const record = this.store.trustedById(peerId)
+      const latest = this.candidates.get(peerId)
+      if (record === undefined || latest === undefined) return
+      this.reconnecting.add(peerId)
+      void this.endpoint?.connect(record.key, latest, 2_000).then(() => {
+        this.reconnecting.delete(peerId)
+        this.rememberCandidates(peerId, latest)
+      }, () => {
+        this.reconnecting.delete(peerId)
+        this.scheduleReconnect(peerId, attempt + 1)
+      })
+    }, delay)
+    timer.unref?.()
+    this.reconnects.set(peerId, timer)
+  }
+
+  clearReconnect(peerId: string): void {
+    const timer = this.reconnects.get(peerId)
+    if (timer !== undefined) clearTimeout(timer)
+    this.reconnects.delete(peerId)
+  }
+
+  connectDiscovered(id: string): void {
+    const device = this.discovery?.devices().find(item => item.id === id)
+    const record = this.store.trustedById(id)
+    if (device === undefined || record === undefined) return
+    const candidates: PeerCandidate[] = [{ host: device.host, port: device.port }]
+    this.rememberCandidates(id, candidates)
+    this.clearReconnect(id)
+    void this.tryConnect(id, record.key, candidates)
   }
 
   status() {
@@ -134,7 +219,11 @@ class PeerRuntime {
       identity: this.identity === undefined ? undefined : publicKeyOf(this.identity),
       port: this.endpoint?.port ?? null,
       devices: this.store.devices().map(device => ({
-        ...device,
+        id: device.key.id,
+        name: device.key.name,
+        key: device.key,
+        permission: device.permission,
+        pairedAt: device.pairedAt,
         connected: this.endpoint?.isConnected(device.key.id) === true,
       })),
       discovered: this.discovery?.devices() ?? [],
@@ -146,9 +235,16 @@ class PeerRuntime {
     const record = this.store.trustedById(id)
     if (record === undefined) throw new Error('device is not paired')
     await this.endpoint.connect(record.key, candidates)
+    this.rememberCandidates(id, candidates)
+    this.clearReconnect(id)
   }
 
   dispose(): void {
+    this.disposed = true
+    for (const timer of this.reconnects.values()) clearTimeout(timer)
+    this.reconnects.clear()
+    this.reconnecting.clear()
+    this.candidates.clear()
     this.bridge?.dispose()
     this.bridge = undefined
     this.discovery?.stop()
@@ -184,7 +280,7 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
     // Activation starts asynchronous work; routes answer "starting" until it
     // completes, and a failed start stays visible in the status route.
     void runtime.start({
-      name: resolved.name, port: resolved.port, discovery: resolved.discovery,
+      name: resolved.name, port: resolved.port, discovery: resolved.discovery, heartbeatMs: resolved.heartbeatMs,
     }).catch((error: unknown) => {
       runtime.dispose()
       runtime.startupError = error instanceof Error ? error.message : 'peer startup failed'
@@ -252,6 +348,7 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
     if (!consumed) return json({ error: 'invitation was already used' }, 409)
     await runtime.store.trust(pending.peer, 'observe')
     runtime.pending.delete(pairingId)
+    runtime.connectDiscovered(pending.peer.id)
     return json({ peer: pending.peer, permission: 'observe' })
   })
 
@@ -273,6 +370,7 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
     if (!consumed) return json({ error: 'invitation was already used' }, 409)
     const peer = publicKeyOf(accept)
     await runtime.store.trust(peer, 'observe')
+    runtime.connectDiscovered(peer.id)
     return json({ peer, permission: 'observe' })
   })
 
@@ -297,6 +395,43 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
       return json({ id, connected: true })
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : 'connect failed' }, 502)
+    }
+  })
+
+  register(SUMMARY_PATH, ['POST'], async request => {
+    const body = await bodyOf(request)
+    if (body === undefined) return json({ error: 'invalid JSON body' }, 400)
+    const id = stringOf(body.id)
+    if (id === undefined) return json({ error: 'id is required' }, 400)
+    if (runtime.store.trustedById(id) === undefined) return json({ error: 'device is not paired' }, 403)
+    const bridge = runtime.bridge
+    if (runtime.endpoint === undefined || bridge === undefined) return json({ error: 'peer endpoint is not enabled' }, 409)
+    if (!runtime.endpoint.isConnected(id)) return json({ error: 'peer is not connected' }, 409)
+    try {
+      const rpcId = randomBytes(12).toString('base64url')
+      const response = await bridge.call(
+        id, '/api/session/list', 'POST', { 'content-type': 'application/json' },
+        JSON.stringify({
+          type: 'client-request', rpcId,
+          method: 'session/list', payload: { args: { _request: {} } },
+        }),
+        SUMMARY_TIMEOUT_MS,
+      )
+      const parsed = parseSummaryResponse(response, rpcId)
+      if ('error' in parsed) return json({ error: parsed.error }, 502)
+      const liveSessions = parsed.sessions.filter(session => session.agentAvailable)
+      const approvals = await Promise.all(liveSessions.slice(0, 12).map(async session => await sessionHasPendingApproval(bridge, id, session.sessionId)))
+      const pending = approvals.filter(Boolean).length
+      return json({
+        id, total: parsed.total, running: parsed.running, pending,
+        sessions: parsed.sessions.map(session => ({
+          sessionId: session.sessionId, running: session.running, updatedAt: session.updatedAt,
+          ...(session.title === undefined ? {} : { title: session.title }),
+          ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
+        })),
+      })
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : 'summary failed' }, 502)
     }
   })
 
@@ -373,7 +508,10 @@ export function apply(ctx: PeerHostContext, config: Config = {}): void {
     const id = body === undefined ? undefined : stringOf(body.id)
     if (id === undefined) return json({ error: 'id is required' }, 400)
     await runtime.store.revoke(id)
+    runtime.clearReconnect(id)
+    runtime.candidates.delete(id)
     runtime.endpoint?.disconnect(id)
+    runtime.bridge?.handlePeerDown(id)
     return json({ id, revoked: true })
   })
 
@@ -388,11 +526,16 @@ function resolveConfig(config: Config): Required<Config> {
   if (config.port !== undefined && (typeof config.port !== 'number' || !Number.isInteger(config.port) || config.port < 0 || config.port > 65535)) {
     throw new Error('prism-peer: port must be 0..65535')
   }
+  if (config.heartbeatMs !== undefined && (typeof config.heartbeatMs !== 'number' || !Number.isInteger(config.heartbeatMs)
+    || config.heartbeatMs < 100 || config.heartbeatMs > 3_600_000)) {
+    throw new Error('prism-peer: heartbeatMs must be 100..3600000')
+  }
   return {
     enabled: config.enabled ?? false,
     discovery: config.discovery ?? true,
     name: config.name ?? 'Prism device',
     port: config.port ?? 0,
+    heartbeatMs: config.heartbeatMs ?? 15_000,
   }
 }
 
@@ -442,6 +585,104 @@ function headersOf(value: unknown): Record<string, string> | undefined {
     headers[key] = item
   }
   return headers
+}
+
+interface PeerSessionSummary {
+  readonly sessionId: string
+  readonly title?: string
+  readonly running: boolean
+  readonly updatedAt: number
+  readonly cwd?: string
+}
+
+interface ParsedSessionSummary extends PeerSessionSummary {
+  readonly agentAvailable: boolean
+}
+
+interface ParsedPeerSummary {
+  readonly total: number
+  readonly running: number
+  readonly sessions: readonly ParsedSessionSummary[]
+}
+
+function refusalMessage(result: BridgeResponse): string {
+  const base = `remote session list failed: HTTP ${result.status}`
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(result.body).toString('utf8'))
+    if (!isRecord(parsed)) return base
+    if (typeof parsed.error === 'string' && parsed.error.length > 0) return `${base}: ${parsed.error}`
+    if (isRecord(parsed.error) && typeof parsed.error.message === 'string' && parsed.error.message.length > 0) {
+      return `${base}: ${parsed.error.message}`
+    }
+    if (typeof parsed.message === 'string' && parsed.message.length > 0) return `${base}: ${parsed.message}`
+  } catch {
+    // A non-JSON refusal body keeps the status-only report.
+  }
+  return base
+}
+
+function parseSummaryResponse(result: BridgeResponse, rpcId: string): ParsedPeerSummary | { error: string } {
+  if (result.status < 200 || result.status >= 300) return { error: refusalMessage(result) }
+  let envelope: unknown
+  try {
+    envelope = JSON.parse(Buffer.from(result.body).toString('utf8'))
+  } catch {
+    return { error: 'remote session list returned invalid JSON' }
+  }
+  if (!isRecord(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId || !isRecord(envelope.result)) {
+    return { error: 'remote session list returned an invalid response' }
+  }
+  if (envelope.result.ok !== true) {
+    const failure = envelope.result.error
+    return { error: isRecord(failure) && typeof failure.message === 'string' ? failure.message : 'remote session list failed' }
+  }
+  const value = envelope.result.value
+  if (!isRecord(value) || !Array.isArray(value.items)) return { error: 'remote session list returned an invalid value' }
+  const items: ParsedSessionSummary[] = []
+  let running = 0
+  for (const item of value.items) {
+    if (!isRecord(item)) continue
+    if (typeof item.sessionId !== 'string' || typeof item.running !== 'boolean' || typeof item.updatedAt !== 'number') continue
+    if (item.blank === true || item.origin === 'subagent') continue
+    if (item.running) running += 1
+    const projections = isRecord(item.projections) && isRecord(item.projections.values) ? item.projections.values : undefined
+    const title = projections !== undefined && typeof projections.title === 'string' ? projections.title : undefined
+    const cwd = typeof item.cwd === 'string' ? item.cwd : undefined
+    items.push({
+      sessionId: item.sessionId, running: item.running, updatedAt: item.updatedAt,
+      agentAvailable: item.agentAvailable === true,
+      ...(title === undefined ? {} : { title }),
+      ...(cwd === undefined ? {} : { cwd }),
+    })
+  }
+  items.sort((left, right) => right.updatedAt - left.updatedAt)
+  return { total: items.length, running, sessions: items.slice(0, 12) }
+}
+
+async function sessionHasPendingApproval(bridge: PeerBridge, deviceId: string, sessionId: string): Promise<boolean> {
+  try {
+    const rpcId = randomBytes(12).toString('base64url')
+    const response = await bridge.call(
+      deviceId, '/api/session/state', 'POST', { 'content-type': 'application/json' },
+      JSON.stringify({
+        type: 'client-request', rpcId,
+        method: 'session/state', payload: { args: { request: { sessionId } } },
+      }),
+      SUMMARY_TIMEOUT_MS,
+    )
+    if (response.status < 200 || response.status >= 300) return false
+    const envelope: unknown = JSON.parse(Buffer.from(response.body).toString('utf8'))
+    if (!isRecord(envelope) || envelope.rpcId !== rpcId || !isRecord(envelope.result) || envelope.result.ok !== true) return false
+    const value = envelope.result.value
+    return isRecord(value) && Array.isArray(value.pendingInput) && value.pendingInput.includes('approval')
+  } catch {
+    // Pending-approval counts are advisory; a failed read reports zero.
+    return false
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function json(value: unknown, status = 200): Response {

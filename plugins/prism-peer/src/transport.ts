@@ -28,9 +28,16 @@ export interface PeerSocket {
   close(): void
 }
 
+/** Why an established peer session ended. */
+export type PeerDownReason = 'down' | 'replaced'
+
 /** Optional datagram socket factory. */
 export interface PeerEndpointOptions {
   createSocket?: () => PeerSocket
+  /** Heartbeat interval in milliseconds; 0 disables heartbeat and liveness checks. */
+  heartbeatMs?: number
+  /** Called once an established peer stops responding or its session is replaced. */
+  onPeerDown?: (peerId: string, reason: PeerDownReason) => void
 }
 
 /** A verified peering endpoint: one UDP socket multiplexing trusted peers. */
@@ -40,6 +47,9 @@ export class PeerEndpoint {
   #port = 0
   #channels = new Map<string, Channel>()
   #pending = new Map<string, PendingSend>()
+  #heartbeatMs: number
+  #heartbeatTimer: ReturnType<typeof setInterval> | undefined
+  #onPeerDown: ((peerId: string, reason: PeerDownReason) => void) | undefined
 
   constructor(
     private readonly identity: DeviceIdentity,
@@ -49,6 +59,9 @@ export class PeerEndpoint {
     options: PeerEndpointOptions = {},
   ) {
     this.#createSocket = options.createSocket ?? createUdpSocket
+    const heartbeatMs = options.heartbeatMs ?? 15_000
+    this.#heartbeatMs = Number.isFinite(heartbeatMs) && heartbeatMs > 0 ? heartbeatMs : 0
+    this.#onPeerDown = options.onPeerDown
   }
 
   /** Bind to a UDP port and return the actual port. */
@@ -59,6 +72,11 @@ export class PeerEndpoint {
     socket.onError(error => this.onError?.(error))
     this.#port = await socket.bind(port, host)
     this.#socket = socket
+    if (this.#heartbeatMs > 0) {
+      const timer = setInterval(() => this.#heartbeat(), this.#heartbeatMs)
+      timer.unref?.()
+      this.#heartbeatTimer = timer
+    }
     return this.#port
   }
 
@@ -74,13 +92,16 @@ export class PeerEndpoint {
     if (key === undefined || key.signingKey !== peer.signingKey || key.encryptionKey !== peer.encryptionKey) {
       throw new Error('prism-peer: device is not trusted')
     }
+    if (this.#channels.has(peer.id)) {
+      this.#dropChannel(peer.id, 'prism-peer: session was replaced; outcome is unknown', 'replaced')
+    }
     const session = randomBytes(18).toString('base64url')
     const ephemeral = generateKeyPairSync('x25519')
     const ephemeralPublicKey = publicDer(ephemeral.publicKey)
     const channel: Channel = {
-      peerId: peer.id, peerKey: key, session, socket, ephemeral, ephemeralPublicKey,
+      peerId: peer.id, peerKey: key, session, socket, ephemeral, ephemeralPublicKey, role: 'initiator',
       established: false, sendCounter: 0, receiveMax: -1, received: new Set(),
-      reassembly: new Map(), completed: new Set(), completedOrder: [],
+      reassembly: new Map(), completed: new Set(), completedOrder: [], lastSeen: Date.now(),
     }
     this.#channels.set(peer.id, channel)
     const body = Buffer.from(JSON.stringify({
@@ -93,7 +114,9 @@ export class PeerEndpoint {
         if (error !== null) this.onError?.(error)
       })
       await wait(250)
-      if (channel.established) return
+      // An incoming hello can win a simultaneous-connect tie and replace our
+      // initiator channel with an established responder channel.
+      if (this.isConnected(peer.id)) return
     }
     if (this.#channels.get(peer.id) === channel) this.#channels.delete(peer.id)
     throw new Error('prism-peer: peer did not complete the handshake')
@@ -106,13 +129,7 @@ export class PeerEndpoint {
 
   /** Drop a peer session and fail its in-flight sends. */
   disconnect(peerId: string): void {
-    this.#channels.delete(peerId)
-    for (const [id, pending] of this.#pending) {
-      if (pending.peerId !== peerId) continue
-      if (pending.timer !== undefined) clearInterval(pending.timer)
-      this.#pending.delete(id)
-      pending.reject(new Error('prism-peer: peer was disconnected'))
-    }
+    this.#dropChannel(peerId, 'prism-peer: peer was disconnected')
   }
 
   /** Send one application message; resolves after the authenticated peer acknowledges it. */
@@ -130,6 +147,13 @@ export class PeerEndpoint {
       this.#pending.set(id, pending)
       this.#sendChunks(channel, pending)
       pending.timer = setInterval(() => {
+        const current = this.#channels.get(peerId)
+        if (current !== channel || !current.established) {
+          clearInterval(pending.timer)
+          this.#pending.delete(id)
+          reject(new Error('prism-peer: message outcome is unknown'))
+          return
+        }
         if (pending.attempts >= 5) {
           clearInterval(pending.timer)
           this.#pending.delete(id)
@@ -144,6 +168,8 @@ export class PeerEndpoint {
 
   /** Close the socket and fail outstanding sends. */
   dispose(): void {
+    if (this.#heartbeatTimer !== undefined) clearInterval(this.#heartbeatTimer)
+    this.#heartbeatTimer = undefined
     for (const pending of this.#pending.values()) {
       if (pending.timer !== undefined) clearInterval(pending.timer)
       pending.reject(new Error('prism-peer: endpoint closed'))
@@ -152,6 +178,29 @@ export class PeerEndpoint {
     this.#channels.clear()
     this.#socket?.close()
     this.#socket = undefined
+  }
+
+  #heartbeat(): void {
+    const now = Date.now()
+    for (const [peerId, channel] of [...this.#channels]) {
+      if (!channel.established) continue
+      if (now - channel.lastSeen > this.#heartbeatMs * 3) {
+        this.#dropChannel(peerId, 'prism-peer: peer stopped responding; outcome is unknown', 'down')
+        continue
+      }
+      this.#sendEncrypted(channel, { t: 'p' })
+    }
+  }
+
+  #dropChannel(peerId: string, message: string, notify?: PeerDownReason): void {
+    this.#channels.delete(peerId)
+    for (const [id, pending] of this.#pending) {
+      if (pending.peerId !== peerId) continue
+      if (pending.timer !== undefined) clearInterval(pending.timer)
+      this.#pending.delete(id)
+      pending.reject(new Error(message))
+    }
+    if (notify !== undefined) this.#onPeerDown?.(peerId, notify)
   }
 
   #sendChunks(channel: Channel, pending: PendingSend): void {
@@ -198,19 +247,31 @@ export class PeerEndpoint {
     const key = this.trusted(frame.f)
     if (key === undefined || !verifyMessage(key.signingKey, handshakeText('hello', frame.s, frame.f, frame.o, frame.e), frame.g)) return
     const existing = this.#channels.get(frame.f)
-    if (existing !== undefined && existing.session === frame.s && existing.ackBody !== undefined) {
-      socket.send(existing.ackBody, remote.port, remote.address)
+    if (existing !== undefined && existing.session === frame.s) {
+      if (existing.ackBody !== undefined) {
+        existing.remote = { host: remote.address, port: remote.port }
+        socket.send(existing.ackBody, remote.port, remote.address)
+      }
       return
+    }
+    if (existing !== undefined && existing.session !== frame.s) {
+      // Simultaneous connect: the smaller device id keeps its initiator
+      // session, and the larger id yields by adopting the incoming hello.
+      // A stale retransmission from the larger peer must not replace an
+      // established initiator session; only an idle peer may re-initiate.
+      if (existing.role === 'initiator' && frame.f > this.identity.id
+        && (this.#heartbeatMs === 0 || !existing.established || Date.now() - existing.lastSeen <= this.#heartbeatMs)) return
+      this.#dropChannel(frame.f, 'prism-peer: session was replaced; outcome is unknown', 'replaced')
     }
     const peerEph = parsePublicKey(frame.e)
     if (peerEph === undefined) return
     const ephemeral = generateKeyPairSync('x25519')
     const ephemeralPublicKey = publicDer(ephemeral.publicKey)
     const channel: Channel = {
-      peerId: frame.f, peerKey: key, session: frame.s, socket, ephemeral, ephemeralPublicKey,
+      peerId: frame.f, peerKey: key, session: frame.s, socket, ephemeral, ephemeralPublicKey, role: 'responder',
       key: deriveKey(ephemeral.privateKey, peerEph, frame.s), established: true, sendCounter: 0,
       receiveMax: -1, received: new Set(), reassembly: new Map(), completed: new Set(),
-      completedOrder: [], remote: { host: remote.address, port: remote.port },
+      completedOrder: [], remote: { host: remote.address, port: remote.port }, lastSeen: Date.now(),
     }
     channel.ackBody = Buffer.from(JSON.stringify({
       t: 'a', s: frame.s, f: this.identity.id, o: frame.f, e: ephemeralPublicKey,
@@ -232,6 +293,7 @@ export class PeerEndpoint {
     if (peerEph === undefined) return
     channel.key = deriveKey(channel.ephemeral.privateKey, peerEph, frame.s)
     channel.established = true
+    channel.lastSeen = Date.now()
   }
 
   #receiveData(frame: Record<string, unknown>, remote: { address: string; port: number }): void {
@@ -239,13 +301,17 @@ export class PeerEndpoint {
       || typeof frame.x !== 'string' || !Number.isInteger(frame.n) || frame.n < 0) return
     const channel = this.#channels.get(frame.f)
     if (channel === undefined || channel.key === undefined || channel.session !== frame.s) return
-    if (!acceptCounter(channel, frame.n)) return
+    // Replay prefilter only reads the window; the window advances after
+    // successful AEAD authentication so a forged frame cannot poison it.
+    if (channel.received.has(frame.n) || frame.n <= channel.receiveMax - REPLAY_WINDOW) return
     let plaintext: Buffer
     try {
       plaintext = decrypt(channel, frame.n, Buffer.from(frame.x, 'base64url'))
     } catch {
       return
     }
+    if (!acceptCounter(channel, frame.n)) return
+    channel.lastSeen = Date.now()
     channel.remote = { host: remote.address, port: remote.port }
     let payload: Record<string, unknown>
     try {
@@ -263,7 +329,7 @@ export class PeerEndpoint {
         this.#pending.delete(payload.i)
         pending.resolve()
       }
-    }
+    } else if (payload.t === 'p') this.#sendEncrypted(channel, { t: 'q' })
   }
 
   #receiveChunk(channel: Channel, payload: Record<string, unknown>): void {
@@ -316,6 +382,7 @@ interface Channel {
   socket: PeerSocket
   ephemeral: { privateKey: KeyObject; publicKey: KeyObject }
   ephemeralPublicKey: string
+  role: 'initiator' | 'responder'
   key?: Buffer
   established: boolean
   sendCounter: number
@@ -326,6 +393,7 @@ interface Channel {
   completedOrder: string[]
   remote?: { host: string; port: number }
   ackBody?: Buffer
+  lastSeen: number
 }
 
 interface PendingSend {
@@ -415,7 +483,6 @@ function acceptCounter(channel: Channel, counter: number): boolean {
   }
   return true
 }
-
 function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }

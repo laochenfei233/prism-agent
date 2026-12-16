@@ -104,4 +104,42 @@ describe('PeerBridge', () => {
     expect((await bridgeA.next(b.id, controlId)).value).toMatchObject({ type: 'waterfall' })
     bridgeA.cancel(b.id, controlId)
   })
+
+  it('fails pending calls and aborts inbound streams with an unknown outcome on peer loss', async () => {
+    const permission: { value: PeerPermission } = { value: 'observe' }
+    const { b, bridgeA } = await pair(permission)
+    const pending = bridgeA.call(b.id, '/api/session/list', 'POST', {}, '{}')
+    bridgeA.handlePeerDown(b.id)
+    await expect(pending).rejects.toThrow(/outcome is unknown/)
+
+    const aborted: string[] = []
+    const gateway: GatewayBridgeLike = {
+      wireStream: {
+        async open(endpoint, _payload, _uplink, _peer, signal) {
+          return (async function* () {
+            signal.addEventListener('abort', () => { aborted.push(endpoint) })
+            yield { type: 'ready', clientId: 'c1', host: { home: '/home/a' } }
+            await new Promise(() => undefined)
+          })()
+        },
+      },
+    }
+    const a2 = generateIdentity('A2')
+    let bridgeA2: PeerBridge | undefined
+    let bridgeB2: PeerBridge | undefined
+    const aEndpoint = new PeerEndpoint(a2, () => publicKeyOf(b), (id, data) => { bridgeA2?.handleMessage(id, data) })
+    const bEndpoint = new PeerEndpoint(b, () => publicKeyOf(a2), (id, data) => { bridgeB2?.handleMessage(id, data) })
+    await aEndpoint.listen()
+    await bEndpoint.listen()
+    bridgeA2 = new PeerBridge(aEndpoint, fakeConnection(), gateway, () => 'control')
+    bridgeB2 = new PeerBridge(bEndpoint, fakeConnection(), gateway, () => 'observe')
+    cleanups.push(() => { bridgeA2?.dispose(); bridgeB2?.dispose(); aEndpoint.dispose(); bEndpoint.dispose() })
+    await aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: bEndpoint.port }])
+    const streamId = await bridgeA2.open(b.id, '$events', {}, 'observe-loss')
+    const ready = await bridgeA2.next(b.id, streamId)
+    expect(ready.value).toMatchObject({ type: 'ready' })
+    bridgeB2.handlePeerDown(a2.id)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(aborted).toEqual(['$events'])
+  })
 })

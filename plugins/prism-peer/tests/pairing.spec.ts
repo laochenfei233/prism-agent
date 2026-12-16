@@ -20,7 +20,8 @@ describe('identity', () => {
     const first = await store.loadOrCreate('A')
     const second = await store.loadOrCreate('A')
     expect(second).toEqual(first)
-    expect((await stat(path)).mode & 0o777).toBe(0o600)
+    // Windows does not surface POSIX owner bits through chmod/stat; the file is still created owner-only.
+    if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600)
     expect(JSON.parse(await readFile(path, 'utf8')).id).toBe(first.id)
   })
 })

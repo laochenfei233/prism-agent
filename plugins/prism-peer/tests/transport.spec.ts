@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { generateIdentity, publicKeyOf } from '../src/identity.ts'
-import { PeerEndpoint } from '../src/transport.ts'
+import { createSocket } from 'node:dgram'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { generateIdentity, publicKeyOf, signMessage } from '../src/identity.ts'
+import { canonicalJson } from '../src/canonical.ts'
+import { PeerEndpoint, type PeerSocket } from '../src/transport.ts'
 import { parsePresence, encodePresence } from '../src/discovery.ts'
 
 describe('local discovery records', () => {
@@ -85,6 +88,136 @@ describe('PeerEndpoint', () => {
     await bEndpoint.listen()
     await expect(aEndpoint.connect(publicKeyOf(stranger), [{ host: '127.0.0.1', port: bEndpoint.port }], 100)).rejects.toThrow(/not trusted/)
     await expect(aEndpoint.connect(publicKeyOf(b), [])).rejects.toThrow(/no candidates/)
+  })
+
+  it('resolves a simultaneous connect tie with one working session', async () => {
+    const a = generateIdentity('A')
+    const b = generateIdentity('B')
+    const atA: Buffer[] = []
+    const atB: Buffer[] = []
+    const aEndpoint = new PeerEndpoint(a, id => id === b.id ? publicKeyOf(b) : undefined, (_id, data) => atA.push(Buffer.from(data)), undefined, { heartbeatMs: 0 })
+    const bEndpoint = new PeerEndpoint(b, id => id === a.id ? publicKeyOf(a) : undefined, (_id, data) => atB.push(Buffer.from(data)), undefined, { heartbeatMs: 0 })
+    endpoints.push(aEndpoint, bEndpoint)
+    await aEndpoint.listen()
+    await bEndpoint.listen()
+    await Promise.all([
+      aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: bEndpoint.port }], 2_000),
+      bEndpoint.connect(publicKeyOf(a), [{ host: '127.0.0.1', port: aEndpoint.port }], 2_000),
+    ])
+    expect(aEndpoint.isConnected(b.id)).toBe(true)
+    expect(bEndpoint.isConnected(a.id)).toBe(true)
+    await aEndpoint.send(b.id, Buffer.from('from-a'))
+    await bEndpoint.send(a.id, Buffer.from('from-b'))
+    await waitFor(() => atA.length === 1 && atB.length === 1)
+    expect(atB[0]!.toString()).toBe('from-a')
+    expect(atA[0]!.toString()).toBe('from-b')
+  })
+
+  it('keeps the receive window intact when an unauthenticated frame arrives', async () => {
+    const frames: Buffer[] = []
+    const a = generateIdentity('A')
+    const b = generateIdentity('B')
+    const received: Buffer[] = []
+    const spySocket = (): PeerSocket => {
+      const socket = createSocket({ type: 'udp4', reuseAddr: true })
+      return {
+        onMessage: listener => { socket.on('message', (message, remote) => listener(message, remote)) },
+        onError: listener => { socket.on('error', listener) },
+        bind: (port, host) => new Promise<number>((resolve, reject) => {
+          socket.once('error', reject)
+          socket.bind(port, host, () => {
+            socket.off('error', reject)
+            resolve(socket.address().port)
+          })
+        }),
+        send: (data, port, host, callback) => {
+          frames.push(Buffer.from(data))
+          socket.send(data, port, host, callback)
+        },
+        close: () => { socket.close() },
+      }
+    }
+    const aEndpoint = new PeerEndpoint(a, id => id === b.id ? publicKeyOf(b) : undefined, () => undefined, undefined, { createSocket: spySocket, heartbeatMs: 0 })
+    const bEndpoint = new PeerEndpoint(b, id => id === a.id ? publicKeyOf(a) : undefined, (_id, data) => received.push(Buffer.from(data)), undefined, { heartbeatMs: 0 })
+    endpoints.push(aEndpoint, bEndpoint)
+    await aEndpoint.listen()
+    await bEndpoint.listen()
+    await aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: bEndpoint.port }], 2_000)
+    const hello = frames
+      .map(frame => { try { return JSON.parse(frame.toString('utf8')) as Record<string, unknown> } catch { return undefined } })
+      .find(frame => frame?.t === 'h')
+    const session = hello?.s
+    if (typeof session !== 'string') throw new Error('hello session missing')
+    const attacker = createSocket({ type: 'udp4' })
+    await new Promise<void>(resolve => { attacker.bind(0, '127.0.0.1', () => { resolve() }) })
+    const forged = Buffer.from(JSON.stringify({
+      t: 'd', s: session, f: a.id, n: 1_000_000, x: randomBytes(64).toString('base64url'),
+    }), 'utf8')
+    await new Promise<void>((resolve, reject) => {
+      attacker.send(forged, bEndpoint.port, '127.0.0.1', (error) => { if (error) reject(error); else resolve() })
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await aEndpoint.send(b.id, Buffer.from('still-delivered'))
+    await waitFor(() => received.length === 1)
+    expect(Buffer.from(received[0]!).toString()).toBe('still-delivered')
+    attacker.close()
+  })
+
+  it('detects a silent peer through heartbeats and fails pending sends as unknown', async () => {
+    const a = generateIdentity('A')
+    const b = generateIdentity('B')
+    const down: string[] = []
+    const aEndpoint = new PeerEndpoint(a, id => id === b.id ? publicKeyOf(b) : undefined, () => undefined, undefined, {
+      heartbeatMs: 30,
+      onPeerDown: peerId => { down.push(peerId) },
+    })
+    const bEndpoint = new PeerEndpoint(b, id => id === a.id ? publicKeyOf(a) : undefined, () => undefined, undefined, { heartbeatMs: 30 })
+    endpoints.push(aEndpoint, bEndpoint)
+    await aEndpoint.listen()
+    const portB = await bEndpoint.listen()
+    await aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: portB }], 2_000)
+    expect(aEndpoint.isConnected(b.id)).toBe(true)
+    // Disposing B without notifying A leaves A's socket open but the peer silent.
+    bEndpoint.dispose()
+    const pending = aEndpoint.send(b.id, Buffer.from('x'.repeat(3000)))
+    await expect(pending).rejects.toThrow(/outcome is unknown/)
+    await waitFor(() => aEndpoint.isConnected(b.id) === false, 3_000)
+    expect(down).toEqual([b.id])
+  })
+
+  it('ignores a stale hello from the larger-id peer after the smaller-id initiator is established', async () => {
+    let a = generateIdentity('A')
+    let b = generateIdentity('B')
+    for (let attempt = 0; attempt < 64 && a.id > b.id; attempt += 1) {
+      a = generateIdentity('A')
+      b = generateIdentity('B')
+    }
+    if (a.id > b.id) throw new Error('could not order identities for the tie-break test')
+    const received: Buffer[] = []
+    let portA = 0
+    const aEndpoint = new PeerEndpoint(a, id => id === b.id ? publicKeyOf(b) : undefined, () => undefined, undefined, { heartbeatMs: 1_000 })
+    const bEndpoint = new PeerEndpoint(b, id => id === a.id ? publicKeyOf(a) : undefined, (_id, data) => received.push(Buffer.from(data)), undefined, { heartbeatMs: 1_000 })
+    endpoints.push(aEndpoint, bEndpoint)
+    portA = await aEndpoint.listen()
+    await bEndpoint.listen()
+    await aEndpoint.connect(publicKeyOf(b), [{ host: '127.0.0.1', port: bEndpoint.port }], 2_000)
+    expect(aEndpoint.isConnected(b.id)).toBe(true)
+    const ephemeral = generateKeyPairSync('x25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')
+    const session = randomBytes(18).toString('base64url')
+    const hello = Buffer.from(JSON.stringify({
+      t: 'h', s: session, f: b.id, o: a.id, e: ephemeral,
+      g: signMessage(b, canonicalJson({ kind: 'prism-peer-hello-v1', session, from: b.id, to: a.id, ephemeral })),
+    }), 'utf8')
+    const sender = createSocket({ type: 'udp4' })
+    await new Promise<void>(resolve => { sender.bind(0, '127.0.0.1', () => { resolve() }) })
+    await new Promise<void>((resolve, reject) => {
+      sender.send(hello, portA, '127.0.0.1', (error) => { if (error) reject(error); else resolve() })
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await aEndpoint.send(b.id, Buffer.from('still-working'))
+    await waitFor(() => received.length === 1)
+    expect(Buffer.from(received[0]!).toString()).toBe('still-working')
+    sender.close()
   })
 })
 

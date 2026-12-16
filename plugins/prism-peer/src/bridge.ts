@@ -120,9 +120,9 @@ export function isGatewayBridgeLike(value: unknown): value is GatewayBridgeLike 
 
 /** Permission-gated bridge shared by both sides of one Host runtime. */
 export class PeerBridge {
-  #pendingCalls = new Map<string, { resolve: (value: BridgeResponse) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
-  #pendingOpens = new Map<string, { resolve: (value: { ok: boolean; error?: string }) => void; timer: ReturnType<typeof setTimeout> }>()
-  #pendingNexts = new Map<string, { resolve: (value: FrameResult) => void; timer: ReturnType<typeof setTimeout> }>()
+  #pendingCalls = new Map<string, { peerId: string; resolve: (value: BridgeResponse) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  #pendingOpens = new Map<string, { peerId: string; resolve: (value: { ok: boolean; error?: string }) => void; timer: ReturnType<typeof setTimeout> }>()
+  #pendingNexts = new Map<string, { peerId: string; resolve: (value: FrameResult) => void; timer: ReturnType<typeof setTimeout> }>()
   #streams = new Map<string, RemoteStreamState>()
   #eventClients = new Map<string, { peer: PeerScopeLike; streamId: string }>()
 
@@ -163,7 +163,7 @@ export class PeerBridge {
         this.#pendingCalls.delete(id)
         reject(new Error('prism-peer: call outcome is unknown'))
       }, timeoutMs)
-      this.#pendingCalls.set(id, { resolve, reject, timer })
+      this.#pendingCalls.set(id, { peerId: deviceId, resolve, reject, timer })
       this.#send(deviceId, { v: 1, t: 'call', id, path, method, headers, ...(body === undefined ? {} : { body }) }).catch(error => {
         clearTimeout(timer)
         this.#pendingCalls.delete(id)
@@ -182,7 +182,7 @@ export class PeerBridge {
         this.#pendingOpens.delete(id)
         reject(new Error('prism-peer: stream open outcome is unknown'))
       }, timeoutMs)
-      this.#pendingOpens.set(id, { resolve, timer })
+      this.#pendingOpens.set(id, { peerId: deviceId, resolve, timer })
       this.#send(deviceId, { v: 1, t: 'stream-open', id, streamId: streamIdFinal, endpoint, payload }).catch(error => {
         clearTimeout(timer)
         this.#pendingOpens.delete(id)
@@ -202,7 +202,7 @@ export class PeerBridge {
         this.#pendingNexts.delete(id)
         reject(new Error('prism-peer: stream read outcome is unknown'))
       }, timeoutMs)
-      this.#pendingNexts.set(id, { resolve, timer })
+      this.#pendingNexts.set(id, { peerId: deviceId, resolve, timer })
       this.#send(deviceId, { v: 1, t: 'stream-next', id, streamId }).catch(error => {
         clearTimeout(timer)
         this.#pendingNexts.delete(id)
@@ -214,6 +214,35 @@ export class PeerBridge {
   /** Cancel and forget one remote stream. */
   cancel(deviceId: string, streamId: string): void {
     this.#send(deviceId, { v: 1, t: 'stream-cancel', streamId }).catch(() => undefined)
+  }
+
+  /** Fail outstanding work tied to a peer whose transport session ended. */
+  handlePeerDown(peerId: string): void {
+    const unknown = 'prism-peer: peer disconnected; outcome is unknown'
+    for (const [id, pending] of this.#pendingCalls) {
+      if (pending.peerId !== peerId) continue
+      clearTimeout(pending.timer)
+      this.#pendingCalls.delete(id)
+      pending.reject(new Error(unknown))
+    }
+    for (const [id, pending] of this.#pendingOpens) {
+      if (pending.peerId !== peerId) continue
+      clearTimeout(pending.timer)
+      this.#pendingOpens.delete(id)
+      pending.resolve({ ok: false, error: unknown })
+    }
+    for (const [id, pending] of this.#pendingNexts) {
+      if (pending.peerId !== peerId) continue
+      clearTimeout(pending.timer)
+      this.#pendingNexts.delete(id)
+      pending.resolve({ error: unknown })
+    }
+    for (const [streamId, stream] of [...this.#streams]) {
+      if (stream.peerId !== peerId) continue
+      this.#forgetStream(streamId, stream)
+      stream.abort.abort()
+      void stream.peer.dispose?.()
+    }
   }
 
   /** Reject outstanding requests and cancel every remote stream. */
