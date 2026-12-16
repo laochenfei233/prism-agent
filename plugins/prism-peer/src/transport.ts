@@ -7,7 +7,7 @@ import {
   createCipheriv, createDecipheriv, createPublicKey, diffieHellman,
   generateKeyPairSync, hkdfSync, randomBytes, type KeyObject,
 } from 'node:crypto'
-import { createSocket, type RemoteInfo, type Socket } from 'node:dgram'
+import { createSocket } from 'node:dgram'
 import { canonicalJson } from './canonical.ts'
 import { signMessage, verifyMessage } from './identity.ts'
 import type { DeviceIdentity, DevicePublicKey, PeerCandidate } from './types.ts'
@@ -19,9 +19,24 @@ const MAX_CHUNKS = Math.ceil(MAX_MESSAGE / CHUNK)
 const REPLAY_WINDOW = 64
 const MAX_COMPLETED = 1024
 
+/** Minimal datagram socket used by the endpoint; tests can supply a virtual network. */
+export interface PeerSocket {
+  onMessage(listener: (message: Buffer, remote: { address: string; port: number }) => void): void
+  onError(listener: (error: Error) => void): void
+  bind(port: number, host: string): Promise<number>
+  send(data: Buffer, port: number, host: string, callback?: (error: Error | null) => void): void
+  close(): void
+}
+
+/** Optional datagram socket factory. */
+export interface PeerEndpointOptions {
+  createSocket?: () => PeerSocket
+}
+
 /** A verified peering endpoint: one UDP socket multiplexing trusted peers. */
 export class PeerEndpoint {
-  #socket: Socket | undefined
+  #socket: PeerSocket | undefined
+  #createSocket: () => PeerSocket
   #port = 0
   #channels = new Map<string, Channel>()
   #pending = new Map<string, PendingSend>()
@@ -31,23 +46,19 @@ export class PeerEndpoint {
     private readonly trusted: (id: string) => DevicePublicKey | undefined,
     private readonly onMessage: (peerId: string, data: Uint8Array) => void,
     private readonly onError?: (error: Error) => void,
-  ) {}
+    options: PeerEndpointOptions = {},
+  ) {
+    this.#createSocket = options.createSocket ?? createUdpSocket
+  }
 
   /** Bind to a UDP port and return the actual port. */
   async listen(port = 0, host = '127.0.0.1'): Promise<number> {
     if (this.#socket !== undefined) return this.#port
-    const socket = createSocket({ type: 'udp4', reuseAddr: true })
-    socket.on('message', (message, remote) => this.#receive(message, remote))
-    await new Promise<void>((resolve, reject) => {
-      socket.once('error', reject)
-      socket.bind(port, host, () => {
-        socket.off('error', reject)
-        resolve()
-      })
-    })
-    socket.on('error', (error) => this.onError?.(error))
+    const socket = this.#createSocket()
+    socket.onMessage((message, remote) => this.#receive(message, remote))
+    socket.onError(error => this.onError?.(error))
+    this.#port = await socket.bind(port, host)
     this.#socket = socket
-    this.#port = socket.address().port
     return this.#port
   }
 
@@ -164,7 +175,7 @@ export class PeerEndpoint {
     return true
   }
 
-  #receive(message: Buffer, remote: RemoteInfo): void {
+  #receive(message: Buffer, remote: { address: string; port: number }): void {
     if (message.byteLength > MAX_FRAME) return
     let frame: Record<string, unknown>
     try {
@@ -179,7 +190,7 @@ export class PeerEndpoint {
     else if (frame.t === 'd') this.#receiveData(frame, remote)
   }
 
-  #receiveHello(frame: Record<string, unknown>, remote: RemoteInfo): void {
+  #receiveHello(frame: Record<string, unknown>, remote: { address: string; port: number }): void {
     const socket = this.#socket
     if (socket === undefined || typeof frame.s !== 'string' || typeof frame.f !== 'string'
       || typeof frame.o !== 'string' || typeof frame.e !== 'string' || typeof frame.g !== 'string') return
@@ -209,7 +220,7 @@ export class PeerEndpoint {
     socket.send(channel.ackBody, remote.port, remote.address)
   }
 
-  #receiveAck(frame: Record<string, unknown>, remote: RemoteInfo): void {
+  #receiveAck(frame: Record<string, unknown>, remote: { address: string; port: number }): void {
     if (typeof frame.s !== 'string' || typeof frame.f !== 'string' || typeof frame.o !== 'string'
       || typeof frame.e !== 'string' || typeof frame.g !== 'string' || frame.o !== this.identity.id) return
     const channel = this.#channels.get(frame.f)
@@ -223,7 +234,7 @@ export class PeerEndpoint {
     channel.established = true
   }
 
-  #receiveData(frame: Record<string, unknown>, remote: RemoteInfo): void {
+  #receiveData(frame: Record<string, unknown>, remote: { address: string; port: number }): void {
     if (typeof frame.s !== 'string' || typeof frame.f !== 'string' || typeof frame.n !== 'number'
       || typeof frame.x !== 'string' || !Number.isInteger(frame.n) || frame.n < 0) return
     const channel = this.#channels.get(frame.f)
@@ -302,7 +313,7 @@ interface Channel {
   peerId: string
   peerKey: DevicePublicKey
   session: string
-  socket: Socket
+  socket: PeerSocket
   ephemeral: { privateKey: KeyObject; publicKey: KeyObject }
   ephemeralPublicKey: string
   key?: Buffer
@@ -325,6 +336,24 @@ interface PendingSend {
   timer: ReturnType<typeof setInterval> | undefined
   resolve: () => void
   reject: (error: Error) => void
+}
+
+function createUdpSocket(): PeerSocket {
+  const socket = createSocket({ type: 'udp4', reuseAddr: true })
+  return {
+    onMessage: listener => { socket.on('message', (message, remote) => listener(message, remote)) },
+    onError: listener => { socket.on('error', listener) },
+    bind: (port, host) => new Promise<number>((resolve, reject) => {
+      const fail = (error: Error): void => { reject(error) }
+      socket.once('error', fail)
+      socket.bind(port, host, () => {
+        socket.off('error', fail)
+        resolve(socket.address().port)
+      })
+    }),
+    send: (data, port, host, callback) => { socket.send(data, port, host, callback) },
+    close: () => { socket.close() },
+  }
 }
 
 function validId(value: string): boolean {

@@ -12,7 +12,7 @@ commits: null
 
 已开始在 `.worktrees/prism-peer` 实施，Host 协议基础位于 `plugins/prism-peer`。选择方案 C：同网多播发现，异地手动交换连接信息并用 UDP 直连。无需部署服务器；仅在已有可信直连时承诺无感切换。手机继续使用 [Prism Pocket](../spec/prism-pocket.zh.md)。
 
-**当前进展** — T2 的设备身份、签名邀请与应答、六位校验码、单次邀请、信任与权限持久化、局域网发现、UDP 身份认证与 AES-GCM 分片传输、`/api/peer/*` 本地管理路由已完成。T3/T4 增加了 `/api/peer/connect` 手动候选连接、按远端 Host 信任与权限检查的 DSH 调用/流转发、仅观察端自动委托交互事件、`/api/peer/forward`、`/api/peer/stream`，以及侧栏设备切换器和同源 iframe 查看页。18 个测试通过，`tsc --noEmit` 与 Host/client 构建通过。真实双机、NAT 打洞、任务摘要、草稿/窗口状态隔离、断线恢复、文件/终端路由和 8 项真实验收仍未完成。已加入 `plugins/prism-peer/scripts/network-probe.ts` 双机手动探针；本机同进程回环验证了邀请/应答、配对码、握手与往返消息，真实异机执行仍需第二台设备及可达地址（当前环境未提供）。
+**当前进展** — T2 的设备身份、签名邀请与应答、六位校验码、单次邀请、信任与权限持久化、局域网发现、UDP 身份认证与 AES-GCM 分片传输、`/api/peer/*` 本地管理路由已完成。T3/T4 增加了 `/api/peer/connect` 手动候选连接、按远端 Host 信任与权限检查的 DSH 调用/流转发、仅观察端自动委托交互事件、`/api/peer/forward`、`/api/peer/stream`，以及侧栏设备切换器和同源 iframe 查看页。20 个测试通过，`tsc --noEmit` 与 Host/client 构建通过。真实双机、NAT 打洞、任务摘要、草稿/窗口状态隔离、断线恢复、文件/终端路由和 8 项真实验收仍未完成。已加入 `plugins/prism-peer/scripts/network-probe.ts` 双机手动探针；本机同进程回环验证了邀请/应答、配对码、握手与往返消息；另用用户态双 NAT 模拟验证了动态映射到手动静态映射的直连、回程允许和缺失映射/UDP 阻断时的失败。真实异机执行仍需第二台设备及可达地址（当前环境未提供）。
 
 **Journey log** — T3/T4 采用同源 iframe 复用现有 Prism 客户端：在索引入口注入 `__DSH_TRANSPORT__`，通过本地 Host 的 `/api/peer/forward` 与 `/api/peer/stream` 经 Peer 转发。远端 Host 在每请求检查已配对权限后以 owner Peer 调用共享 Fetch/Gateway，允许列表刻意排除精确本地路由；只读端自动对 waterfall 回 `next`，避免查看者阻塞原 Agent。该路径尚不携带 Gateway 流 uplink、二进制请求体、任务摘要或完整状态隔离。
 
