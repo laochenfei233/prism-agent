@@ -38,10 +38,11 @@ A client-side patch plugin — zero changes to the web app itself. Every adaptat
 - Tailscale: it probes the local CLI and answers whether a phone can open this now, requests the advertised address instead of inferring from configuration, so a fence refusal and a missing proxy read differently, and offers the authenticated link to copy — the login token is what the phone trades for a session cookie — with the missing steps (`tailscale serve`, the `trustedHosts` entry for the ts.net authority) when the answer is no.
 - Cloudflare tunnel or any stable HTTPS hostname: enter the public address your named tunnel serves. The page reports the cloudflared probe, prints `cloudflared tunnel run <name>` and a first-run `cloudflared tunnel --url http://127.0.0.1:<port>` test, and prints the `trustedHosts` entry for that hostname; the address counts as ready only after it answers the probe without a fence refusal. The kernel trust policy is read, never modified.
 
-**Phone access is approved, never implied**:
+**Phone access is granted by the owner, never implied — by a ticket QR or an approved request**:
 
-- The QR encodes the clean access page (`/pocket-pair`), not a login link. The phone generates a ticket in its own browser, shows the host-issued 8-character code, and waits; the Pocket page lists the request with its code, source address, and remaining minutes, and only `Allow` hands back a login URL.
-- That URL carries a single-use token: the phone exchanges it once for the ordinary 30-day browser cookie, a second visit gets the login page, and the token expires after two minutes. The process launch token never reaches the phone.
+- **QR login**: the QR encodes a single-use login URL for the address the page shows, so the phone scans and is signed in with no approval step. The page mints the ticket when it opens, when the sign-in method or transport changes, and on `Refresh code`; the code is withheld once its two minutes have passed.
+- **Pairing code**: the QR encodes the clean access page (`/pocket-pair`), not a login link. The phone generates a ticket in its own browser, shows the host-issued 8-character code, and waits; the Pocket page lists the request with its code, source address, and remaining minutes in either method, and only `Allow` hands back a login URL.
+- Both credentials carry a single-use token: the phone exchanges it once for the ordinary 30-day browser cookie, a second visit gets the login page, and the token expires after two minutes. Neither QR carries the process launch token.
 - Pending tickets live in memory only — a restart drops them — so nothing about a request survives the process, and denial, cancellation, and expiry each produce no login. Copying the authenticated link stays available as the manual fallback; it is the reusable launch token, so treat it like a password.
 - The three anonymous routes sit outside `/api` and apply the Host/Origin fence before reading a body, accept JSON only, and cap the body at 1 KiB and the pool at 16 requests.
 
@@ -70,7 +71,7 @@ pocket:
 ## Notes and limits
 
 - The webserver rejects wildcard binds and unknown Host/Origin authorities by design; the settings page explains the exact command for the path you choose. Tailscale `serve` and a named tunnel both provide HTTPS, which browsers require for push and service workers on non-localhost origins.
-- Binding the local-network address exposes the whole app to that network; approving a phone is what gates it, and the copied login link bypasses the approval. A phone opened over plain `http` also gets no service worker, push, or home-screen install — those need the HTTPS of Tailscale or the tunnel.
+- Binding the local-network address exposes the whole app to that network; a QR-login code or an approved pairing is what admits a phone, the copied login link admits one without either, and a QR-login code admits whoever scans it first within its two minutes. A phone opened over plain `http` also gets no service worker, push, or home-screen install — those need the HTTPS of Tailscale or the tunnel.
 - The plugin never starts, stops, or configures Tailscale or the tunnel process, and reads no tunnel credentials; a random quick-tunnel hostname cannot pass the fence, so the stable name of a named tunnel is what the page stores.
 - iOS home-screen icons fall back to a screenshot (SVG touch icons are unsupported there); PNG icons are a follow-up.
 - The service worker keeps its own small zh/en text table because it lives outside the client context.

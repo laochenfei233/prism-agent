@@ -8,11 +8,12 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { POCKET_BOTS_PATH, POCKET_LAN_BIND_PATH, POCKET_PAIRING_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH } from '../routes.ts'
+import { POCKET_BOTS_PATH, POCKET_LAN_BIND_PATH, POCKET_PAIRING_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_QR_PATH, POCKET_REMOTE_PATH } from '../routes.ts'
 import { lanCommands, remoteCommands, tunnelCommands } from '../commands.ts'
 import { promptInstall, subscribeThisDevice } from './pwa.ts'
 import { CHANNEL_META, type BotChannelMeta } from './channel-meta.ts'
 import { phoneQrSvg } from './qr.ts'
+import { qrTargetOf, readLoginTicket, type LoginMode, type LoginTicket } from './login-mode.ts'
 import { BindWizard } from './bind-wizard.tsx'
 import type { SessionOption } from './bind-wizard.tsx'
 import type { PocketLocaleKey } from './locales.ts'
@@ -59,7 +60,33 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
   const [accessNote, setAccessNote] = useState<string | null>(null)
   const [bindNote, setBindNote] = useState<string | null>(null)
   const [binding, setBinding] = useState(false)
+  const [loginMode, setLoginMode] = useState<LoginMode>('qr')
+  const [ticket, setTicket] = useState<LoginTicket | null>(null)
+  const [minting, setMinting] = useState(false)
+  const [ticketNote, setTicketNote] = useState<string | null>(null)
   const requestSeq = useRef(0)
+  const ticketSeq = useRef(0)
+
+  /** Ask the host for one single-use QR-login ticket; a later request supersedes one still in flight. */
+  const mintTicket = useCallback((): void => {
+    const seq = ++ticketSeq.current
+    setTicket(null)
+    setTicketNote(null)
+    setMinting(true)
+    void requestJson(POCKET_QR_PATH, { method: 'POST' })
+      .then((value) => {
+        if (ticketSeq.current !== seq) return
+        const next = readLoginTicket(value)
+        if (next === undefined) setTicketNote('unexpected ticket response')
+        else setTicket(next)
+      })
+      .catch((cause: unknown) => {
+        if (ticketSeq.current === seq) setTicketNote(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (ticketSeq.current === seq) setMinting(false)
+      })
+  }, [])
 
   /** Apply a bots-list response body to the channel list. */
   const applyList = useCallback((body: unknown): void => {
@@ -96,6 +123,16 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
       clearInterval(poll)
     }
   }, [refresh])
+
+  // A ticket belongs to one address, so QR login mints again for each address or mode it enters.
+  const provider = status?.remote.provider
+  const tunnelUrl = status?.remote.tunnelUrl
+  const reachable = status !== null && status.phone.blocker === undefined
+  useEffect(() => {
+    if (loginMode !== 'qr' || !reachable) return
+    mintTicket()
+    return () => { ticketSeq.current += 1 }
+  }, [loginMode, reachable, provider, tunnelUrl, mintTicket])
 
   const copy = (label: string, text: string): void => {
     void navigator.clipboard.writeText(text).then(() => {
@@ -210,7 +247,15 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
   const { phone } = status
   const verdict = verdictOf(phone)
   const accessRequests = status.pairing.requests
-  const qrTarget = phone.accessUrl ?? phone.url
+  // A blocker withholds every code, including a ticket minted for the address that was live.
+  const qrTarget = reachable ? qrTargetOf(loginMode, ticket, phone, Date.now()) : undefined
+  const qrCaption = t(loginMode === 'qr' ? 'login.mode.qr' : 'login.mode.pairing')
+  const ticketMinutes = loginMode === 'qr' && qrTarget !== undefined && ticket !== null
+    ? Math.max(1, Math.ceil((ticket.expiresAt - Date.now()) / 60_000))
+    : undefined
+  const qrEmpty = !reachable || loginMode === 'pairing'
+    ? t('phone.qr.unavailable')
+    : ticketNote ?? t(minting ? 'login.qr.loading' : 'login.qr.expired')
 
   const steps: Step[] = []
   if (chosen === 'lan') {
@@ -284,11 +329,34 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
         {tunnelNote !== null && <p className='prism-note'>{tunnelNote}</p>}
         <div className='prism-phone'>
           <div className='prism-phone-qr'>
+            <div className='prism-actions' role='group' aria-label={t('login.mode')}>
+              {(['qr', 'pairing'] as const).map(option => (
+                <button
+                  key={option}
+                  type='button'
+                  className={loginMode === option ? 'prism-button prism-button-primary' : 'prism-button prism-button-quiet'}
+                  aria-pressed={loginMode === option}
+                  onClick={() => { setLoginMode(option) }}
+                >
+                  {t(option === 'qr' ? 'login.mode.qr' : 'login.mode.pairing')}
+                </button>
+              ))}
+            </div>
             {qrTarget !== undefined
-              ? <div className='prism-qr' aria-label={t('phone.qr')} dangerouslySetInnerHTML={{ __html: phoneQrSvg(qrTarget) }} />
-              : <p className='prism-qr-empty'>{t('phone.qr.unavailable')}</p>}
-            <span className='prism-qr-caption'>{t('phone.qr')}</span>
-            <span className='prism-step-hint'>{t('phone.qr.credential')}</span>
+              ? <div className='prism-qr' aria-label={qrCaption} dangerouslySetInnerHTML={{ __html: phoneQrSvg(qrTarget) }} />
+              : <p className='prism-qr-empty'>{qrEmpty}</p>}
+            <span className='prism-qr-caption'>{qrCaption}</span>
+            {loginMode === 'qr' && ticketMinutes !== undefined && (
+              <span className='prism-step-hint'>{t('login.qr.hint').replace('{n}', String(ticketMinutes))}</span>
+            )}
+            {loginMode === 'pairing' && <span className='prism-step-hint'>{t('phone.qr.credential')}</span>}
+            {loginMode === 'qr' && (
+              <div className='prism-actions'>
+                <button type='button' className='prism-button prism-button-quiet' disabled={minting} onClick={mintTicket}>
+                  {t('login.qr.refresh')}
+                </button>
+              </div>
+            )}
           </div>
           <div className='prism-phone-side'>
             <div className='prism-verdict' data-tone={verdict}>

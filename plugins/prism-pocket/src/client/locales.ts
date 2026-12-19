@@ -19,7 +19,6 @@ export type PocketLocaleKey =
   | 'phone.blocked.untrusted'
   | 'phone.copy'
   | 'phone.copied'
-  | 'phone.qr'
   | 'phone.qr.unavailable'
   | 'phone.qr.credential'
   | 'phone.pairing'
@@ -31,6 +30,13 @@ export type PocketLocaleKey =
   | 'access.minutes'
   | 'access.allow'
   | 'access.deny'
+  | 'login.mode'
+  | 'login.mode.qr'
+  | 'login.mode.pairing'
+  | 'login.qr.hint'
+  | 'login.qr.loading'
+  | 'login.qr.expired'
+  | 'login.qr.refresh'
   | 'phone.steps'
   | 'step.bind'
   | 'step.bind.hint'
@@ -177,7 +183,6 @@ export const en: Record<PocketLocaleKey, string> = {
   'phone.blocked.untrusted': 'One step left: let the server trust this address',
   'phone.copy': 'Copy link',
   'phone.copied': 'Copied',
-  'phone.qr': 'Scan to open this workspace',
   'phone.qr.unavailable': 'No link to encode yet — resolve the blockers below first',
   'phone.qr.credential': 'The code opens the access request page, not the workspace. Approve the phone in this panel before it can sign in.',
   'phone.pairing': 'Bot pairing code',
@@ -189,6 +194,13 @@ export const en: Record<PocketLocaleKey, string> = {
   'access.minutes': '{n} min left',
   'access.allow': 'Allow',
   'access.deny': 'Deny',
+  'login.mode': 'Sign-in method',
+  'login.mode.qr': 'QR login',
+  'login.mode.pairing': 'Pairing code',
+  'login.qr.hint': 'Scan to sign in directly. Valid for {n} min and one use.',
+  'login.qr.loading': 'Generating…',
+  'login.qr.expired': 'The code expired. Refresh it to scan again.',
+  'login.qr.refresh': 'Refresh code',
   'phone.steps': 'Still needed',
   'step.bind': 'Bind the server to the local-network address',
   'step.bind.hint': 'Bind the running server to this address — the button above does it live, no restart — then open the link again.',
@@ -336,7 +348,6 @@ export const zh: Record<PocketLocaleKey, string> = {
   'phone.blocked.untrusted': '还差一步：让服务信任这个地址',
   'phone.copy': '复制链接',
   'phone.copied': '已复制',
-  'phone.qr': '扫码直达这个工作区',
   'phone.qr.unavailable': '还没有可编码的链接——先解决下面的阻塞步骤',
   'phone.qr.credential': '二维码打开的是接入申请页，不含登录链接——要在这里点「允许」，手机才能进入。',
   'phone.pairing': 'Bot 配对码',
@@ -348,6 +359,13 @@ export const zh: Record<PocketLocaleKey, string> = {
   'access.minutes': '还剩 {n} 分钟',
   'access.allow': '允许',
   'access.deny': '拒绝',
+  'login.mode': '登录方式',
+  'login.mode.qr': '扫码登录',
+  'login.mode.pairing': '配对码登录',
+  'login.qr.hint': '扫码即可直接登录，{n} 分钟内有效，只能使用一次。',
+  'login.qr.loading': '正在生成…',
+  'login.qr.expired': '二维码已过期，刷新后可再次扫码。',
+  'login.qr.refresh': '刷新二维码',
   'phone.steps': '还需要做到',
   'step.bind': '把服务绑定到局域网地址',
   'step.bind.hint': '把运行中的服务绑定到该地址——上方按钮可直接完成、无需重启——然后重新打开链接。',

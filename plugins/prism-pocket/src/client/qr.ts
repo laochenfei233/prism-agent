@@ -1,7 +1,8 @@
 /**
  * The phone-link QR, generated locally by `qrcode-generator` (inlined into
- * the client bundle). The encoded URL carries the login token by design —
- * the scan is the login — so it is never logged or sent anywhere.
+ * the client bundle). QR login encodes a single-use login ticket — the scan
+ * is the login — and pairing-code login encodes the access page; neither URL
+ * is logged or sent anywhere.
  *
  * @module @prism/prism-pocket/client/qr
  */
