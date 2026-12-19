@@ -90,6 +90,14 @@ export interface PocketPairingRow {
   expiresInMs: number
 }
 
+/** The `POST /api/pocket/qr` body. */
+export interface PocketLoginTicket {
+  /** Single-use login URL for the address the status shows; one exchange spends it. */
+  url: string
+  /** How long the URL stays exchangeable, counted from this response. */
+  expiresInMs: number
+}
+
 /** The `GET /api/pocket/remote` body. */
 export interface PocketRemoteStatus {
   server: PocketServerSurface

@@ -15,6 +15,9 @@ export const POCKET_LAN_BIND_PATH = '/api/pocket/lan/bind'
 /** The owner's decision on one pending pairing request. */
 export const POCKET_PAIRING_PATH = '/api/pocket/pairing'
 
+/** Mint one single-use login URL for the QR that signs a phone in without a pairing request. */
+export const POCKET_QR_PATH = '/api/pocket/qr'
+
 /** The bot channels' list/action route. */
 export const POCKET_BOTS_PATH = '/api/pocket/bots'
 

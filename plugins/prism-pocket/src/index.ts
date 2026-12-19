@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { join, resolve } from 'node:path'
 import type { IncomingHttpHeaders } from 'node:http'
-import { POCKET_LAN_BIND_PATH, POCKET_PAIRING_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH } from './routes.ts'
+import { POCKET_LAN_BIND_PATH, POCKET_PAIRING_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_QR_PATH, POCKET_REMOTE_PATH } from './routes.ts'
 import { encryptPushPayload } from './push/encrypt.ts'
 import { loadOrCreateVapidKeys, type VapidMaterial } from './push/keys.ts'
 import { deliverBark, deliverWebPush } from './push/sender.ts'
@@ -45,7 +45,7 @@ import { POCKET_BOTS_PATH, listView, readBotAction, registerBotCallbackRoutes, r
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { BotChannelId, BotInbound, BotMedia } from './bots/types.ts'
 
-export { POCKET_ICON_PATH, POCKET_LAN_BIND_PATH, POCKET_MANIFEST_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_REMOTE_PATH, POCKET_SW_PATH } from './routes.ts'
+export { POCKET_ICON_PATH, POCKET_LAN_BIND_PATH, POCKET_MANIFEST_PATH, POCKET_PUSH_SUBSCRIBE_PATH, POCKET_PUSH_TEST_PATH, POCKET_QR_PATH, POCKET_REMOTE_PATH, POCKET_SW_PATH } from './routes.ts'
 export { isOriginTrusted, lanAccess, lanCommands, phoneAccess, phoneTarget, remoteCommands, tunnelAccess, tunnelCommands } from './remote-status.ts'
 export { detectTailscale, parseTailscaleStatus } from './tailscale.ts'
 export { detectCloudflared, versionOf } from './tunnel.ts'
@@ -142,7 +142,7 @@ interface PocketRuntime {
   prefs: RemotePrefsStore
   /** Pending phone-access tickets; process-local, cleared with the plugin. */
   requests: PairingRequests
-  /** The clean phone address the last status read resolved; the pairing collect mints its login URL. */
+  /** The clean phone address the last access resolution settled on; the pairing collect and the QR ticket mint their login URLs for it. */
   phoneTarget: string | undefined
   config: Required<Pick<Config, 'pushEnabled' | 'notifyTurnComplete'>> & Pick<Config, 'barkUrl'> & {
     progressUpdates: { readonly enabled: boolean; readonly startAfterMs: number; readonly intervalMs: number }
@@ -202,6 +202,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     requestBody: 'buffered',
     fetch: async request => pairingDecisionResponse(request, runtime),
   }), 'pocket: pairing decision')
+
+  ctx.effect(() => connection.fetch.register({
+    path: POCKET_QR_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async request => qrResponse(request, runtime),
+  }), 'pocket: qr login ticket')
 
   registerPairingRoutes(route => {
     ctx.effect(() => runtime.webserver.register(route), `pocket: ${route.path}`)
@@ -537,7 +544,7 @@ async function deliverToSubscription(
 /** How long one request to the advertised phone address may take before it counts as unreachable. */
 const PHONE_PROBE_TIMEOUT_MS = 2500
 
-/** How long the login token handed to a just-approved phone stays exchangeable. */
+/** How long a single-use login token stays exchangeable: one handed to an approved phone, or one shown in the QR. */
 const ONE_TIME_LOGIN_TTL_MS = 120_000
 
 /** Answer one remote-status request: GET reads, POST persists the selection. */
@@ -564,6 +571,24 @@ export async function lanBindResponse(_request: Request, runtime: PocketRuntime)
   return jsonResponse(await statusOf(runtime))
 }
 
+/**
+ * Answer one QR-ticket request: a single-use login URL for the address the
+ * page shows. The page asks per ticket, so its status polling never spends a
+ * token.
+ * @param _request - the owner's POST; it carries no body.
+ * @param runtime - resolved pocket services, including login-URL minting when present.
+ * @returns the ticket, or `409` while no address can be reached or no provider mints.
+ */
+async function qrResponse(_request: Request, runtime: PocketRuntime): Promise<Response> {
+  const { phone } = await accessOf(runtime)
+  const url = phone.target !== undefined && runtime.loginUrls !== undefined
+    ? runtime.loginUrls.mintOneTimeLoginUrl(phone.target, ONE_TIME_LOGIN_TTL_MS)
+    : undefined
+  return url === undefined
+    ? jsonResponse({ error: 'no reachable phone address: resolve the blockers on the page first' }, 409)
+    : jsonResponse({ url, expiresInMs: ONE_TIME_LOGIN_TTL_MS })
+}
+
 /** The live server surface: the addresses and port the listener actually serves. */
 function surfaceOf(runtime: PocketRuntime): PocketServerSurface {
   const [host = runtime.webStartup.host ?? '127.0.0.1', ...additionalHosts] = runtime.webserver.hosts
@@ -576,8 +601,8 @@ function surfaceOf(runtime: PocketRuntime): PocketServerSurface {
   }
 }
 
-/** Assemble the remote-status body: surface facts, the probes, and the selected transport. */
-async function statusOf(runtime: PocketRuntime): Promise<PocketRemoteStatus> {
+/** Probe the machine once and resolve the selected transport into the phone's address and blocker. */
+async function accessOf(runtime: PocketRuntime) {
   const [tailscale, cloudflared] = await Promise.all([detectTailscale(), detectCloudflared()])
   const lan = detectLanAddress()
   const remote = runtime.prefs.read()
@@ -589,8 +614,14 @@ async function statusOf(runtime: PocketRuntime): Promise<PocketRemoteStatus> {
       ? lanAccess(surface, lan.ipv4)
       : phoneAccess(surface, tailscale)
   const phone = await resolvePhone(access)
-  // The pairing collect mints a login URL for the address this page just showed.
+  // The pairing collect and the QR ticket mint a login URL for the address this page just showed.
   runtime.phoneTarget = access.target
+  return { tailscale, cloudflared, lan, remote, surface, tunnelUrl, phone }
+}
+
+/** Assemble the remote-status body: surface facts, the probes, and the selected transport. */
+async function statusOf(runtime: PocketRuntime): Promise<PocketRemoteStatus> {
+  const { tailscale, cloudflared, lan, remote, surface, tunnelUrl, phone } = await accessOf(runtime)
   return {
     server: surface,
     lan,
