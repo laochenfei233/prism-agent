@@ -35,14 +35,18 @@ const LAN_ADDRESS = '192.0.2.23'
 const PORT = 38081
 
 /** Mount the plugin over fake carriers; the token provider counts its one-time mints. */
-async function mount(hosts: string[]): Promise<{
+async function mount(hosts: string[], options: { provider?: 'lan' | 'tunnel'; tunnelUrl?: string; tokenLogin?: boolean } = {}): Promise<{
   callApi: (path: string, init?: RequestInit) => Promise<{ status: number; body: unknown }>
   mints: () => number
   close: () => Promise<void>
 }> {
   const home = await mkdtemp(join(tmpdir(), 'pocket-qr-'))
   await mkdir(join(home, 'pocket'), { recursive: true })
-  await writeFile(join(home, 'pocket', 'remote.json'), JSON.stringify({ version: 1, provider: 'lan' }))
+  await writeFile(join(home, 'pocket', 'remote.json'), JSON.stringify({
+    version: 1,
+    provider: options.provider ?? 'lan',
+    ...(options.tunnelUrl !== undefined ? { tunnelUrl: options.tunnelUrl } : {}),
+  }))
   // Seeding the VAPID pair keeps activation read-only, so teardown cannot race a key write.
   await writeFile(join(home, 'pocket', 'keys.json'), JSON.stringify(await generateVapidKeys()))
   const apiRoutes = new Map<string, (request: Request) => Promise<Response>>()
@@ -62,10 +66,12 @@ async function mount(hosts: string[]): Promise<{
     },
     isTrustedRequest: () => true,
   })
-  ctx.provide('connection.tokenLogin', {
-    authenticatedUrl: (base: string) => `${base}?token=launch`,
-    mintOneTimeLoginUrl: (base: string) => `${base}?token=once-${++mints}`,
-  })
+  if (options.tokenLogin !== false) {
+    ctx.provide('connection.tokenLogin', {
+      authenticatedUrl: (base: string) => `${base}?token=launch`,
+      mintOneTimeLoginUrl: (base: string) => `${base}?token=once-${++mints}`,
+    })
+  }
   ctx.provide('webServer', {
     protocol: 'http:',
     host: hosts[0],
@@ -119,6 +125,30 @@ describe('pocket QR-login ticket', () => {
       const refused = await pocket.callApi('/api/pocket/qr', { method: 'POST' })
       expect(refused.status).toBe(409)
       expect(typeof (refused.body as { error: unknown }).error).toBe('string')
+      expect(pocket.mints()).toBe(0)
+    } finally {
+      await pocket.close()
+    }
+  })
+
+  it('refuses the ticket when the target carries a blocker', async () => {
+    // A stored tunnel hostname no probe answers: the target exists, the blocker is not-serving.
+    const pocket = await mount(['127.0.0.1', LAN_ADDRESS], { provider: 'tunnel', tunnelUrl: 'https://prism.invalid/' })
+    try {
+      const refused = await pocket.callApi('/api/pocket/qr', { method: 'POST' })
+      expect(refused.status).toBe(409)
+      expect(pocket.mints()).toBe(0)
+    } finally {
+      await pocket.close()
+    }
+  })
+
+  it('refuses the ticket when no login-URL provider is mounted', async () => {
+    osState.interfaces = { eth0: [{ address: LAN_ADDRESS, family: 'IPv4', internal: false }] }
+    const pocket = await mount(['127.0.0.1', LAN_ADDRESS], { tokenLogin: false })
+    try {
+      const refused = await pocket.callApi('/api/pocket/qr', { method: 'POST' })
+      expect(refused.status).toBe(409)
       expect(pocket.mints()).toBe(0)
     } finally {
       await pocket.close()

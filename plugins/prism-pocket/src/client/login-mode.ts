@@ -18,6 +18,22 @@ export interface LoginTicket {
   readonly expiresAt: number
 }
 
+/** A ticket together with the address and mode key it was minted for, so a changed address never paints the old code for a frame. */
+export interface KeyedTicket {
+  readonly key: string
+  readonly ticket: LoginTicket
+}
+
+/**
+ * The ticket when it belongs to the current key.
+ * @param ticket - the stored keyed ticket, if any.
+ * @param key - the key of the address and mode now on screen.
+ * @returns the ticket for that key, else null.
+ */
+export function ticketFor(ticket: KeyedTicket | null, key: string): LoginTicket | null {
+  return ticket !== null && ticket.key === key ? ticket.ticket : null
+}
+
 /**
  * Narrow the ticket route's body.
  * @param value - the JSON body of `POST /api/pocket/qr`.

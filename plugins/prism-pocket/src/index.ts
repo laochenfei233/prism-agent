@@ -27,7 +27,7 @@ import { applyLanBind } from './lan-bind.ts'
 import { RemotePrefsStore, readRemotePrefs } from './remote-prefs.ts'
 import { PairingRequests } from './pairing/requests.ts'
 import { PAIRING_PAGE_PATH, registerPairingRoutes } from './pairing/routes.ts'
-import type { PocketPhoneAccess, PocketPushPayload, PocketPushSubscriptionRecord, PocketRemoteStatus, PocketServerSurface } from './types.ts'
+import type { PocketLoginTicket, PocketPhoneAccess, PocketPushPayload, PocketPushSubscriptionRecord, PocketRemoteStatus, PocketServerSurface } from './types.ts'
 import { lanAccess, phoneAccess, probeVerdict, tunnelAccess } from './commands.ts'
 import { registerPwaAssets, type WebServerLike } from './pwa.ts'
 import { BotStore } from './bots/store.ts'
@@ -581,12 +581,16 @@ export async function lanBindResponse(_request: Request, runtime: PocketRuntime)
  */
 async function qrResponse(_request: Request, runtime: PocketRuntime): Promise<Response> {
   const { phone } = await accessOf(runtime)
-  const url = phone.target !== undefined && runtime.loginUrls !== undefined
+  // A blocked target is no target: the page withholds the QR for any blocker,
+  // and a ticket for an address the fence refuses only spends the one-time pool.
+  const url = phone.blocker === undefined && phone.target !== undefined && runtime.loginUrls !== undefined
     ? runtime.loginUrls.mintOneTimeLoginUrl(phone.target, ONE_TIME_LOGIN_TTL_MS)
     : undefined
-  return url === undefined
-    ? jsonResponse({ error: 'no reachable phone address: resolve the blockers on the page first' }, 409)
-    : jsonResponse({ url, expiresInMs: ONE_TIME_LOGIN_TTL_MS })
+  if (url === undefined) {
+    return jsonResponse({ error: 'no reachable phone address or login-URL provider: resolve the blockers on the page first' }, 409)
+  }
+  const ticket: PocketLoginTicket = { url, expiresInMs: ONE_TIME_LOGIN_TTL_MS }
+  return jsonResponse(ticket)
 }
 
 /** The live server surface: the addresses and port the listener actually serves. */

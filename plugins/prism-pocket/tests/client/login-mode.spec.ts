@@ -5,7 +5,7 @@
  * Spec: docs/compose/specs/pocket-dual-login.md S2.4
  */
 import { describe, expect, it } from 'vitest'
-import { qrTargetOf, readLoginTicket, type LoginTicket } from '../../src/client/login-mode.ts'
+import { qrTargetOf, readLoginTicket, ticketFor, type KeyedTicket, type LoginTicket } from '../../src/client/login-mode.ts'
 import type { PocketPhoneAccess } from '../../src/types.ts'
 
 const NOW = 1_000_000
@@ -22,6 +22,15 @@ describe('readLoginTicket', () => {
     expect(readLoginTicket({ url: LIVE.url, expiresInMs: 0 }, NOW)).toBeUndefined()
     expect(readLoginTicket({ url: '', expiresInMs: 120_000 }, NOW)).toBeUndefined()
     expect(readLoginTicket('ticket', NOW)).toBeUndefined()
+  })
+})
+
+describe('ticketFor', () => {
+  it('returns the ticket only under the address and mode key it was minted for', () => {
+    const keyed: KeyedTicket = { key: 'qr|lan|', ticket: LIVE }
+    expect(ticketFor(keyed, 'qr|lan|')).toBe(LIVE)
+    expect(ticketFor(keyed, 'qr|tailscale|')).toBeNull()
+    expect(ticketFor(null, 'qr|lan|')).toBeNull()
   })
 })
 

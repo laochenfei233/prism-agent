@@ -4,12 +4,14 @@
  * addresses, so a phone on the local network could never keep its sign-in.
  *
  * Drives the bundler's guard both ways: the attributes the workspace build
- * mints pass, and the unconditional cross-site rewrite that shipped before
- * fails the bundle.
+ * mints pass (and the workspace build itself, when this checkout holds one),
+ * and the unconditional cross-site rewrite that shipped before fails the
+ * bundle.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { assertBrowserAuthStorable } from './bundle-runtime.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'prism-auth-cookie-'));
@@ -34,6 +36,15 @@ try {
     throw new Error(`the guard accepted an unconditional Secure cookie (rejection: ${String(rejection)})`);
   }
   console.log('[smoke-auth-cookie] ok: the built cookie passes, the cross-site rewrite is rejected');
+
+  // The real artifact, when this checkout was built: the guard must accept it too.
+  const built = fileURLToPath(new URL('../../../packages/host/authentication-token/lib/index.js', import.meta.url));
+  if (existsSync(built)) {
+    assertBrowserAuthStorable(built);
+    console.log('[smoke-auth-cookie] ok: the workspace build passes');
+  } else {
+    console.log('[smoke-auth-cookie] skipped the workspace build check (not built in this checkout)');
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

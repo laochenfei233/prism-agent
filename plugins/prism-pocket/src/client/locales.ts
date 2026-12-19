@@ -36,6 +36,8 @@ export type PocketLocaleKey =
   | 'login.qr.hint'
   | 'login.qr.loading'
   | 'login.qr.expired'
+  | 'login.qr.invalid'
+  | 'login.qr.empty'
   | 'login.qr.refresh'
   | 'phone.steps'
   | 'step.bind'
@@ -200,6 +202,8 @@ export const en: Record<PocketLocaleKey, string> = {
   'login.qr.hint': 'Scan to sign in directly. Valid for {n} min and one use.',
   'login.qr.loading': 'Generating…',
   'login.qr.expired': 'The code expired. Refresh it to scan again.',
+  'login.qr.invalid': 'The host answered with an unrecognized ticket; refresh and try again.',
+  'login.qr.empty': 'No code to show. Refresh to generate one.',
   'login.qr.refresh': 'Refresh code',
   'phone.steps': 'Still needed',
   'step.bind': 'Bind the server to the local-network address',
@@ -365,6 +369,8 @@ export const zh: Record<PocketLocaleKey, string> = {
   'login.qr.hint': '扫码即可直接登录，{n} 分钟内有效，只能使用一次。',
   'login.qr.loading': '正在生成…',
   'login.qr.expired': '二维码已过期，刷新后可再次扫码。',
+  'login.qr.invalid': '主机返回了无法识别的票据，请刷新重试。',
+  'login.qr.empty': '暂无可显示的二维码，点刷新重新生成。',
   'login.qr.refresh': '刷新二维码',
   'phone.steps': '还需要做到',
   'step.bind': '把服务绑定到局域网地址',

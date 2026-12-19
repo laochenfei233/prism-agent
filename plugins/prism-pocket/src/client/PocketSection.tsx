@@ -13,7 +13,7 @@ import { lanCommands, remoteCommands, tunnelCommands } from '../commands.ts'
 import { promptInstall, subscribeThisDevice } from './pwa.ts'
 import { CHANNEL_META, type BotChannelMeta } from './channel-meta.ts'
 import { phoneQrSvg } from './qr.ts'
-import { qrTargetOf, readLoginTicket, type LoginMode, type LoginTicket } from './login-mode.ts'
+import { qrTargetOf, readLoginTicket, ticketFor, type KeyedTicket, type LoginMode } from './login-mode.ts'
 import { BindWizard } from './bind-wizard.tsx'
 import type { SessionOption } from './bind-wizard.tsx'
 import type { PocketLocaleKey } from './locales.ts'
@@ -31,6 +31,9 @@ interface Step {
   key: PocketLocaleKey
   code: string
 }
+
+/** Why the last QR-ticket request showed no code: a malformed body, or the route's error text. */
+type TicketNote = { readonly invalid: true } | { readonly message: string }
 
 /** Read one JSON route; failures surface as text. */
 async function requestJson(url: string, init?: RequestInit): Promise<unknown> {
@@ -61,14 +64,14 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
   const [bindNote, setBindNote] = useState<string | null>(null)
   const [binding, setBinding] = useState(false)
   const [loginMode, setLoginMode] = useState<LoginMode>('qr')
-  const [ticket, setTicket] = useState<LoginTicket | null>(null)
-  const [minting, setMinting] = useState(false)
-  const [ticketNote, setTicketNote] = useState<string | null>(null)
+  const [ticket, setTicket] = useState<KeyedTicket | null>(null)
+  const [minting, setMinting] = useState(true)
+  const [ticketNote, setTicketNote] = useState<TicketNote | null>(null)
   const requestSeq = useRef(0)
   const ticketSeq = useRef(0)
 
   /** Ask the host for one single-use QR-login ticket; a later request supersedes one still in flight. */
-  const mintTicket = useCallback((): void => {
+  const mintTicket = useCallback((key: string): void => {
     const seq = ++ticketSeq.current
     setTicket(null)
     setTicketNote(null)
@@ -77,11 +80,11 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
       .then((value) => {
         if (ticketSeq.current !== seq) return
         const next = readLoginTicket(value)
-        if (next === undefined) setTicketNote('unexpected ticket response')
-        else setTicket(next)
+        if (next === undefined) setTicketNote({ invalid: true })
+        else setTicket({ key, ticket: next })
       })
       .catch((cause: unknown) => {
-        if (ticketSeq.current === seq) setTicketNote(cause instanceof Error ? cause.message : String(cause))
+        if (ticketSeq.current === seq) setTicketNote({ message: cause instanceof Error ? cause.message : String(cause) })
       })
       .finally(() => {
         if (ticketSeq.current === seq) setMinting(false)
@@ -128,11 +131,15 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
   const provider = status?.remote.provider
   const tunnelUrl = status?.remote.tunnelUrl
   const reachable = status !== null && status.phone.blocker === undefined
+  const ticketKey = `${loginMode}|${provider ?? ''}|${tunnelUrl ?? ''}`
   useEffect(() => {
     if (loginMode !== 'qr' || !reachable) return
-    mintTicket()
-    return () => { ticketSeq.current += 1 }
-  }, [loginMode, reachable, provider, tunnelUrl, mintTicket])
+    mintTicket(ticketKey)
+    return () => {
+      ticketSeq.current += 1
+      setMinting(false)
+    }
+  }, [loginMode, ticketKey, reachable, mintTicket])
 
   const copy = (label: string, text: string): void => {
     void navigator.clipboard.writeText(text).then(() => {
@@ -248,14 +255,16 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
   const verdict = verdictOf(phone)
   const accessRequests = status.pairing.requests
   // A blocker withholds every code, including a ticket minted for the address that was live.
-  const qrTarget = reachable ? qrTargetOf(loginMode, ticket, phone, Date.now()) : undefined
+  const activeTicket = ticketFor(ticket, ticketKey)
+  const qrTarget = reachable ? qrTargetOf(loginMode, activeTicket, phone, Date.now()) : undefined
   const qrCaption = t(loginMode === 'qr' ? 'login.mode.qr' : 'login.mode.pairing')
-  const ticketMinutes = loginMode === 'qr' && qrTarget !== undefined && ticket !== null
-    ? Math.max(1, Math.ceil((ticket.expiresAt - Date.now()) / 60_000))
+  const ticketMinutes = loginMode === 'qr' && qrTarget !== undefined && activeTicket !== null
+    ? Math.max(1, Math.ceil((activeTicket.expiresAt - Date.now()) / 60_000))
     : undefined
+  const ticketText = ticketNote === null ? null : 'invalid' in ticketNote ? t('login.qr.invalid') : ticketNote.message
   const qrEmpty = !reachable || loginMode === 'pairing'
     ? t('phone.qr.unavailable')
-    : ticketNote ?? t(minting ? 'login.qr.loading' : 'login.qr.expired')
+    : minting ? t('login.qr.loading') : ticketNote !== null ? t('login.qr.empty') : t('login.qr.expired')
 
   const steps: Step[] = []
   if (chosen === 'lan') {
@@ -350,13 +359,14 @@ export function PocketSection({ t, listSessions }: PocketSectionProps): ReactEle
               <span className='prism-step-hint'>{t('login.qr.hint').replace('{n}', String(ticketMinutes))}</span>
             )}
             {loginMode === 'pairing' && <span className='prism-step-hint'>{t('phone.qr.credential')}</span>}
-            {loginMode === 'qr' && (
+            {loginMode === 'qr' && reachable && (
               <div className='prism-actions'>
-                <button type='button' className='prism-button prism-button-quiet' disabled={minting} onClick={mintTicket}>
+                <button type='button' className='prism-button prism-button-quiet' disabled={minting} onClick={() => { mintTicket(ticketKey) }}>
                   {t('login.qr.refresh')}
                 </button>
               </div>
             )}
+            {loginMode === 'qr' && ticketText !== null && <p className='prism-note'>{ticketText}</p>}
           </div>
           <div className='prism-phone-side'>
             <div className='prism-verdict' data-tone={verdict}>
