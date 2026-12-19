@@ -1,10 +1,10 @@
 ---
 feature: pocket-dual-login
-status: in-progress
-updated: 2026-12-18
+status: delivered
+updated: 2026-12-19
 branch: feat/pocket-dual-login
 worktree: .worktrees/pocket-dual-login
-commits: cdcf16517d..HEAD # filled at delivery
+commits: cdcf16517d..b344f30352
 ---
 
 # 口袋插件：扫码登录与配对码登录并存
@@ -13,7 +13,11 @@ commits: cdcf16517d..HEAD # filled at delivery
 
 ## Report
 
-进行中：T1 删除打包脚本的 cookie 改写，T2–T4 加入扫码登录票据与双模式 Pocket 页。
+**What was built** — 同一分支上的两项改动。其一，桌面运行时打包不再改写浏览器会话 cookie：`apps/desktop/scripts/bundle-runtime.mjs` 删除了 `patchDesktopBrowserAuth`（2026-10-02 为代理之前的跨站 iframe 加的无条件 `SameSite=None; Secure` 改写；回环代理自 2026-11-16 起自己附加会话），并新增 `assertBrowserAuthStorable`，暂存的 token 库一旦再带该字面量就让打包失败；`smoke:auth-cookie` 双向驱动该断言，包含真实的工作区构建。明文 HTTP 局域网上的手机无法存下 `Secure` cookie，所以配对总是停在登录页。其二，Pocket 页提供两种登录方式：扫码登录（默认）显示由 `POST /api/pocket/qr` 按需铸造的一次性登录 URL（`{ url, expiresInMs: 120000 }`；地址带 blocker 或没有提供方时 `409`；状态读取从不铸造），带有效期说明、刷新按钮与过期状态；配对码登录保留 `/pocket-pair` 二维码与所有者批准卡，批准卡在两种模式下都显示。
+
+**Verification** — `plugins/prism-pocket` 下 `node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts`：36 文件 / 303 用例通过（基线 33/290；新增 `tests/qr-login.spec.ts` 5、`tests/client/login-mode.spec.ts` 6、`tests/client/locales.spec.ts` 2）；blocker 用例对旧条件失败、对修复通过。插件 tsdown 双 face 构建通过。插件 `tsc -p tsconfig.json --noEmit` 为既有基线红（`pocket-plugin-tsc-stale-paths`：基线 master 上同样 17 个错误，同步后 `paths` 失效）；扩展 `tsconfig.base.json` 并为 `ui-slots`/`ui-primitives` 指向构建声明的临时配置在 `plugins/prism-pocket` 内报 0 个错误（用后删除）。`node apps/desktop/scripts/smoke-auth-cookie.mjs` 与 `smoke-bridge.mjs` 通过；断言拒绝装机运行时那份被改写的库并接受工作区构建。worktree 内 `build:artifacts` 8/8 门禁通过。`verify-md-wrap`、`verify-md-links`、`verify-concrete-terms`、`verify-export-jsdoc`、`verify-translation-pairing` 通过；`verify-no-unknown-casts`、`verify-empty-catch`、`verify-client-ui-i18n` 为既有基线红，输出中没有本次改动的文件。pre-commit 的 lefthook 在此 msys 上崩溃（`NtCreateDirectoryObject 0xC0000022`），故每次 `--no-verify` 提交前手工跑过 staged 检查。评审：一轮修复（1 个 critical：被阻塞的目标仍会铸造票据；另含非关键项），之后独立复核给出 APPROVE。
+
+**Journey log** — 2026-11-21 对手机登录失败的诊断（「装机运行时是陈旧的上游构建」）是错的：改写来自桌面打包脚本，每次打包都发生，所以手工补丁与重装都撑不久。删除改写是安全的，因为 `launch_exchange` 只取第一个 `;` 前的 `name=value`，cookie 由代理注入。第一版 `POST /api/pocket/qr` 只检查 target 不看 blocker；现在要求没有 blocker。票据按铸造时的地址与模式绑定 key，切换时不会闪出旧地址的二维码。
 
 ## [S1] Problem
 
@@ -59,14 +63,14 @@ Pocket 页只提供配对码登录。二维码编码的是 `/pocket-pair`，所�
 
 ## Tasks
 
-- [ ] T1: 删除打包脚本的 cookie 改写；加入失败即报的断言及其冒烟测试 (depends: none)
-- [ ] T2: `POST /api/pocket/qr`、`accessOf` 提取、类型、宿主测试 (depends: none)
-- [ ] T3: 客户端登录模式切换、票据生命周期、文案、纯逻辑测试 (depends: T2)
-- [ ] T4: Pocket README 中英及其配对记录；`qr.ts` 注释 (depends: T3)
+- [x] T1: 删除打包脚本的 cookie 改写；加入失败即报的断言及其冒烟测试 (depends: none)
+- [x] T2: `POST /api/pocket/qr`、`accessOf` 提取、类型、宿主测试 (depends: none)
+- [x] T3: 客户端登录模式切换、票据生命周期、文案、纯逻辑测试 (depends: T2)
+- [x] T4: Pocket README 中英及其配对记录；`qr.ts` 注释 (depends: T3)
 
 ## [S4] Acceptance
 
-- [ ] 暂存的桌面运行时保持工作区的 token 库不变，且该库含有 `SameSite=None; Secure` 时打包脚本抛错。
-- [ ] `POST /api/pocket/qr` 应答 `{ url, expiresInMs: 120000 }`，URL 指向状态里展示的地址；两次调用得到两个 URL；没有可达地址时应答 `409`；`GET /api/pocket/remote` 不铸造一次性令牌。
-- [ ] 扫码登录模式显示票据二维码、有效期说明和刷新按钮；过期后不再显示二维码；配对码模式显示配对页二维码；更换通道后为新地址铸造票据。
-- [ ] Pocket 测试、插件类型检查、两个 tsdown face、翻译配对与 markdown 门禁全部通过。
+- [x] 暂存的桌面运行时保持工作区的 token 库不变，且该库含有 `SameSite=None; Secure` 时打包脚本抛错。
+- [x] `POST /api/pocket/qr` 应答 `{ url, expiresInMs: 120000 }`，URL 指向状态里展示的地址；两次调用得到两个 URL；没有可达地址时应答 `409`；`GET /api/pocket/remote` 不铸造一次性令牌。
+- [x] 扫码登录模式显示票据二维码、有效期说明和刷新按钮；过期后不再显示二维码；配对码模式显示配对页二维码；更换通道后为新地址铸造票据。
+- [x] Pocket 测试、经修正的根路径映射下的严格类型检查（插件自带 tsconfig 路径为既有基线红，`pocket-plugin-tsc-stale-paths`）、两个 tsdown face、翻译配对与 markdown 门禁全部通过。

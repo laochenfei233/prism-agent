@@ -3,14 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/compose/specs/pocket-dual-login.md
 /:
-  en: 32ed3111fd8b00c7
-  zh: 32ed3111fd8b00c7
+  en: cb3f91d54eee30e5
+  zh: cb3f91d54eee30e5
+/feature-pocket-dual-login-status-delivered-updated-2026-12-19-branch-feat-pocket-dual-login-worktree-worktrees-pocket-dual-login-commits-cdcf16517d-b344f30352:
+  en: d0688bf09df2bd78
+  zh: d0688bf09df2bd78
 /pocket-qr-login-beside-pairing-code-login:
   en: 4c0aaf893864f286
   zh: 3f834788dbb4cabc
 /pocket-qr-login-beside-pairing-code-login/report:
-  en: c0ab0e979586e482
-  zh: 3ee0ac5d41eae2fe
+  en: 063dd85cd091c5d9
+  zh: 6b53f193b4b3635b
 /pocket-qr-login-beside-pairing-code-login/s1-problem:
   en: b305bf6174620d9e
   zh: ab54c5a045a52a9b
@@ -27,8 +30,8 @@
   en: 9fe186514dac7e03
   zh: 42870f72d1a46244
 /pocket-qr-login-beside-pairing-code-login/s2-design/s2-4-the-two-mode-pocket-page:
-  en: 0d7ec68dfa268511
-  zh: ea5e61c43e1e0c3e
+  en: abde87c8656ba937
+  zh: 90b3e783393a9183
 /pocket-qr-login-beside-pairing-code-login/s2-design/s2-5-why-both-modes-can-coexist:
   en: 665b6d1f4900fba6
   zh: 667f89005efce416
@@ -36,11 +39,11 @@
   en: 925ae9a5ca5a4d7e
   zh: c5138c80b20e0922
 /pocket-qr-login-beside-pairing-code-login/s3-scope:
-  en: 3fb06b3a14c47322
-  zh: eb16b37ada49a964
+  en: 3913f17ff88e865e
+  zh: f63056fc928f406d
 /pocket-qr-login-beside-pairing-code-login/tasks:
-  en: 5f47b85aad3679c6
-  zh: 3ba42d8c2cb5602a
+  en: 4bbd32358ac32eec
+  zh: 658b8284650b1cd4
 /pocket-qr-login-beside-pairing-code-login/s4-acceptance:
-  en: c2ad80227b982926
-  zh: 3b31d2fe4b5662dd
+  en: b13d0af4e4c000db
+  zh: a817f4fa4ba2eac8

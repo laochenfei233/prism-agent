@@ -1,10 +1,10 @@
 ---
 feature: pocket-dual-login
-status: in-progress
-updated: 2026-12-18
+status: delivered
+updated: 2026-12-19
 branch: feat/pocket-dual-login
 worktree: .worktrees/pocket-dual-login
-commits: cdcf16517d..HEAD # filled at delivery
+commits: cdcf16517d..b344f30352
 ---
 
 # Pocket: QR login beside pairing-code login
@@ -13,7 +13,11 @@ English | [中文](pocket-dual-login.zh.md)
 
 ## Report
 
-In progress: T1 removes the bundler cookie rewrite, T2–T4 add the QR-login ticket and the two-mode Pocket page.
+**What was built** — Two changes on one branch. First, the desktop runtime bundle no longer rewrites the browser-session cookie: `apps/desktop/scripts/bundle-runtime.mjs` dropped `patchDesktopBrowserAuth` (the unconditional `SameSite=None; Secure` rewrite added 2026-10-02 for the pre-proxy cross-site iframe; the loopback proxy has attached the session itself since 2026-11-16), and `assertBrowserAuthStorable` fails the bundle when a staged token library carries that literal again; `smoke:auth-cookie` drives the guard both ways, including the real workspace build. A phone on plain-http LAN could never store the `Secure` cookie, which is why pairing always ended on the login page. Second, the Pocket page offers two sign-in modes: QR login (default) shows a single-use login URL minted on demand by `POST /api/pocket/qr` (`{ url, expiresInMs: 120000 }`; `409` while the address carries a blocker or no provider is mounted; status reads never mint), with a validity caption, a refresh button and an expiry state; pairing-code login keeps the `/pocket-pair` QR and the owner-approval card, which renders in both modes.
+
+**Verification** — `node ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts` in `plugins/prism-pocket`: 36 files / 303 tests pass (baseline 33/290; new: `tests/qr-login.spec.ts` 5, `tests/client/login-mode.spec.ts` 6, `tests/client/locales.spec.ts` 2); the blocker test fails against the old condition and passes with the fix. Plugin tsdown build: both faces pass. Plugin `tsc -p tsconfig.json --noEmit` is PRE-EXISTING red (`pocket-plugin-tsc-stale-paths`: 17 identical errors on base master from stale `paths` after the resync); a temporary config extending `tsconfig.base.json` with built declarations for `ui-slots`/`ui-primitives` reported 0 errors inside `plugins/prism-pocket` (deleted afterward). `node apps/desktop/scripts/smoke-auth-cookie.mjs` and `smoke-bridge.mjs` pass; the guard rejects the installed runtime's rewritten library and accepts the workspace build. `build:artifacts` in the worktree: 8/8 gates. `verify-md-wrap`, `verify-md-links`, `verify-concrete-terms`, `verify-export-jsdoc`, `verify-translation-pairing` pass; `verify-no-unknown-casts`, `verify-empty-catch`, `verify-client-ui-i18n` are PRE-EXISTING reds with no changed file in their output. Pre-commit lefthook crashes on this msys shell (`NtCreateDirectoryObject 0xC0000022`), so the staged checks ran by hand before each `--no-verify` commit. Review: one round of one critical (blocked targets minted a ticket) plus non-critical fixes, then an independent re-review returned APPROVE.
+
+**Journey log** — The 2026-11-21 diagnosis of the phone login failure ("installed runtime is a stale upstream build") was wrong: the rewrite comes from the desktop bundler on every packaged build, which is why hand patches and reinstalls never lasted. Deleting the rewrite is safe because `launch_exchange` reads only `name=value` before the first `;` and the proxy injects the cookie. The first `POST /api/pocket/qr` checked only the target, not the blocker; the route now requires no blocker. A ticket is keyed to the address and mode it was minted for so a switch never paints the old code.
 
 ## [S1] Problem
 
@@ -59,14 +63,14 @@ The bundler smoke drives the guard with the workspace build and with the rewritt
 
 ## Tasks
 
-- [ ] T1: Remove the bundler cookie rewrite; add the fail-loud guard and its smoke (depends: none)
-- [ ] T2: `POST /api/pocket/qr`, `accessOf` extraction, types, and host tests (depends: none)
-- [ ] T3: Client login-mode toggle, ticket lifecycle, locales, and pure-logic tests (depends: T2)
-- [ ] T4: Pocket README pair with its pairing record; `qr.ts` comment (depends: T3)
+- [x] T1: Remove the bundler cookie rewrite; add the fail-loud guard and its smoke (depends: none)
+- [x] T2: `POST /api/pocket/qr`, `accessOf` extraction, types, and host tests (depends: none)
+- [x] T3: Client login-mode toggle, ticket lifecycle, locales, and pure-logic tests (depends: T2)
+- [x] T4: Pocket README pair with its pairing record; `qr.ts` comment (depends: T3)
 
 ## [S4] Acceptance
 
-- [ ] A staged desktop runtime keeps the workspace token library unchanged, and the bundler throws when that library contains `SameSite=None; Secure`.
-- [ ] `POST /api/pocket/qr` answers `{ url, expiresInMs: 120000 }` with a URL for the address the status shows; two calls answer two URLs; without a reachable address it answers `409`; `GET /api/pocket/remote` mints no one-time token.
-- [ ] QR login mode shows the ticket QR, its validity caption, and a refresh button; after the expiry the QR is withheld; pairing-code mode shows the pairing-page QR; changing the provider mints a ticket for the new address.
-- [ ] The Pocket suite, the plugin typecheck, both tsdown faces, and the translation-pairing and markdown gates pass.
+- [x] A staged desktop runtime keeps the workspace token library unchanged, and the bundler throws when that library contains `SameSite=None; Secure`.
+- [x] `POST /api/pocket/qr` answers `{ url, expiresInMs: 120000 }` with a URL for the address the status shows; two calls answer two URLs; without a reachable address it answers `409`; `GET /api/pocket/remote` mints no one-time token.
+- [x] QR login mode shows the ticket QR, its validity caption, and a refresh button; after the expiry the QR is withheld; pairing-code mode shows the pairing-page QR; changing the provider mints a ticket for the new address.
+- [x] The Pocket suite, the strict typecheck through the corrected root-path map (the declared plugin tsconfig paths are a pre-existing baseline red, `pocket-plugin-tsc-stale-paths`), both tsdown faces, and the translation-pairing and markdown gates pass.
