@@ -317,7 +317,6 @@ async function deployDsh() {
   patchBrokenLinks(repo);
   patchMissingPeers(repo);
   pruneInspectorDevtoolsDocs();
-  patchDesktopBrowserAuth();
   buildLocalPlugins(repo);
   copyLocalPlugins(repo);
   if (PLATFORM === 'linux') pruneForeignLinuxPlatformPackages();
@@ -327,6 +326,9 @@ async function deployDsh() {
   // Last: flattenClosure and the patch passes rebuild node_modules from the
   // store, which would overwrite an earlier dist patch.
   injectDesktopHostBridge(distDest);
+  // After every closure pass, so this reads the runtime as it ships.
+  assertBrowserAuthStorable(join(DSH_DIR, 'node_modules', '@deepseek-ai', 'dsh-host-authentication-token', 'lib', 'index.js'));
+  step('desktop browser auth cookie left as built');
 }
 
 // The entry file a package declares: `main`, else Node's own `index.js`.
@@ -397,38 +399,18 @@ export function copyLocalPlugins(repo) {
   }
 }
 
-// The desktop shell embeds the web UI in a cross-site iframe. Chromium sends
-// SameSite=Strict cookies only when the top-level site matches the request
-// site, so the browser-session cookie minted by the printed launch URL never
-// reaches the dsh server after its redirect. Keep the cookie HttpOnly and
-// authority-bound, but allow it in the desktop iframe by using the modern
-// cross-site form; the server's loopback trust fence still checks Host and
-// Origin. At the time of writing Chromium accepts Secure cookies on loopback
-// HTTP, which is required for SameSite=None.
-function patchDesktopBrowserAuth() {
-  const entry = join(
-    DSH_DIR,
-    'node_modules',
-    '@deepseek-ai',
-    'dsh-host-authentication-token',
-    'lib',
-    'index.js',
-  );
-  if (!existsSync(entry)) {
-    throw new Error(`desktop browser auth entry missing at ${entry}`);
-  }
+// Browsers drop a `Secure` cookie on plain http, loopback excepted, so a phone
+// opening http://<lan-address>:<port> could never keep its sign-in.
+// The desktop window authenticates through its loopback proxy, which attaches
+// the session itself, so no step here may rewrite the cookie the workspace
+// build mints. Fail the bundle instead of shipping a runtime that strands the
+// phone.
+export function assertBrowserAuthStorable(entry) {
   const source = readFileSync(entry, 'utf8');
-  const before = 'SameSite=Strict`;';
-  const after = 'SameSite=None; Secure`;';
-  if (source.includes(after)) {
-    step('desktop browser auth already patched');
-    return;
+  // shortcut: this matches the one rewrite that shipped; widen it if the token package's mint moves.
+  if (source.includes('SameSite=None; Secure`')) {
+    throw new Error(`desktop browser auth mints an unconditional Secure cookie, which a phone on plain http cannot store: ${entry}`);
   }
-  if (!source.includes(before)) {
-    throw new Error('desktop browser auth patch: SameSite=Strict marker not found');
-  }
-  writeFileSync(entry, source.replace(before, after));
-  step('desktop browser auth patched for cross-site iframe cookies');
 }
 
 // The served entry document carries the bridge a shell-embedded dsh UI talks
