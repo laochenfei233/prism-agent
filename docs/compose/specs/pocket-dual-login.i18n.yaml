@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for pocket-dual-login.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/compose/specs/pocket-dual-login.md
+/:
+  en: 32ed3111fd8b00c7
+  zh: 32ed3111fd8b00c7
+/pocket-qr-login-beside-pairing-code-login:
+  en: 4c0aaf893864f286
+  zh: 3f834788dbb4cabc
+/pocket-qr-login-beside-pairing-code-login/report:
+  en: c0ab0e979586e482
+  zh: 3ee0ac5d41eae2fe
+/pocket-qr-login-beside-pairing-code-login/s1-problem:
+  en: b305bf6174620d9e
+  zh: ab54c5a045a52a9b
+/pocket-qr-login-beside-pairing-code-login/s2-design:
+  en: ecbb0dbfa14686f0
+  zh: ecbb0dbfa14686f0
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-1-cookie-attributes-come-from-the-workspace-build:
+  en: fc2d9bc8e52aa44c
+  zh: f84afa33720d3c1a
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-2-the-bundler-fails-loud-on-a-rewritten-cookie:
+  en: 6bfa0df4b5e3596d
+  zh: a255555ba52f5a57
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-3-the-qr-login-ticket:
+  en: 9fe186514dac7e03
+  zh: 42870f72d1a46244
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-4-the-two-mode-pocket-page:
+  en: 0d7ec68dfa268511
+  zh: ea5e61c43e1e0c3e
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-5-why-both-modes-can-coexist:
+  en: 665b6d1f4900fba6
+  zh: 667f89005efce416
+/pocket-qr-login-beside-pairing-code-login/s2-design/s2-6-tests-and-documentation:
+  en: 925ae9a5ca5a4d7e
+  zh: c5138c80b20e0922
+/pocket-qr-login-beside-pairing-code-login/s3-scope:
+  en: 3fb06b3a14c47322
+  zh: eb16b37ada49a964
+/pocket-qr-login-beside-pairing-code-login/tasks:
+  en: 5f47b85aad3679c6
+  zh: 3ba42d8c2cb5602a
+/pocket-qr-login-beside-pairing-code-login/s4-acceptance:
+  en: c2ad80227b982926
+  zh: 3b31d2fe4b5662dd
